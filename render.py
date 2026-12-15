@@ -13,8 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from socialdash import blocks, i18n, jobs, timeutil
-from socialdash.blocks import (apify, habr, health, instagram, linkedin, metrics, overview, site, telegram, threads,
-                               youtube)
+from socialdash.blocks import (apify, connect, habr, health, instagram, linkedin, metrics, overview, site, telegram,
+                               threads, youtube)
 from socialdash.config import DEFAULT_TITLE, Config, ConfigError, load
 from socialdash.i18n import N_, t
 from socialdash.ctx import Ctx
@@ -39,21 +39,27 @@ NO_SNAPSHOTS = N_("no snapshots yet")
 FIRST_RUN = N_("no snapshots yet: the first one appears after the next run of run.py")
 
 
-def _no_snapshots_note(ctx: Ctx, keys: list[str]) -> str:
-    """Note of a card without a single snapshot: what the jobs of its source lack (a setting or a key file,
-    jobs.blocker; the reasons are diagnostics and stay English), and if nothing is missing, that a snapshot
-    appears after a run."""
-    reasons = list(dict.fromkeys(reason for key in keys
-                                 if (job := jobs.find(ctx.config, key)) and (reason := jobs.blocker(job, ctx.config))))
-    if reasons:
-        return t("no snapshots yet: {reasons}", reasons="; ".join(reasons))
-    return t(FIRST_RUN)
+def _lacking(ctx: Ctx, keys: list[str]) -> str:
+    """What the jobs of a source lack to start: a setting or a key file (jobs.blocker; the reasons are
+    diagnostics and stay English); nothing -> ""."""
+    return "; ".join(dict.fromkeys(reason for key in keys if (job := jobs.find(ctx.config, key))
+                                   and (reason := jobs.blocker(job, ctx.config))))
+
+
+def _no_snapshots_note(reasons: str) -> str:
+    """Note of a card without a single snapshot: what its source lacks, and if nothing is missing, that a
+    snapshot appears after a run."""
+    return t("no snapshots yet: {reasons}", reasons=reasons) if reasons else t(FIRST_RUN)
 
 
 def _mark_empty(card, ctx: Ctx, keys: list[str]) -> None:
-    """A card without a single snapshot (no captured_at) gets the _no_snapshots_note; an error tile is left alone."""
+    """A card without a single snapshot (no captured_at) gets the _no_snapshots_note; an error tile is left alone.
+    If the source lacks something to start, setup says what: the page then draws a short card instead of dashes."""
     if isinstance(card, dict) and "error" not in card and not card.get("captured_at"):
-        card.setdefault("notes", []).append(blocks.safe_part(_no_snapshots_note, ctx, keys) or t(NO_SNAPSHOTS))
+        reasons = blocks.safe_part(_lacking, ctx, keys)
+        card.setdefault("notes", []).append(t(NO_SNAPSHOTS) if reasons is None else _no_snapshots_note(reasons))
+        if reasons:
+            card["setup"] = reasons
 
 
 def _platform_cadence(card, ctx: Ctx, platform: str) -> None:
@@ -126,6 +132,8 @@ def build(ctx: Ctx) -> dict:
         # Apify usage goes with LinkedIn: there are no other paid collectors
         "apify": blocks.safe(apify.section, ctx) if ctx.enabled("linkedin") else None,
         "health": blocks.safe(health.rows, ctx),
+        # what else can be connected: sources that are off or not set up yet
+        "connect": blocks.safe(connect.section, ctx),
     }
 
 

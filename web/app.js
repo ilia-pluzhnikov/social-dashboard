@@ -59,7 +59,7 @@
 
   let DATA = null;
   // period is null until data.json arrives: the windows come from data.ui, syncPeriod checks the saved one
-  const state = {period: null, hidden: new Set(), followersMode: "day", cardModes: {}};
+  const state = {period: null, hidden: new Set(), followersMode: "day", cardModes: {}, connectOpen: null};
   let savedPeriod = null;
   let pending = [];                         // [container, draw(width) → svg|null, placeholder text]
   let lastWidth = 0;
@@ -428,7 +428,13 @@
   // a custom metric: key m_<name> or a card with kind = "metric". It is not part of the total audience, the
   // shared followers chart, posting activity or the posts: it has neither platform followers nor posts
   const isMetric = (p) => METRIC_RE.test(p) || (cardOf(p) || {}).kind === "metric";
-  const order = () => (Array.isArray(DATA.order) ? DATA.order.filter(isKey) : PLATFORMS);
+  // a source that is on but not set up yet (no key file, no snapshot) sits in "what you can connect" with what
+  // it lacks; a card of dashes, an empty chart and "no posts" of the same source would only repeat that
+  const connectItems = () => (DATA.connect && Array.isArray(DATA.connect.items) ? DATA.connect.items : [])
+    .filter((i) => i && typeof i === "object" && typeof i.key === "string" && typeof i.title === "string");
+  const unfinished = (key) => connectItems().some((i) => i.key === key && i.state === "unfinished");
+  const isPending = (p) => unfinished(isMetric(p) ? "metrics" : p);
+  const order = () => (Array.isArray(DATA.order) ? DATA.order.filter((p) => isKey(p) && !isPending(p)) : PLATFORMS);
   const visible = () => order().filter((p) => !state.hidden.has(p));
   // the platforms of the page: order without custom metrics; hidden ones too: the filter hides a row, not a section
   const platforms = () => order().filter((p) => !isMetric(p));
@@ -860,13 +866,13 @@
   function audienceTile(a) {
     const tile = add(el("div", "tile"), el("div", "label", t("Total audience")));
     if (!a || isErr(a)) return add(tile, noData(a && a.error));
-    const skippedTotal = Array.isArray(a.skipped_total) ? a.skipped_total : [];
+    const skippedTotal = Array.isArray(a.skipped_total) ? a.skipped_total.filter((p) => !isPending(p)) : [];
     // no platform has a series: the sum 0 means nothing; custom metrics are not part of the audience
     const none = platforms().every((p) => skippedTotal.includes(p));
     add(tile, el("div", "big", (a.total === 0 && none) || !isNum(a.total) ? "—" : fmt(Math.round(a.total))));
     const d = a.delta ? a.delta[state.period] : null;
     const line = add(el("div", "small"), el("span", trend(d) + " num", signed(d)), el("span", "muted", " " + inDays(state.period)));
-    const skipped = a.skipped && Array.isArray(a.skipped[state.period]) ? a.skipped[state.period] : [];
+    const skipped = (a.skipped && Array.isArray(a.skipped[state.period]) ? a.skipped[state.period] : []).filter((p) => !isPending(p));
     if (skipped.length && isNum(d)) line.appendChild(el("span", "muted", " (" + t("excluding {names}", {names: skipped.map(nameOf).join(", ")}) + ")"));
     tile.appendChild(line);
     if (skippedTotal.length && !none) tile.appendChild(el("div", "small muted", t("excluding {names}", {names: skippedTotal.map(nameOf).join(", ")})));
@@ -1103,10 +1109,10 @@
 
   function renderCards() {
     const box = document.getElementById("cards");
-    // no platforms and no custom metrics, but the site is on: the card row is hidden, since a request to
-    // "enable a source" would lie; the "Site" section below is drawn as usual
+    // no platforms and no custom metrics, but the site is on or "what you can connect" follows: the card row is
+    // hidden, since a request to "enable a source" would lie or say the same twice
     const siteOn = DATA.site !== null && DATA.site !== undefined;
-    if (!showBlock("cards", order().length > 0 || !siteOn)) return;
+    if (!showBlock("cards", order().length > 0 || !(siteOn || connectItems().length))) return;
     for (const p of visible()) box.appendChild(card(p, isErr(DATA.cards) ? DATA.cards : cardOf(p)));
     if (!order().length) box.appendChild(el("p", "nodata", t("no platforms or custom metrics: enable a source in config.toml")));
     else if (!visible().length) box.appendChild(el("p", "nodata", t("all cards are hidden by the filter")));
@@ -1266,7 +1272,7 @@
 
   function renderSite() {
     const site = DATA.site;
-    if (!showBlock("site-block", site !== null && site !== undefined)) return;
+    if (!showBlock("site-block", site !== null && site !== undefined && !unfinished("site"))) return;
     const host = document.getElementById("site");
     if (!host) return;
     if (typeof site !== "object" || Array.isArray(site) || isErr(site)) {
@@ -1521,7 +1527,7 @@
 
   function renderApify() {
     const a = DATA.apify;
-    if (!showBlock("apify-block", a !== null && a !== undefined)) return;
+    if (!showBlock("apify-block", a !== null && a !== undefined && !unfinished("linkedin"))) return;
     const host = document.getElementById("apify");
     if (!host) return;
     const rows = a && Array.isArray(a.accounts)
@@ -1530,6 +1536,87 @@
     const list = el("div", "apify-list");
     for (const r of rows) list.appendChild(apifyPanel(r));
     add(host, list, add(el("p", "caption"), agoEl(null, N_("snapshot {ago}"), a.captured_at)));
+  }
+
+  /* ── what can be connected: a static page takes no keys, so a card ends with a phrase for the coding agent ── */
+
+  const CONNECT_FEW = 3;                    // fewer sources work: the section is open right after the cards
+
+  // the phrase goes to the clipboard; without access to it (plain http on a local network) it gets selected
+  function copyButton(text, source) {
+    const b = el("button", "copy", t("copy"));
+    b.type = "button";
+    const manual = () => {
+      try {
+        const range = document.createRange(), sel = window.getSelection();
+        range.selectNodeContents(source);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } catch (e) { /* no selection API: the phrase is on the screen anyway */ }
+      b.textContent = t("selected: press Ctrl+C");
+    };
+    b.addEventListener("click", () => {
+      const done = () => { b.textContent = t("copied"); setTimeout(() => { b.textContent = t("copy"); }, 2000); };
+      try { navigator.clipboard.writeText(text).then(done, manual); } catch (e) { manual(); }
+    });
+    return b;
+  }
+
+  // difficulty is three dots and a word: not color alone
+  function levelBadge(i) {
+    const level = isNum(i.level) ? Math.min(3, Math.max(1, Math.round(i.level))) : null;
+    if (level === null) return null;
+    const dots = el("span", "level-dots", "●".repeat(level) + "○".repeat(3 - level));
+    dots.setAttribute("aria-hidden", "true");
+    return add(el("span", "level level-" + level), dots, el("span", null, i.level_text || ""));
+  }
+
+  function connectCard(i) {
+    const open = i.state === "unfinished";
+    const box = el("article", "card connect-card" + (open ? " unfinished" : ""));
+    box.style.setProperty("--pc", own(COLORS, i.key) || (i.key === "site" ? SITE : NEED));
+    add(box, add(el("div", "connect-head"), el("h3", "card-title", i.title), levelBadge(i)));
+    const about = el("div", "connect-about");
+    if (i.gives) about.appendChild(el("p", null, i.gives));
+    if (open) about.appendChild(el("p", "stale-text", "⚠ " + t("set up is not finished: {missing}", {missing: i.missing || "—"})));
+    else if (i.needs) about.appendChild(el("p", "small muted", t("you need: {needs}", {needs: i.needs})));
+    about.appendChild(el("p", "small muted", [i.via, i.cost].filter(Boolean).join(" · ")));
+    box.appendChild(about);
+    if (typeof i.prompt === "string" && i.prompt) {
+      const text = el("span", "prompt-text", i.prompt);
+      const row = add(el("div", "connect-actions"), copyButton(i.prompt, text));
+      if (safeUrl(i.guide)) row.appendChild(link(i.guide, t("guide")));
+      add(box, add(el("div", "prompt"), text, row));
+    }
+    return box;
+  }
+
+  function connectList(items) {
+    const grid = el("div", "cards");
+    for (const i of items) grid.appendChild(connectCard(i));
+    return grid;
+  }
+
+  function renderConnect() {
+    const items = connectItems(), c = DATA.connect || {};
+    const few = !isNum(c.connected) || c.connected < CONNECT_FEW;
+    showBlock("connect-top-block", items.length > 0 && few);
+    showBlock("connect-block", items.length > 0 && !few);
+    if (!items.length) return;
+    const how = el("p", "connect-how", t("Copy the phrase and send it to your coding agent (Claude Code, Codex) opened in the dashboard folder. It does the set-up and asks you only for the keys."));
+    if (few) {
+      const none = c.connected === 0, title = document.getElementById("connect-top-title");
+      if (title) title.textContent = none ? t("Connect your first source") : t("What else you can connect");
+      return add(document.getElementById("connect-top"), how,
+        none ? el("p", "connect-how muted", t("Start with one, the easiest come first. To see a full page before that, ask the agent to run scripts/demo.py.")) : null,
+        connectList(items));
+    }
+    // folded by default; a source left half-way opens it. The choice survives a redraw of the page
+    const box = el("details", "connect-more");
+    box.open = state.connectOpen === null ? items.some((i) => i.state === "unfinished") : state.connectOpen;
+    box.addEventListener("toggle", () => { state.connectOpen = Boolean(box.open); });
+    add(box, el("summary", null, tn(items.length, "What else you can connect: {n} source", "What else you can connect: {n} sources")), how, connectList(items));
+    add(document.getElementById("connect"), box);
   }
 
   const STATUS = {ok: N_("ok"), stale: N_("stale"), missing: N_("no snapshot")};
@@ -1541,6 +1628,8 @@
     host.replaceChildren();
     const box = add(host, el("div", "panel")).lastChild;
     const rows = DATA.health;
+    // nothing is enabled: "what you can connect" already says so, an empty health section adds nothing
+    if (!showBlock("health-block", !(Array.isArray(rows) && !rows.length && connectItems().length))) return;
     if (!Array.isArray(rows)) return add(box, noData(rows && rows.error ? rows.error : t("no health block in data.json")));
     // the rows follow the jobs of the enabled sources: an empty list means nothing is enabled
     if (!rows.length) return add(box, el("p", "nodata", t("no source is enabled")));
@@ -1578,7 +1667,7 @@
     syncPeriod();
     document.getElementById("status").hidden = true;
     // a container may be missing: a cached index.html of another version with a new app.js
-    for (const id of ["summary", "cards", "site", "followers", "charts", "posts", "apify", "health"]) {
+    for (const id of ["summary", "cards", "connect-top", "site", "followers", "charts", "posts", "apify", "health", "connect"]) {
       const box = document.getElementById(id);
       if (box) box.replaceChildren();
     }
@@ -1586,10 +1675,12 @@
     // metrics only (or with no sources) skips them: they would hold an empty axis, "—" every week and no posts
     const hasPlatforms = platforms().length > 0;
     for (const id of ["summary", "followers-block", "charts-block", "posts-block"]) showBlock(id, hasPlatforms);
+    // with nothing on the page the period has nothing to switch
+    showBlock("period", order().length > 0 || !connectItems().length || (DATA.site !== null && DATA.site !== undefined && !unfinished("site")));
     const ofPlatforms = ["summary", "followers", "charts", "posts"];
     const sections = [["static", renderStatic], ["header", renderHeader], ["summary", renderSummary], ["cards", renderCards],
       ["site", renderSite], ["followers", renderFollowers], ["charts", renderCharts], ["posts", renderPosts],
-      ["apify", renderApify], ["health", renderHealth]];
+      ["apify", renderApify], ["health", renderHealth], ["connect", renderConnect]];
     for (const [id, fn] of sections) {
       if (!hasPlatforms && ofPlatforms.includes(id)) continue;
       section(id, fn);

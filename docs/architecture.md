@@ -171,10 +171,17 @@ A platform block is a module with four functions:
 
 The keys of `data.json`: `generated_at`, `today`, `ui` (`title`, `utc_offset_hours`, `windows`,
 `language`, `strings`, `plurals`), `order`, `colors`, `cards`, `overview`, `charts`, `posts`, `site`,
-`apify`, `health`. `order`, `cards`, `posts` and `colors` hold only the enabled platforms; in `order`,
+`apify`, `health`, `connect`. `order`, `cards`, `posts` and `colors` hold only the enabled platforms; in `order`,
 `cards` and `colors` the custom metrics follow them (section "Custom metric"). `site` and `apify` of a
 disabled source are `null`, and `charts` has no chart of a disabled platform. The page must survive
 this: no data, no section.
+
+`connect` (`socialdash/blocks/connect.py`) is what can be connected: `{connected, total, items}`. An item is a
+source that is off (`"state": "off"`) or on but not set up (`"unfinished"`: no snapshot yet and
+`jobs.blocker` names a missing setting or key file, `missing`), with what it shows, what it needs, how hard it
+is (`level` 1–3), its cost, a link to its guide and `prompt`, a phrase for the coding agent. The phrase names
+the missing file or setting, never a value from the config. A card whose source lacks something also has
+`setup`, the same reason.
 
 Every platform card and custom metric card (not an error tile) has `cadence` and `step_end`, which
 `render.py` sets with `blocks.set_cadence`. `cadence` is the plan of the job that collects the card's
@@ -318,9 +325,13 @@ expression. The page makes no external requests: no fonts, no CDN. `index.html` 
   with its heading; an error tile or junk keeps the section visible with "no data". If `order` has no
   platform at all (only custom metrics, or nothing), the summary, "Followers, day by day", "Platform
   charts" and "Latest posts" are hidden. With only the site enabled (no platforms, no custom metrics), the
-  card row is hidden without a prompt; the prompt "no platforms or custom metrics: enable a source in
-  config.toml" shows only when nothing is enabled, not even the site. A disabled platform has no chart, and
-  `null` in a window shows as "—".
+  card row is hidden. A disabled platform has no chart, and `null` in a window shows as "—".
+- **What can be connected** (`data.connect`). While fewer than three sources work, the section stands open
+  right after the cards; with none, it is the whole page, under the heading "Connect your first source".
+  From three on, it is folded at the bottom and opens by itself only if a source is unfinished. With nothing
+  left to connect, there is no section. An unfinished source is shown only there: its card, chip, charts and
+  posts would be dashes. The page takes no keys, so a card has no "connect" button: it has a phrase to copy
+  and send to the coding agent.
 - **The card toggle** is "followers | views"; Telegram and YouTube have "subscribers | views". LinkedIn
   has no views and no toggle.
 - **The row of the two latest steps** under the card's number follows `cadence` (section "Render"; with

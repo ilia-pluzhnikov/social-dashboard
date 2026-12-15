@@ -102,7 +102,8 @@ def test_index_static_texts_match_app_js():
 # container is hidden, pressed lists the texts of pressed buttons (aria-pressed).
 # Broken after an app.js change with "X is not a function": the stub needs a new DOM method.
 # attrTitles are the title attributes of a section; textAt are the same <text> with their x and anchor; pale
-# counts elements with fill-opacity (the pale bar of a week still in progress).
+# counts elements with fill-opacity (the pale bar of a week still in progress), open lists whether each <details>
+# is unfolded; copied is what went to the clipboard.
 # Flags (environment variables):
 #   WIDTH: the width of containers and charts in px (320 by default: a phone);
 #   STORE: what localStorage holds (a JSON string of the state); without it the storage is empty;
@@ -138,12 +139,14 @@ const ids = {};
 for (const id of ["title", "updated", "period", "chips", "status", "summary", "cards", "site-block", "site",
                   "followers-block", "followers", "charts-block", "charts", "posts-block", "posts", "apify-block", "apify",
                   "health", "mode", "site-title", "followers-title", "charts-title", "posts-title", "apify-title",
-                  "health-title"]) {
+                  "health-title", "health-block", "connect-top-block", "connect-top-title", "connect-top", "connect-block",
+                  "connect"]) {
   if (id !== process.env.DROP_ID) ids[id] = new El("div");   // DROP_ID: no such container (an old index.html)
 }
 ids.status.hidden = true;   // as in index.html: <p id="status" hidden>, the site and Apify sections
 if (ids["site-block"]) ids["site-block"].hidden = true;
 if (ids["apify-block"]) ids["apify-block"].hidden = true;
+for (const id of ["connect-top-block", "connect-block"]) if (ids[id]) ids[id].hidden = true;
 // the mode buttons of the shared chart, with the English texts of index.html
 const modeButtons = [["day", "daily growth"], ["cumulative", "cumulative"], ["total", "total"]].map(([m, text]) => {
   const b = new El("button");
@@ -152,7 +155,7 @@ const modeButtons = [["day", "daily growth"], ["cumulative", "cumulative"], ["to
   if (ids.mode) ids.mode.appendChild(b);
   return b;
 });
-const errors = [], stored = [], hovered = [], intervals = [];
+const errors = [], stored = [], hovered = [], intervals = [], copied = [];
 const ctx = {
   document: {
     documentElement: {clientWidth: 360},
@@ -168,7 +171,7 @@ const ctx = {
   fetch: () => (process.env.FETCH_FAIL ? Promise.reject(new TypeError("Failed to fetch"))
     : Promise.resolve({ok: true, json: () => Promise.resolve(JSON.parse(process.env.DATA_JSON))})),
   setInterval: (fn) => { intervals.push(fn); }, setTimeout() {}, clearTimeout() {},
-  URL,
+  URL, navigator: {clipboard: {writeText: (s) => { copied.push(s); return {then(ok) { ok(); }}; }}},
 };
 vm.createContext(ctx);
 // the context has its own Date: the page clock is set there, node keeps the real one
@@ -204,7 +207,7 @@ setImmediate(() => {
     try { intervals.forEach((fn) => fn()); } catch (err) { errors.push("tick: " + err); }
   }
   setImmediate(() => {
-    const out = {errors, stored, hovered, statusLine: ids.status.hidden ? null : ids.status.textContent,
+    const out = {errors, stored, hovered, copied, statusLine: ids.status.hidden ? null : ids.status.textContent,
                  docTitle: ctx.document.title === undefined ? null : ctx.document.title,
                  lang: ctx.document.documentElement.lang === undefined ? null : ctx.document.documentElement.lang};
     for (const id of Object.keys(ids)) {
@@ -227,7 +230,8 @@ setImmediate(() => {
         for (const e of c.walk()) if (e.tagName === "text") own.push(e._text);
         return {text: own, content: c.textContent};
       });
-      out[id] = {text, textAt, titles, attrTitles, ariaLabels, links, pressed, pale, hidden: Boolean(ids[id].hidden),
+      const open = Array.from(ids[id].walk()).filter((e) => e.tagName === "details").map((e) => Boolean(e.open));
+      out[id] = {text, textAt, titles, attrTitles, ariaLabels, links, pressed, pale, open, hidden: Boolean(ids[id].hidden),
                  content: ids[id].textContent, panels};
     }
     process.stdout.write(JSON.stringify(out));
@@ -1375,6 +1379,79 @@ def test_page_with_only_the_site_does_not_ask_to_enable_a_source():
     assert "enable a source" not in json.dumps(out, ensure_ascii=False), out
     assert not out["site-block"]["hidden"] and "visitors120" in out["site"]["content"], out["site"]
     assert "Site — Google Analytics 4" in out["health"]["content"], out["health"]
+
+
+# --- what can be connected ---
+
+def _offer(key="telegram", title="Telegram", **over) -> dict:
+    return {"key": key, "title": title, "state": "off", "missing": None, "level": 1, "level_text": "easy",
+            "via": "official API", "cost": "free", "gives": "Channel subscribers.", "needs": "keys",
+            "guide": "https://github.com/example/repo/blob/main/docs/sources/telegram.md",
+            "prompt": f"Connect {title} to my dashboard.", **over}
+
+
+def _connect(*items, connected=0) -> dict:
+    return {"connected": connected, "total": connected + len(items), "items": list(items)}
+
+
+@needs_node
+def test_first_visit_offers_sources_instead_of_an_empty_page():
+    """Nothing is connected: the offers are the page; no period to switch, no empty health and no second hint."""
+    out = _render_in_node(_page([], site=None, apify=None, health=[],
+                                connect=_connect(_offer(), _offer("site", "Site", level=2, level_text="medium"))))
+    assert out["errors"] == [] and out["statusLine"] is None, out
+    assert not out["connect-top-block"]["hidden"] and out["connect-block"]["hidden"]
+    assert out["connect-top-title"]["content"] == "Connect your first source"
+    text = out["connect-top"]["content"]
+    assert "Telegram●○○easyChannel subscribers.you need: keysofficial API · free" in text and "Site●●○medium" in text, text
+    assert out["connect-top"]["links"][0] == {"href": _offer()["guide"], "text": "guide"}
+    assert all(out[b]["hidden"] for b in ("cards", "period", "health-block", "summary", "posts-block")), out
+
+
+@needs_node
+def test_copy_button_takes_the_phrase_for_the_agent():
+    out = _render_in_node(_page([], health=[], connect=_connect(_offer())), CLICK="copy", CLICK_IN="connect-top")
+    assert out["errors"] == [] and out["copied"] == ["Connect Telegram to my dashboard."], out
+    assert "copied" in out["connect-top"]["content"]
+
+
+@needs_node
+@pytest.mark.parametrize("connected, top, bottom", [(1, True, False), (2, True, False), (3, False, True), (7, False, True)])
+def test_offers_move_to_the_bottom_folded_once_enough_is_connected(connected, top, bottom):
+    out = _render_in_node(_page(["habr"], cards={"habr": dict(_card(), title="Habr")},
+                                connect=_connect(_offer(), connected=connected)))
+    assert out["errors"] == [], out
+    assert (not out["connect-top-block"]["hidden"], not out["connect-block"]["hidden"]) == (top, bottom)
+    if top:
+        assert out["connect-top-title"]["content"] == "What else you can connect"
+    else:
+        assert out["connect"]["open"] == [False] and "What else you can connect: 1 source" in out["connect"]["content"]
+
+
+@needs_node
+def test_everything_connected_leaves_no_offers_and_old_data_json_too():
+    for over in ({"connect": _connect(connected=8)}, {}, {"connect": {"error": "KeyError"}}, {"connect": {"items": [None, 7, {}]}}):
+        out = _render_in_node(_page(["habr"], cards={"habr": dict(_card(), title="Habr")}, **over))
+        assert out["errors"] == [] and out["connect-top-block"]["hidden"] and out["connect-block"]["hidden"], (over, out)
+
+
+@needs_node
+def test_unfinished_source_is_an_offer_not_a_card_of_dashes():
+    """On in the config, no key file yet: what is missing is said in the offer; the card, the chip, the posts and
+    the "excluding" line of the same source are not drawn."""
+    left = _offer(state="unfinished", missing="missing in the secrets folder: telegram.json")
+    data = _page(["telegram", "habr"], cards={"telegram": dict(_card(), setup="x"), "habr": dict(_card(), title="Habr")},
+                 posts={"telegram": {"error": "no snapshot with posts"}, "habr": []},
+                 overview={"audience": {"total": 10, "delta": {}, "skipped": {}, "skipped_total": ["telegram"]},
+                           "content_weeks": {"weeks": [], "series": {}}},
+                 connect=_connect(left, connected=1))
+    out = _render_in_node(data)
+    assert out["errors"] == [], out
+    assert "⚠ set up is not finished: missing in the secrets folder: telegram.json" in out["connect-top"]["content"]
+    for part in ("cards", "chips", "posts", "summary"):
+        assert "Telegram" not in out[part]["content"], (part, out[part]["content"])
+    # with many sources connected the folded section opens by itself: something is left half-way
+    assert _render_in_node(dict(data, connect=_connect(left, connected=5)))["connect"]["open"] == [True]
 
 
 # --- the real build: render.build on the fixture all -> data.json -> the page ---

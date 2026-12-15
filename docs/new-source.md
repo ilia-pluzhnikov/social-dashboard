@@ -113,6 +113,8 @@ Rules:
 - A platform's own chart goes into `PLATFORM_CHARTS` (`"<name in charts>": ("<platform>", "<block
   function>")`).
 - Posts in "Posting activity by week": a line in `CONTENT` in `socialdash/blocks/overview.py`.
+- "What else you can connect": a line in `SOURCES` in `socialdash/blocks/connect.py` (what it shows, what it
+  needs, how hard, the cost, the guide), or a new person never learns of the source. A test checks it.
 
 ## 6. The page and the catalog: `web/app.js`, `locales/ru.json`
 

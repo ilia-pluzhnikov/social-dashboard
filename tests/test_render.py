@@ -10,14 +10,14 @@ import pytest
 import render
 from conftest import NOW, SOURCES, append_snapshot, make_config, make_ctx
 from socialdash import blocks, jobs, series
-from socialdash.blocks import (SPARK_DAYS, WINDOWS, apify, habr, health, instagram, linkedin, metrics, overview, site,
-                               telegram, threads, youtube)
+from socialdash.blocks import (SPARK_DAYS, WINDOWS, apify, connect, habr, health, instagram, linkedin, metrics,
+                               overview, site, telegram, threads, youtube)
 from socialdash.config import PLATFORMS
 from socialdash.ctx import Ctx
 
 # the key order of data.json and charts follows the contract (docs/architecture.md); site and apify are not platforms
 KEYS = ["generated_at", "today", "ui", "order", "colors", "cards", "overview", "charts", "posts", "site", "apify",
-        "health"]
+        "health", "connect"]
 CHARTS = ["followers_daily", "threads_weekly", "telegram_joined_left", "instagram_reach"]
 # jobs of all sources in the order of jobs.JOBS: health rows come in the same order
 JOB_KEYS = ["threads", "threads-posts", "telegram", "telegram-stats", "linkedin", "linkedin-posts", "apify",
@@ -420,7 +420,7 @@ def test_earliest_time_is_the_first_of_known_expiries():
 
 MODULES = {"threads": threads, "telegram": telegram, "linkedin": linkedin, "instagram": instagram,
            "youtube": youtube, "habr": habr, "overview": overview, "site": site, "apify": apify, "health": health,
-           "metrics": metrics}
+           "metrics": metrics, "connect": connect}
 FAILURES = [
     *[(p, fn, (section, p)) for p in PLATFORMS for fn, section in (("card", "cards"), ("recent_posts", "posts"))],
     ("threads", "weekly", ("charts", "threads_weekly")),
@@ -433,6 +433,7 @@ FAILURES = [
     ("apify", "section", ("apify",)),
     ("health", "rows", ("health",)),
     ("metrics", "card", ("cards", "m_stars")),
+    ("connect", "section", ("connect",)),
 ]
 
 
@@ -522,10 +523,12 @@ def test_site_and_apify_are_null_when_their_source_is_off(ctx_all, off):
 
 
 def test_disabled_source_is_nowhere_even_with_snapshots(ctx_all):
-    """A disabled platform's snapshots are in the folder, yet the page and health do not show it."""
+    """A disabled platform's snapshots are in the folder, yet the page and health do not show it: only the offer
+    to connect it."""
     sources = {name: table for name, table in SOURCES.items() if name != "instagram"}
     data = render.build(make_ctx(ctx_all.data_dir, sources=sources))
-    blob = json.dumps({k: v for k, v in data.items() if k != "ui"}, ensure_ascii=False)
+    assert [i["key"] for i in data["connect"]["items"] if i["key"] != "metrics"] == ["instagram"]
+    blob = json.dumps({k: v for k, v in data.items() if k not in ("ui", "connect")}, ensure_ascii=False)
     assert "instagram" not in blob and "Instagram" not in blob
 
 

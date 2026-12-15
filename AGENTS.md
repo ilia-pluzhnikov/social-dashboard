@@ -450,7 +450,8 @@ A collector's error text is the last line of its stderr; you see it in the outpu
 | `profile: HTTP 403: Habr is temporarily limiting requests from this address (bot protection) — try again in a few hours; publications: HTTP 403: …` (Habr), or `partial: publications — HTTP 403: Habr is temporarily limiting requests …` | Habr's bot protection temporarily blocks requests from this address; the login and the settings have nothing to do with it | do not repeat again and again; go on with the other sources and run `run.py one habr` once later (step 6, docs/sources/habr.md) |
 | `Could not load data.json: Failed to fetch — open the page through an HTTP server …` | the page was opened as a file | step 10 |
 | `no snapshots yet: the first one appears after the next run of run.py` on a card | the source's jobs have not run yet | `run.py one <key>` (step 6) or wait for the schedule; `no snapshots yet: …` names what is missing (settings, a key file) |
-| "no platforms or custom metrics: enable a source in config.toml" on the page | nothing is enabled, not even the site (with only the site, the card row is simply hidden) | step 5 |
+| "Connect your first source" instead of cards | nothing is connected yet | step 5; the cards of that section hold a phrase per source that the person may send you |
+| `set up is not finished: …` on the page | the source is on, but a setting or a key file is missing | step 6 for that source |
 | "stale" in source health | the scheduler does not start, or the collector fails | `last_error` in the row; step 9 and the scheduler's log |
 | "Updated …" in orange | the page has not been rebuilt for more than 2 h | the schedule is not working: step 9 |
 | `i18n: …; the page stays in English` (from `render.py`) | the catalog `locales/<code>.json` of the page language is broken | fix the file as the reason says, or set `language = "en"`; README.md, "Add a language" |

@@ -26,6 +26,8 @@ LinkedIn is on (its scrapers get the profile address and your Apify token, see
   Instagram reach by day, posting activity by week.
 - **Latest posts** of each platform, with links.
 - **Source health:** when the last snapshot was taken, errors, how long the tokens have left.
+- **What else you can connect:** the sources that are off or not finished, how hard each one is, what it
+  costs, and a phrase to send to your coding agent.
 
 The period switches between 7, 30 and 90 days. Where a platform has no data for the whole period (its
 history starts later than the window, or a day inside the window has no snapshot), the page shows "—"

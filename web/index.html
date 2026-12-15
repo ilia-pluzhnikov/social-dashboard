@@ -34,6 +34,13 @@
 
   <section id="cards" class="cards" aria-label="Cards"></section>
 
+  <!-- what can be connected: right after the cards while few sources work, later folded at the bottom
+       (connect-block). Nothing left to connect: neither section -->
+  <section class="block" id="connect-top-block" hidden>
+    <h2 id="connect-top-title">What else you can connect</h2>
+    <div id="connect-top"></div>
+  </section>
+
   <!-- the site (Google Analytics 4) is not a platform: no filter chip, follows the shared period toggle.
        Hidden until app.js sees the section in data.json: a disabled source has site = null -->
   <section class="block" id="site-block" hidden>
@@ -69,9 +76,13 @@
     <div id="apify"></div>
   </section>
 
-  <section class="block">
+  <section class="block" id="health-block">
     <h2 id="health-title">Source health</h2>
     <div id="health"></div>
+  </section>
+
+  <section class="block" id="connect-block" hidden>
+    <div id="connect"></div>
   </section>
 </div>
 <script src="app.js"></script>

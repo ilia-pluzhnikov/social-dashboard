@@ -20,6 +20,8 @@
 }
 
 * { box-sizing: border-box; }
+/* display: grid and inline-flex below would win over the browser's own rule for the hidden attribute */
+[hidden] { display: none !important; }
 
 html { -webkit-text-size-adjust: 100%; }
 
@@ -208,3 +210,23 @@ a:hover { text-decoration-color: var(--text); }
 .badge.stale { color: var(--down); }
 .badge.missing { color: var(--muted); }
 .health .detail { grid-column: 2; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* ── what can be connected ─────────────────────────── */
+.connect-how { margin: 0 0 12px; max-width: 76ch; color: var(--text-2); font-size: 14px; }
+.connect-how.muted { color: var(--muted); }
+.connect-card { gap: 12px; grid-template-rows: auto 1fr auto; }
+.connect-card.unfinished { border: 1px solid var(--down); }
+.connect-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.connect-about { display: grid; gap: 6px; align-content: start; overflow-wrap: anywhere; }
+.connect-about p { margin: 0; }
+.level { display: inline-flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.level-dots { letter-spacing: 1px; font-size: 10px; }
+.prompt { background: var(--surface-2); border-radius: 8px; padding: 10px; display: grid; gap: 8px; }
+.prompt-text { font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.connect-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; font-size: 13px; }
+.copy {
+  font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--grid);
+  border-radius: 999px; padding: 4px 14px; min-height: 30px; cursor: pointer;
+}
+.copy:hover { border-color: var(--muted); }
+.connect-more summary { cursor: pointer; font-size: 16px; font-weight: 600; margin-bottom: 10px; }
