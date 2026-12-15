@@ -51,6 +51,10 @@ profile_url = "https://www.linkedin.com/in/example-person/"
 # max_usd = 0.10                  # optional: the Apify spending cap per run, $
 # handle = "in/example-person"    # optional: the card label; taken from profile_url by default
 
+[sources.bluesky]
+enabled = false
+handle = "you.example.org"        # the full handle: name.bsky.social or your own domain
+
 [sources.habr]
 enabled = false
 login = "example_user"            # the author's login: habr.com/ru/users/<login>/

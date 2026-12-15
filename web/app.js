@@ -13,9 +13,9 @@
   const NS = "http://www.w3.org/2000/svg";
   // The built-in list is only a fallback for names and colors: data.order decides which platforms are shown.
   // The colors equal render.COLORS: they are needed when data.json has no colors or junk there.
-  const PLATFORMS = ["threads", "telegram", "linkedin", "instagram", "youtube", "habr"];
-  const COLORS = {threads: "#ff9f43", telegram: "#4aa3ff", instagram: "#ff5fa2", youtube: "#ff5252", linkedin: "#a78bfa", habr: "#e3e35a"};
-  const NAMES = {threads: "Threads", telegram: "Telegram", instagram: "Instagram", youtube: "YouTube", linkedin: "LinkedIn", habr: N_("Habr")};
+  const PLATFORMS = ["threads", "telegram", "linkedin", "instagram", "youtube", "bluesky", "habr"];
+  const COLORS = {threads: "#ff9f43", telegram: "#4aa3ff", instagram: "#ff5fa2", youtube: "#ff5252", linkedin: "#a78bfa", bluesky: "#a5c3fd", habr: "#e3e35a"};
+  const NAMES = {threads: "Threads", telegram: "Telegram", instagram: "Instagram", youtube: "YouTube", linkedin: "LinkedIn", bluesky: "Bluesky", habr: N_("Habr")};
   const DOWN = "#c9a26b", NEED = "#8b93a3", SURFACE = "#171a21", TEXT_2 = "#b3b9c4";
   const DAY_MS = 86400000;
   const STALE_PAGE_H = 2;                   // render runs hourly: older than 2 h means the page is not updating
@@ -45,7 +45,8 @@
   const WEEKLY_LABEL = N_("7-day growth");
   // the top of a card: followers or views (Instagram has reach; the label comes in views.label).
   // The default is what matters more on the platform: Telegram grows by subscribers, the others by views;
-  // LinkedIn has no views (views = null), so it has no toggle. The person's choice is kept in localStorage
+  // LinkedIn and Bluesky have no views (views = null), so they have no toggle. The person's choice is kept in
+  // localStorage
   const CARD_MODES = ["followers", "views"];
   const DEFAULT_CARD_MODE = {threads: "views", telegram: "followers", instagram: "views", youtube: "views", habr: "views"};
   // Telegram and YouTube call their audience subscribers, the other platforms followers

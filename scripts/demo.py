@@ -63,6 +63,7 @@ RAW_CONFIG = {
         "linkedin": {"profile_url": "https://www.linkedin.com/in/example-person/"},
         "instagram": {},
         "youtube": {},
+        "bluesky": {"handle": "you.example.org"},
         "habr": {"login": "example_user"},
         "site": {"property": "123456789", "url": "https://example.com", "events": ["sign_up"],
                  "event_labels": {"sign_up": "sign-ups"}},
@@ -152,7 +153,7 @@ class World:
             "threads": walk(rng, n, 640, 2.4, 2.0), "telegram": walk(rng, n, 2150, 3.0, 2.5),
             "linkedin": walk(rng, n, 2900, 1.8, 1.4), "instagram": walk(rng, n, 4700, 4.0, 3.5),
             "youtube": walk(rng, n, 380, 0.9, 0.7), "habr": walk(rng, n, 260, 0.55, 0.6),
-            "newsletter": walk(rng, n, 1200, 2.1, 1.8),
+            "newsletter": walk(rng, n, 1200, 2.1, 1.8), "bluesky": walk(rng, n, 310, 1.1, 0.9),
         }
         self.connections = walk(rng, n, 820, 0.6, 0.5)
         self.karma = walk(rng, n, 30, 0.06, 0.25)
@@ -175,6 +176,7 @@ class World:
             "linkedin": self._posts(counter, 0.22, 600, 30, 0.0, last),
             "youtube": self._posts(counter, 0.07, 700, 60, 0.004, last, recent=3),
             "habr": self._posts(counter, 0.05, 2600, 30, 0.003, last, recent=4),
+            "bluesky": self._posts(counter, 0.4, 450, 14, 0.0, last),
         }
         self.stories = [ts for day in self.days if rng.random() < 0.55
                         for ts in sorted(at_local(day, time(rng.randint(9, 21), rng.randint(0, 59)))
@@ -377,6 +379,16 @@ def youtube_data(w: World, t: datetime) -> dict:
             "videos": videos, "daily": daily, "data_from": start.isoformat(), "data_through": through.isoformat()}
 
 
+def bluesky_data(w: World, t: datetime) -> dict:
+    since = t - timedelta(days=91)
+    posts = [{"id": f"3demo{p.n:08d}", "timestamp": iso(p.ts),
+              "url": f"https://bsky.app/profile/you.example.org/post/3demo{p.n:08d}", "text": p.title[:80],
+              "likes": p.share(t, 0.05), "replies": p.share(t, 0.01), "reposts": p.share(t, 0.012),
+              "quotes": p.share(t, 0.003)}
+             for i, p in enumerate(w.published("bluesky", t)) if i < 10 or p.ts >= since]
+    return {"handle": "you.example.org", "followers": w.value(w.followers["bluesky"], t), "posts": posts}
+
+
 def habr_data(w: World, t: datetime) -> dict:
     pubs = [{"id": str(800000 + p.n), "published_at": iso(p.ts), "title": p.title[:80], "views": p.views(t),
              "comments": round(p.reach * 0.012 * (1 - math.exp(-p.age_h(t) / 48))),
@@ -432,7 +444,7 @@ SNAPSHOTS = {
     "telegram": telegram_data, "telegram-stats": telegram_stats_data,
     "linkedin": linkedin_data, "linkedin-posts": linkedin_posts_data, "apify": apify_data,
     "instagram": instagram_data, "instagram-daily": instagram_daily_data,
-    "youtube": youtube_data, "habr": habr_data, "ga4": ga4_data,
+    "youtube": youtube_data, "bluesky": bluesky_data, "habr": habr_data, "ga4": ga4_data,
     "metric-newsletter": metric_data,
 }
 

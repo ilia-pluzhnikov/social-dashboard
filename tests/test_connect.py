@@ -30,7 +30,7 @@ def test_every_source_of_the_config_is_listed_with_an_existing_guide():
 
 def test_nothing_enabled_offers_everything_easiest_first(tmp_path):
     section = connect.section(_ctx(tmp_path, sources={}))
-    assert (section["connected"], section["total"]) == (0, 8) and len(section["items"]) == 8
+    assert (section["connected"], section["total"]) == (0, 9) and len(section["items"]) == 9
     assert {i["state"] for i in section["items"]} == {"off"}
     free = [i["level"] for i in section["items"] if i["cost"] == "free"]
     assert free == sorted(free) and section["items"][-1]["cost"] == "about $0.72 a month"     # the paid one is last
@@ -62,7 +62,7 @@ def test_custom_metric_is_offered_until_there_is_one(tmp_path):
 
 def test_everything_connected_leaves_no_offers(ctx_all):
     data = render.build(make_ctx(ctx_all.data_dir, metrics=[METRIC]))
-    assert data["connect"] == {"connected": 8, "total": 8, "items": []}
+    assert data["connect"] == {"connected": 9, "total": 9, "items": []}
 
 
 def test_offers_hold_no_settings_of_the_person(tmp_path):

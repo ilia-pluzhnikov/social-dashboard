@@ -7,10 +7,10 @@ LinkedIn is on (its scrapers get the profile address and your Apify token, see
 [linkedin.md](docs/sources/linkedin.md)); the addresses you set in your custom metrics.
 
 > **Status.** The collection logic comes from the author's working personal dashboard. In this repository
-> Habr, Instagram, YouTube, the site (Google Analytics 4) and the custom metric have collected live data;
-> for Instagram, YouTube and the site that includes the 90-day window. Not tested live yet: Telegram, LinkedIn, Threads (except the list of posts),
-> and both new sign-ins, YouTube (`scripts/youtube_login.py`) and Telegram. Each source's document says
-> what exactly is untested.
+> Bluesky, Habr, Instagram, YouTube, the site (Google Analytics 4) and the custom metric have collected
+> live data; for Instagram, YouTube and the site that includes the 90-day window. Not tested live yet:
+> Telegram, LinkedIn, Threads (except posts with their metrics), and both new sign-ins, YouTube
+> (`scripts/youtube_login.py`) and Telegram. Each source's document says what exactly is untested.
 
 ## What the page shows
 
@@ -37,9 +37,10 @@ with a note: the day the history starts, or the day without a snapshot. Nothing 
 
 | Source | What it shows | What you need | Cost | Status |
 |---|---|---|---|---|
+| [Bluesky](docs/sources/bluesky.md) | followers, posts with likes, replies and reposts | your handle | free | new; tested live in this repository |
 | [Habr](docs/sources/habr.md), a Russian-language tech publishing platform | followers, karma, publications, views and comments per day (they build up from the day you connect it) | the login | free | tested live in this repository |
 | [Telegram](docs/sources/telegram.md) | subscribers, posts; for an admin with statistics: views, forwards, joined and left, new subscribers by source | keys from my.telegram.org, a sign-in with your account | free | from the author's dashboard; the local sign-in is new; not tested live here |
-| [Threads](docs/sources/threads.md) | followers, views by day, reactions, link clicks, posts | a Meta app, a Threads token | free | from the author's dashboard; post collection and token renewal are new; only the list of posts is tested live here |
+| [Threads](docs/sources/threads.md) | followers, views by day, reactions, link clicks, posts | a Meta app, a Threads token | free | from the author's dashboard; post collection and token renewal are new; posts with their metrics are tested live here, the rest is not |
 | [Instagram](docs/sources/instagram.md) | followers, reach by day, views, interactions, publications, stories | a professional account linked to a Facebook Page, a Meta app, a token | free | tested live in this repository |
 | [YouTube](docs/sources/youtube.md) | subscribers, views and minutes watched by day, subscribers gained − lost from Analytics, videos | a Google Cloud project, a sign-in in the browser | free | from the author's dashboard; collection is tested live here; the sign-in is new and not tested live |
 | [LinkedIn](docs/sources/linkedin.md) | followers or connections, posts with reactions and comments | an Apify account and its token | about $0.72 a month | experimental: a third-party scraper whose format may break; not tested live here |

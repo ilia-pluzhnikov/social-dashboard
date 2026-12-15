@@ -10,8 +10,8 @@ import pytest
 import render
 from conftest import NOW, SOURCES, append_snapshot, make_config, make_ctx
 from socialdash import blocks, jobs, series
-from socialdash.blocks import (SPARK_DAYS, WINDOWS, apify, connect, habr, health, instagram, linkedin, metrics,
-                               overview, site, telegram, threads, youtube)
+from socialdash.blocks import (SPARK_DAYS, WINDOWS, apify, bluesky, connect, habr, health, instagram, linkedin,
+                               metrics, overview, site, telegram, threads, youtube)
 from socialdash.config import PLATFORMS
 from socialdash.ctx import Ctx
 
@@ -21,8 +21,8 @@ KEYS = ["generated_at", "today", "ui", "order", "colors", "cards", "overview", "
 CHARTS = ["followers_daily", "threads_weekly", "telegram_joined_left", "instagram_reach"]
 # jobs of all sources in the order of jobs.JOBS: health rows come in the same order
 JOB_KEYS = ["threads", "threads-posts", "telegram", "telegram-stats", "linkedin", "linkedin-posts", "apify",
-            "instagram", "instagram-daily", "youtube", "habr", "ga4"]
-TOTAL = 204 + 596 + 812 + 1234 + 24 + 124       # total audience on the "all" fixture
+            "instagram", "instagram-daily", "youtube", "bluesky", "habr", "ga4"]
+TOTAL = 204 + 596 + 812 + 1234 + 24 + 83 + 124       # total audience on the "all" fixture
 # a custom metric for builds with [[metrics]]: the command never runs, the render reads only snapshots
 METRIC = {"key": "stars", "title": "Stars", "command": ["python", "-c", "print(1)"], "label": "stars"}
 WEB_FILES = {p.name for p in render.WEB.iterdir() if p.is_file()}
@@ -150,7 +150,7 @@ def test_build_cadence_follows_plan_of_the_job_behind_audience(ctx_all):
     cards = render.build(ctx)["cards"]
     assert {key: card["cadence"] for key, card in cards.items()} == {
         "threads": "daily", "telegram": "hourly", "linkedin": "daily", "instagram": "hourly", "youtube": "daily",
-        "habr": "daily", "m_stars": "daily", "m_often": "hourly"}
+        "bluesky": "daily", "habr": "daily", "m_stars": "daily", "m_often": "hourly"}
     assert all(card["step_end"] is None for card in cards.values() if card["cadence"] == "hourly")
     assert (cards["linkedin"]["step_end"], cards["linkedin"]["today"]) == ("2026-10-19", 2)
     stars, often = cards["m_stars"], cards["m_often"]
@@ -419,8 +419,8 @@ def test_earliest_time_is_the_first_of_known_expiries():
 # --- resilience: any failed block is an error tile in its place only ---
 
 MODULES = {"threads": threads, "telegram": telegram, "linkedin": linkedin, "instagram": instagram,
-           "youtube": youtube, "habr": habr, "overview": overview, "site": site, "apify": apify, "health": health,
-           "metrics": metrics, "connect": connect}
+           "youtube": youtube, "bluesky": bluesky, "habr": habr, "overview": overview, "site": site, "apify": apify,
+           "health": health, "metrics": metrics, "connect": connect}
 FAILURES = [
     *[(p, fn, (section, p)) for p in PLATFORMS for fn, section in (("card", "cards"), ("recent_posts", "posts"))],
     ("threads", "weekly", ("charts", "threads_weekly")),
@@ -755,9 +755,9 @@ def test_views_part_totals_replace_sum_and_nothing_known_is_none():
     assert only["days"] == [["2026-10-17", None], ["2026-10-18", None]]
 
 
-def test_build_views_mode_on_every_card_but_linkedin(ctx_all):
+def test_build_views_mode_on_every_card_but_linkedin_and_bluesky(ctx_all):
     cards = render.build(ctx_all)["cards"]
     labels = {p: (cards[p].get("views") or {}).get("label") for p in PLATFORMS}
     assert labels == {"threads": "views", "telegram": "views", "linkedin": None, "instagram": "reach",
-                      "youtube": "views", "habr": "views"}, labels
+                      "youtube": "views", "bluesky": None, "habr": "views"}, labels
     assert all(list(cards[p]["views"]["total"]) == list(WINDOWS) for p in PLATFORMS if labels[p])

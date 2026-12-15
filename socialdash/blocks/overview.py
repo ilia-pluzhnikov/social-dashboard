@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from .. import series
 from ..ctx import Ctx
 from ..timeutil import iso_week
-from . import SPARK_DAYS, WINDOWS, habr, instagram, linkedin, num, safe_part, telegram, threads, youtube
+from . import SPARK_DAYS, WINDOWS, bluesky, habr, instagram, linkedin, num, safe_part, telegram, threads, youtube
 
 # weeks of posting activity: cover the longest window of the page (90 days -> 13), the same rule as
 # threads.WEEKS, so the weeks of the Threads chart and of posting activity stay in step
@@ -30,6 +30,7 @@ CONTENT = {
     "instagram": lambda ctx: instagram.post_times(ctx),
     "telegram": lambda ctx: telegram.post_times(ctx),
     "youtube": lambda ctx: youtube.post_times(ctx),
+    "bluesky": lambda ctx: bluesky.post_times(ctx),
     "habr": lambda ctx: habr.post_times(ctx),
 }
 

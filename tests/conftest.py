@@ -26,6 +26,7 @@ SOURCES = {
     "linkedin": {"profile_url": "https://www.linkedin.com/in/example-person/"},
     "instagram": {},
     "youtube": {},
+    "bluesky": {"handle": "you.example.org"},
     "habr": {"login": "example_user"},
     "site": {"property": "123456789", "url": "https://example.com"},
 }

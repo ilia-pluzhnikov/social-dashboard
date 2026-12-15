@@ -1,10 +1,10 @@
 # Threads
 
 > **Status.** Collecting followers, views and reactions comes from the author's working personal
-> dashboard, but in this repository it has not been run with a live token. Of the new post collector
-> (`collectors/threads_posts.py`) only the list of posts has run live. **New and not tested live:** post
-> metrics, automatic token renewal and the 90-day window (the views series over 182 days in pieces of 90
-> days, sums over 90 days). These are covered only by tests with invented answers based on Meta's
+> dashboard, but in this repository it has not been run with a live token. The new post collector
+> (`collectors/threads_posts.py`) has run live: the list of posts over 13 weeks and the metrics of the latest
+> ones. **New and not tested live:** automatic token renewal and the 90-day window (the views series over 182
+> days in pieces of 90 days, sums over 90 days). These are covered only by tests with invented answers based on Meta's
 > documentation.
 
 The commands below are for macOS and Linux, from the repository root. On Windows, write `.venv\Scripts\python.exe` instead of `.venv/bin/python`; the rest of the command stays the same. The `curl` commands in steps 6 and 7 have their own Windows variant.

@@ -6,8 +6,9 @@ changes to the page: [metrics.md](metrics.md). A full source is needed when the 
 series and its own card with a period block.
 
 How everything fits together is in [architecture.md](architecture.md); here is what to change and where.
-The example of a simple source without keys is Habr (`collectors/habr.py`, `socialdash/blocks/habr.py`,
-`tests/test_habr.py`).
+The examples of a source without keys are Bluesky, the shorter one (`collectors/bluesky.py`,
+`socialdash/blocks/bluesky.py`, `tests/test_bluesky.py`), and Habr, which also builds daily views from
+running totals (the same files with `habr`).
 
 ## 1. The collector: `collectors/<source>.py`
 

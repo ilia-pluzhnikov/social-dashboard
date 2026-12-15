@@ -50,7 +50,8 @@ warns about such a folder.
 
 `socialdash/config.py` reads `config.toml` into `Config`. A source is enabled if it has a
 `[sources.<name>]` table and the table has no `enabled = false`. Source names: the platforms
-`threads`, `telegram`, `linkedin`, `instagram`, `youtube`, `habr` and the site `site` (Google Analytics 4).
+`threads`, `telegram`, `linkedin`, `instagram`, `youtube`, `bluesky`, `habr` and the site `site` (Google
+Analytics 4).
 A disabled source is nowhere: not in the runner's plans, not on the page, not in source health.
 
 In the code: `config.enabled("telegram")`, `config.source("telegram")` (the dict of settings, empty for a
@@ -187,7 +188,7 @@ Every platform card and custom metric card (not an error tile) has `cadence` and
 `render.py` sets with `blocks.set_cadence`. `cadence` is the plan of the job that collects the card's
 audience series: for a platform, the job whose key equals the platform name (a test checks that every
 platform has one); for a metric, its `plan`. Now `hourly` are Telegram and the Instagram profile; `daily`
-are Threads, LinkedIn, YouTube, Habr; a metric follows its `plan`, `daily` by default.
+are Threads, LinkedIn, YouTube, Bluesky, Habr; a metric follows its `plan`, `daily` by default.
 
 - `"hourly"`: `today` and `yesterday` are the growth over today's and yesterday's local days; `step_end` is
   `null`.
@@ -334,11 +335,11 @@ expression. The page makes no external requests: no fonts, no CDN. `index.html` 
   posts would be dashes. The page takes no keys, so a card has no "connect" button: it has a phrase to copy
   and send to the coding agent.
 - **The card toggle** is "followers | views"; Telegram and YouTube have "subscribers | views". LinkedIn
-  has no views and no toggle.
+  and Bluesky have no views and no toggle.
 - **The row of the two latest steps** under the card's number follows `cadence` (section "Render"; with
   no field, as for `hourly`). An hourly source (Telegram, Instagram, a custom metric with
   `plan = "hourly"`) shows "yesterday +N today +N": the growth over your local yesterday and today. A daily
-  one (Threads, LinkedIn, YouTube, Habr, a custom metric with the default `daily` plan) shows "day before"
+  one (Threads, LinkedIn, YouTube, Bluesky, Habr, a custom metric with the default `daily` plan) shows "day before"
   and "last day" in the same places, with the hover hint "this source is collected once a day: "last day"
   is the difference between the two latest daily snapshots (latest: {day}), "day before" is the same
   difference a day earlier"; with `step_end` = `null`, without the date. The "views" mode does not use this

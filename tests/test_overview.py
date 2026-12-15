@@ -16,10 +16,11 @@ SERIES = {
     "instagram": [0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0],   # media of the last instagram-daily
     "telegram": [0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0],    # posts of the last telegram-stats (91 days)
     "youtube": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0],     # video on 1 Aug, a Saturday of W31
+    "bluesky": [0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0],     # the post of 1 June is older than the 13 weeks
     "habr": [0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 2, 0],        # publications on 20 Aug, 1 Oct, 15 Oct and 18 Oct
     "linkedin": [0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0],    # not cut (truncated false): the whole history
 }
-TOTAL = 204 + 596 + 812 + 1234 + 24 + 124       # threads, telegram, linkedin, instagram, youtube, habr
+TOTAL = 204 + 596 + 812 + 1234 + 24 + 83 + 124   # threads, telegram, linkedin, instagram, youtube, bluesky, habr
 
 
 def test_content_weeks_cover_the_longest_window():
@@ -67,9 +68,9 @@ def test_audience_on_all_fixtures(ctx_all):
     assert a["total"] == TOTAL and a["skipped_total"] == []
     # 7: threads +14, telegram +8, linkedin +7, instagram +24; 30 and 90: telegram only (a 92-day growth chart)
     assert a["delta"] == {"7": 53, "30": 31, "90": 91}
-    assert a["skipped"] == {"7": ["youtube", "habr"],
-                            "30": ["threads", "linkedin", "instagram", "youtube", "habr"],
-                            "90": ["threads", "linkedin", "instagram", "youtube", "habr"]}
+    assert a["skipped"] == {"7": ["youtube", "bluesky", "habr"],
+                            "30": ["threads", "linkedin", "instagram", "youtube", "bluesky", "habr"],
+                            "90": ["threads", "linkedin", "instagram", "youtube", "bluesky", "habr"]}
 
 
 def test_linkedin_connections_never_summed_with_followers(ctx_all):

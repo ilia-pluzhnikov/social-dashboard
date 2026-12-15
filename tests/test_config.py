@@ -153,7 +153,7 @@ def test_every_collector_accepts_its_job_args(tmp_path):
     cfg = make_config(tmp_path, {
         "threads": {}, "telegram": {"channel": "example_channel"}, "instagram": {}, "youtube": {},
         "linkedin": {"profile_url": "https://www.linkedin.com/in/example-person/", "max_usd": 0.25},
-        "habr": {"login": "example_user"},
+        "bluesky": {"handle": "you.example.org"}, "habr": {"login": "example_user"},
         "site": {"property": "123456789", "events": ["sign_up", "lead"]}})
     for job in jobs.JOBS:
         module = load_collector(job.script.removesuffix(".py"))

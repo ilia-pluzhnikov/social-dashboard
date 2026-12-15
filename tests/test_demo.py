@@ -76,7 +76,8 @@ def test_ui_order_and_metric(built):
     _, data = built
     assert data["ui"] == {"title": "Demo", "utc_offset_hours": 3.0, "windows": list(WINDOWS),
                           "language": "en", "strings": {}, "plurals": {}}
-    assert data["order"] == ["threads", "telegram", "linkedin", "instagram", "youtube", "habr", "m_newsletter"]
+    assert data["order"] == ["threads", "telegram", "linkedin", "instagram", "youtube", "bluesky", "habr",
+                             "m_newsletter"]
     assert data["cards"]["m_newsletter"]["kind"] == "metric"
     assert isinstance(data["site"], dict) and isinstance(data["apify"], dict)
 
@@ -109,7 +110,7 @@ def test_page_has_both_hourly_and_daily_cards(built):
     _, data = built
     cadence = {key: data["cards"][key]["cadence"] for key in data["order"]}
     assert cadence == {"threads": "daily", "telegram": "hourly", "linkedin": "daily", "instagram": "hourly",
-                       "youtube": "daily", "habr": "daily", "m_newsletter": "daily"}
+                       "youtube": "daily", "bluesky": "daily", "habr": "daily", "m_newsletter": "daily"}
     for key in data["order"]:
         card = data["cards"][key]
         assert card["step_end"] == (data["today"] if cadence[key] == "daily" else None), key

@@ -10,7 +10,7 @@ from typing import Any
 
 from .. import series
 from ..ctx import Ctx
-from ..i18n import N_, day_short, t
+from ..i18n import N_, day_short, t, tn
 from ..timeutil import local_date, parse_ts
 
 WINDOWS = ("7", "30", "90")              # page windows in days: the only place that lists them
@@ -186,6 +186,31 @@ def delta_gap(daily: dict[str, float], today: str, days: int) -> str | None:
     if start in daily or known[0] > start:
         return None
     return t("no snapshot on {day}", day=day_short(start))
+
+
+def growth_hint(daily: dict[str, float], today: str, days: int) -> str | None:
+    """Why there is no growth for the window when the follower series is younger than the window: the API
+    returns only the current number, snapshots build the history, and the window fills up in that many days.
+
+    Younger by the last day of the windows (series.delta_end: today, or yesterday while there is no
+    snapshot for today), as growth itself is counted. The time is counted from today: the window is filled
+    by the snapshot of day min(daily) + days; if that is today (today's snapshot is not there yet), "after
+    today's snapshot". No series, a stale one or one old enough (growth is missing for another reason) ->
+    None: delta_gap then names the reason."""
+    end = series.delta_end(daily, today) if daily else None
+    if end is None:
+        return None
+    first = min(daily)
+    if first <= series.date_add(end, -days):
+        return None
+    left = (date.fromisoformat(first) - date.fromisoformat(today)).days + days
+    if left > 0:
+        return tn(left, "follower history builds up from snapshots, the API does not return it — growth "
+                        "appears in {n} day",
+                  "follower history builds up from snapshots, the API does not return it — growth "
+                  "appears in {n} days")
+    return t("follower history builds up from snapshots, the API does not return it — growth appears "
+             "after today's snapshot")
 
 
 def _diff(daily: dict[str, float], day: str, prev: str) -> float | None:

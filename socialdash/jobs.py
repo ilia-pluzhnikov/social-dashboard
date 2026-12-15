@@ -88,6 +88,7 @@ JOBS: tuple[Job, ...] = (
     Job("instagram-daily", "instagram", "instagram.py", "daily", 300, N_("Instagram — reach and posts"),
         mode=("daily",), utc_offset=True, **_files("instagram.json")),
     Job("youtube", "youtube", "youtube.py", "daily", 180, "YouTube", **_files("youtube.json")),
+    Job("bluesky", "bluesky", "bluesky.py", "daily", 150, "Bluesky", settings=(("handle", "--handle"),)),
     Job("habr", "habr", "habr.py", "daily", 120, N_("Habr"), settings=(("login", "--login"),)),
     Job("ga4", "site", "ga4.py", "site", 180, N_("Site — Google Analytics"), utc_offset=True,
         settings=(("property", "--property"),), optional=(("events", "--events"),),

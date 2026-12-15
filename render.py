@@ -13,8 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from socialdash import blocks, i18n, jobs, timeutil
-from socialdash.blocks import (apify, connect, habr, health, instagram, linkedin, metrics, overview, site, telegram,
-                               threads, youtube)
+from socialdash.blocks import (apify, bluesky, connect, habr, health, instagram, linkedin, metrics, overview, site,
+                               telegram, threads, youtube)
 from socialdash.config import DEFAULT_TITLE, Config, ConfigError, load
 from socialdash.i18n import N_, t
 from socialdash.ctx import Ctx
@@ -25,10 +25,11 @@ WEB = HERE / "web"
 
 # platform block: followers_daily(ctx), card(ctx, daily), recent_posts(ctx), post_times(ctx)
 PLATFORM_BLOCKS = {"threads": threads, "telegram": telegram, "linkedin": linkedin,
-                   "instagram": instagram, "youtube": youtube, "habr": habr}
-# habr is lemon: the only hue far from the others under any color blindness
+                   "instagram": instagram, "youtube": youtube, "bluesky": bluesky, "habr": habr}
+# habr is lemon and bluesky a pale blue: far from the others under any color blindness (the pale blue by
+# lightness: telegram has the saturated one)
 COLORS = {"threads": "#ff9f43", "telegram": "#4aa3ff", "instagram": "#ff5fa2",
-          "youtube": "#ff5252", "linkedin": "#a78bfa", "habr": "#e3e35a"}
+          "youtube": "#ff5252", "linkedin": "#a78bfa", "bluesky": "#a5c3fd", "habr": "#e3e35a"}
 # platform charts: key in charts -> (platform, function of its block)
 PLATFORM_CHARTS = {"threads_weekly": ("threads", "weekly"),
                    "telegram_joined_left": ("telegram", "joined_left"),

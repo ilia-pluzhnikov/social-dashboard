@@ -40,8 +40,8 @@ from .. import series
 from ..ctx import Ctx
 from ..i18n import N_, day_list, day_short, t, tn
 from ..timeutil import iso_week
-from . import (SPARK_DAYS, WINDOWS, captured_at, card_base, days_since_post, delta_gap, is_day, metric,
-               no_posts, num, parse_time, post_streak, safe_part, views_part, views_total)
+from . import (SPARK_DAYS, WINDOWS, captured_at, card_base, days_since_post, delta_gap, growth_hint, is_day,
+               metric, no_posts, num, parse_time, post_streak, safe_part, views_part, views_total)
 
 SOURCE = "threads"            # the [sources.threads] table of the config
 KEY = "threads"               # threads_insights.py snapshots
@@ -246,32 +246,6 @@ def _views(daily: dict[str, int | float], today: str) -> tuple[dict | None, dict
     return views, hints
 
 
-def _growth_hint(daily: dict[str, float], today: str, days: int) -> str | None:
-    """Why there is no growth for the window when the follower series is younger than the window: the API
-    returns only the current number (followers_count, without since/until), snapshots build the history,
-    and the window fills up in that many days.
-
-    Younger by the last day of the windows (series.delta_end: today, or yesterday while there is no
-    snapshot for today), as growth itself is counted. The time is counted from today: the window is filled
-    by the snapshot of day min(daily) + days; if that is today (today's snapshot is not there yet), "after
-    today's snapshot". No series, a stale one or one old enough (growth is missing for another reason) ->
-    None: blocks.delta_gap then names the reason."""
-    end = series.delta_end(daily, today) if daily else None
-    if end is None:
-        return None
-    first = min(daily)
-    if first <= series.date_add(end, -days):
-        return None
-    left = (date.fromisoformat(first) - date.fromisoformat(today)).days + days
-    if left > 0:
-        return tn(left, "follower history builds up from snapshots, the API does not return it — growth "
-                        "appears in {n} day",
-                  "follower history builds up from snapshots, the API does not return it — growth "
-                  "appears in {n} days")
-    return t("follower history builds up from snapshots, the API does not return it — growth appears "
-             "after today's snapshot")
-
-
 def _old_snapshot_note(own: dict) -> str | None:
     """Card note when the latest threads snapshot lacks a page window: the snapshot was taken by a collector
     from before that window existed (the current collector writes every window, a failed one as null sums)."""
@@ -286,7 +260,7 @@ def card(ctx: Ctx, daily: dict[str, float]) -> dict:
     """The Threads card: audience, the "views" mode, the period block (growth, views, reactions, link clicks),
     the streak and days since the last post from own posts, freshness from both snapshots.
     A missing window value is None; where the reason is known, a hint: for growth, history shorter than the
-    window (_growth_hint), otherwise a gap at the window edge or a stale series (blocks.delta_gap); for
+    window (growth_hint), otherwise a gap at the window edge or a stale series (blocks.delta_gap); for
     views, _window_hint."""
     c = card_base(TITLE, _handle(ctx), daily, ctx.today)
     own = _own_data(ctx)
@@ -295,7 +269,7 @@ def card(ctx: Ctx, daily: dict[str, float]) -> dict:
         totals = own.get(f"w{w}")
         totals = totals if isinstance(totals, dict) else {}
         growth = c["delta"][w]
-        why = (safe_part(_growth_hint, daily, ctx.today, int(w)) or safe_part(delta_gap, daily, ctx.today, int(w))
+        why = (safe_part(growth_hint, daily, ctx.today, int(w)) or safe_part(delta_gap, daily, ctx.today, int(w))
                if growth is None else None)
         c["period"][w] = [
             metric(t("growth"), growth, why),

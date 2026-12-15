@@ -1,15 +1,14 @@
 # Habr
 
-> **Status.** The only source that has run on live data in this repository: the collector,
-> `run.py one habr`, `run.py auto` and the render on the profile of a public author. Not tested: an author
+> **Status.** Has run on live data in this repository: the collector, `run.py one habr`, `run.py auto` and
+> the render on the profile of a public author. Not tested: an author
 > without publications, an author with more than 500 publications, an author who publishes only in English,
 > and how views build up over many days in a row.
 
 The commands below are for macOS and Linux, from the repository root. On Windows, write `.venv\Scripts\python.exe` instead of `.venv/bin/python`; the rest of the command stays the same.
 
 [Habr](https://habr.com) is a Russian-language tech publishing platform: authors post articles, readers
-vote for them and for the authors' karma. It is the only source without keys, which makes it a good first
-one: it tests the whole pipeline (collector → `data/habr.jsonl` → render → page) without any account.
+vote for them and for the authors' karma. It needs no keys, which makes it a good first source: it tests the whole pipeline (collector → `data/habr.jsonl` → render → page) without any account.
 
 ## What appears on the page
 

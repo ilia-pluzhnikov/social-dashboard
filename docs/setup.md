@@ -123,11 +123,12 @@ Exit code 0 means the enabled sources have everything. Otherwise the job's line 
 
 ## Sources
 
-Connect them one at a time and check each one. Start with Habr: it needs no keys and tests the whole path
-from the collector to the page.
+Connect them one at a time and check each one. Start with Bluesky or Habr: they need no keys and test the
+whole path from the collector to the page.
 
 | Source | Document | File in `secrets/` |
 |---|---|---|
+| Bluesky | [bluesky.md](sources/bluesky.md) | — |
 | Habr | [habr.md](sources/habr.md) | — |
 | Site (Google Analytics 4) | [site.md](sources/site.md) | `ga4.json` |
 | YouTube | [youtube.md](sources/youtube.md) | `youtube.json` (created by `scripts/youtube_login.py`) |
@@ -433,8 +434,8 @@ active accounts.
 
 - Hourly snapshots (Telegram, Instagram, Apify usage, hourly metrics): 1–2 MB a year each.
 - Daily snapshots that carry the whole history every time (site, YouTube, daily Instagram, Telegram
-  statistics, Threads posts): 5–8 MB a year each. For Telegram and Threads the size grows with the number
-  of posts: with several posts a day, up to 40 MB a year. Habr depends on the number of publications: about
-  13 MB a year with 170 publications.
+  statistics, Threads and Bluesky posts): 3–8 MB a year each. For Telegram, Threads and Bluesky the size
+  grows with the number of posts: with several posts a day, up to 40 MB a year. Habr depends on the number
+  of publications: about 13 MB a year with 170 publications.
 
 The render reads all snapshots every hour; at these sizes it takes seconds.

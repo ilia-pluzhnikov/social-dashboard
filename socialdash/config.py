@@ -43,7 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIG_ENV = "SOCIALDASH_CONFIG"
 DEFAULT_TITLE = N_("My dashboard")
 # platforms with a card, in the page's default order; site (Google Analytics) is not a platform
-PLATFORMS = ("threads", "telegram", "linkedin", "instagram", "youtube", "habr")
+PLATFORMS = ("threads", "telegram", "linkedin", "instagram", "youtube", "bluesky", "habr")
 SOURCES = PLATFORMS + ("site",)
 _HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 

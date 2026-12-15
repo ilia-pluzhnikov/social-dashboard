@@ -120,6 +120,7 @@ Ask them in one message:
 
    | Platform | What you will need | Paid |
    |---|---|---|
+   | Bluesky | the handle | no |
    | Habr (a Russian-language tech publishing platform) | the login | no |
    | Site (Google Analytics 4) | access to the GA4 property, a Google Cloud project, a service account | no |
    | YouTube | a Google Cloud project, a sign-in in the browser on this machine | no |
@@ -154,8 +155,9 @@ mkdir -p secrets && chmod 700 secrets       # PowerShell: New-Item -ItemType Dir
 In `config.toml`:
 
 - `title`, `language`, `utc_offset_hours`: from the person's answers.
-- In the example every source has `enabled = false`. For now, enable **only Habr** (`enabled = true`,
-  `login`) if the person chose it; enable the rest one by one in step 6. Leave the sources the person did
+- In the example every source has `enabled = false`. For now, enable **only a source without keys**, Bluesky
+  (`enabled = true`, `handle`) or Habr (`enabled = true`, `login`), if the person chose it; enable the rest
+  one by one in step 6. Leave the sources the person did
   not choose with `enabled = false`. A source is enabled if its `[sources.<name>]` table exists and has no
   `enabled = false`.
 - Do not touch `[schedule]` and `[paths]` without a reason.
@@ -165,14 +167,14 @@ In `config.toml`:
 ```
 
 Check: the config is read (no `run.py: …` line with a config error). Exit code 1 with "missing" or with
-"no sources enabled" (Habr is not among the chosen ones, and the rest are still off) is normal while the
+"no sources enabled" (neither Bluesky nor Habr is chosen, and the rest are still off) is normal while the
 sources are not connected.
 
 ## Step 6. Sources one by one
 
-Order: **Habr first**. It needs no keys and tests the whole pipeline (collector → `data/` → render →
-`out/`). If Habr is not among the chosen ones, start with the simplest of the chosen: a custom metric or the
-site.
+Order: **a source without keys first**, Bluesky or Habr: it tests the whole pipeline (collector → `data/` →
+render → `out/`). If neither is among the chosen ones, start with the simplest of the chosen: a custom metric
+or the site.
 
 If Habr answered `HTTP 403` (a row in the table "If something goes wrong"), that is the site's bot
 protection, not a setup error. Do not repeat `run.py one habr` again and again: that will not lift the
@@ -206,6 +208,7 @@ For each source:
 
 | Source | Document | File in `secrets/` | Settings | Check |
 |---|---|---|---|---|
+| Bluesky | [docs/sources/bluesky.md](docs/sources/bluesky.md) | — | `handle` | `run.py one bluesky` |
 | Habr | [docs/sources/habr.md](docs/sources/habr.md) | — | `login` | `run.py one habr` |
 | Site (GA4) | [docs/sources/site.md](docs/sources/site.md) | `ga4.json` | `property`, `url` | `run.py one ga4` |
 | YouTube | [docs/sources/youtube.md](docs/sources/youtube.md) | `youtube.json`, created by `scripts/youtube_login.py` | — | `run.py one youtube` |
@@ -411,7 +414,7 @@ A collector's error text is the last line of its stderr; you see it in the outpu
 | `run.py: no config file: … — copy config.example.toml to config.toml` | no `config.toml` | step 5 |
 | `run.py: TOML error in …` | TOML syntax | fix the line named in the message (quotes, brackets) |
 | `run.py: cannot read the config (…): UnicodeDecodeError — the file is not UTF-8, save it as UTF-8` | `config.toml` is saved in another encoding (ANSI); UTF-8 with or without a BOM and UTF-16 with a BOM are read | save the file as UTF-8 |
-| `run.py: unknown sources: …; available: …` | a typo in `[sources.<name>]` | the names: `threads`, `telegram`, `linkedin`, `instagram`, `youtube`, `habr`, `site` |
+| `run.py: unknown sources: …; available: …` | a typo in `[sources.<name>]` | the names: `threads`, `telegram`, `linkedin`, `instagram`, `youtube`, `bluesky`, `habr`, `site` |
 | `run.py: utc_offset_hours: expected a number, got '3'` | the number is in quotes | `utc_offset_hours = 3` without quotes |
 | `run.py: language: unknown language 'xx'; available: en, ru` | no file for this language in `locales/` | a code from the list, or `language = "en"` |
 | `run.py: metrics.<key>: …` | an error in a `[[metrics]]` table | the text names the field; docs/metrics.md |
@@ -446,6 +449,8 @@ A collector's error text is the last line of its stderr; you see it in the outpu
 | `partial: token — …` (Threads) | the token renewal failed | it works on the old token; if that has expired ("token expired" in source health), steps 5–8 of docs/sources/threads.md |
 | `linkedin.py: error: --max-usd 0.1 is below the expected run price (~$0.2): …` | the spend cap is below the run price | raise `max_usd` or `--max-usd` (with consent) |
 | HTTP 402 (LinkedIn) | Apify is out of money | the "Apify limit" section; wait for the cycle to reset or top up |
+| `profile: no such account: …` (Bluesky) | a typo in the handle, or the account changed it | the full handle from the profile address `bsky.app/profile/…` |
+| `argument --handle: expected the full handle from the profile address` (Bluesky) | the handle has no domain: `name` instead of `name.bsky.social` | the full handle |
 | `profile: HTTP 404: no such user …` (Habr) | wrong login | the login from the profile address |
 | `profile: HTTP 403: Habr is temporarily limiting requests from this address (bot protection) — try again in a few hours; publications: HTTP 403: …` (Habr), or `partial: publications — HTTP 403: Habr is temporarily limiting requests …` | Habr's bot protection temporarily blocks requests from this address; the login and the settings have nothing to do with it | do not repeat again and again; go on with the other sources and run `run.py one habr` once later (step 6, docs/sources/habr.md) |
 | `Could not load data.json: Failed to fetch — open the page through an HTTP server …` | the page was opened as a file | step 10 |
