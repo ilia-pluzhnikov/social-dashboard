@@ -1,0 +1,37 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 3.11 — минимальная версия (tomllib); Windows — отдельно: там свои пути и кодировка вывода
+          - {os: ubuntu-24.04, python: "3.11"}
+          - {os: ubuntu-24.04, python: "3.13"}
+          - {os: windows-latest, python: "3.12"}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # secret scan --history читает все коммиты
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: secret scan (рабочее дерево, индекс — им проверяет хук pre-commit, и вся история)
+        shell: bash
+        run: python scripts/secret_scan.py && python scripts/secret_scan.py --staged && python scripts/secret_scan.py --history
+      - uses: actions/setup-node@v4
+        with:
+          # tests/test_web.py исполняет web/app.js в node; без node эти тесты молча пропускаются
+          node-version: 22
+      - name: pytest
+        shell: bash
+        # requests и telethon сюда не ставятся намеренно: сборщики импортируют их внутри функций,
+        # и тесты обязаны грузить модули без них. cryptography — только тестам: ею проверяется
+        # подпись JWT, которую сборщик GA4 ставит на стандартной библиотеке.
+        run: pip install "pytest>=8" "cryptography>=42" && python -m pytest -q -rs -W error -p no:cacheprovider tests

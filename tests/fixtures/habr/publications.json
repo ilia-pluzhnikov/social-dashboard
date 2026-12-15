@@ -1,0 +1,97 @@
+{
+ "pagesCount": 1,
+ "publicationIds": [
+  "900003",
+  "900002",
+  "900001"
+ ],
+ "publicationRefs": {
+  "900003": {
+   "id": "900003",
+   "timePublished": "2026-09-20T08:15:00+00:00",
+   "isCorporative": false,
+   "lang": "ru",
+   "titleHtml": "Пример поста 3 — заголовок, который Хабр собрал из начала текста бывшего поста и оборвал на полуслове...",
+   "publicationType": "article",
+   "postType": "article",
+   "statistics": {
+    "commentsCount": 0,
+    "favoritesCount": 17,
+    "readingCount": 5210,
+    "score": 5,
+    "votesCount": 7,
+    "votesCountPlus": 6,
+    "votesCountMinus": 1,
+    "reach": 5200,
+    "readers": 5200
+   },
+   "author": {
+    "id": "100001",
+    "alias": "example_user",
+    "fullname": "Example User"
+   },
+   "status": "published",
+   "leadData": {
+    "textHtml": "<p>BODY_NOT_STORED</p>"
+   }
+  },
+  "900002": {
+   "id": "900002",
+   "timePublished": "2026-08-10T12:00:00+00:00",
+   "isCorporative": false,
+   "lang": "ru",
+   "titleHtml": "Пример поста 2: длинный заголовок статьи, который не помещается в восемьдесят символов",
+   "publicationType": "article",
+   "postType": "article",
+   "statistics": {
+    "commentsCount": 8,
+    "favoritesCount": 12,
+    "readingCount": 1420,
+    "score": 7,
+    "votesCount": 9,
+    "votesCountPlus": 8,
+    "votesCountMinus": 1,
+    "reach": 6100,
+    "readers": 900
+   },
+   "author": {
+    "id": "100001",
+    "alias": "example_user",
+    "fullname": "Example User"
+   },
+   "status": "published",
+   "leadData": {
+    "textHtml": "<p>BODY_NOT_STORED</p>"
+   }
+  },
+  "900001": {
+   "id": "900001",
+   "timePublished": "2026-03-15T16:30:00+00:00",
+   "isCorporative": false,
+   "lang": "ru",
+   "titleHtml": "Пример поста 1",
+   "publicationType": "article",
+   "postType": "article",
+   "statistics": {
+    "commentsCount": 4,
+    "favoritesCount": 6,
+    "readingCount": 2050,
+    "score": 3,
+    "votesCount": 3,
+    "votesCountPlus": 3,
+    "votesCountMinus": 0,
+    "reach": 5000,
+    "readers": 1300
+   },
+   "author": {
+    "id": "100001",
+    "alias": "example_user",
+    "fullname": "Example User"
+   },
+   "status": "published",
+   "leadData": {
+    "textHtml": "<p>BODY_NOT_STORED</p>"
+   }
+  }
+ }
+}

@@ -1,0 +1,54 @@
+{
+ "dimensionHeaders": [
+  {
+   "name": "eventName"
+  },
+  {
+   "name": "dateRange"
+  }
+ ],
+ "metricHeaders": [
+  {
+   "name": "eventCount",
+   "type": "TYPE_INTEGER"
+  }
+ ],
+ "rows": [
+  {
+   "dimensionValues": [
+    {
+     "value": "sign_up"
+    },
+    {
+     "value": "cur90"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "20"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "sign_up"
+    },
+    {
+     "value": "prev90"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "11"
+    }
+   ]
+  }
+ ],
+ "rowCount": 1,
+ "metadata": {
+  "currencyCode": "USD",
+  "timeZone": "Asia/Jakarta"
+ },
+ "kind": "analyticsData#runReport"
+}

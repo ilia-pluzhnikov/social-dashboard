@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<!-- заголовок до загрузки data.json; потом его заменяет data.ui.title -->
+<title>Мой дашборд</title>
+<!-- пустая иконка: браузер не ходит за /favicon.ico -->
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="top-row">
+      <h1 id="title">Мой дашборд</h1>
+      <span id="updated" class="muted"></span>
+    </div>
+    <div class="top-row">
+      <!-- кнопки периода рисует app.js по окнам data.ui.windows -->
+      <div class="seg" id="period" role="group" aria-label="Период"></div>
+      <div class="chips" id="chips" role="group" aria-label="Карточки"></div>
+    </div>
+    <p id="status" class="status" hidden></p>
+  </header>
+
+  <!-- сводка, общий график, графики площадок и посты — про площадки: на странице из одних своих
+       метрик app.js их прячет -->
+  <section id="summary" class="summary" aria-label="Сводка"></section>
+
+  <section id="cards" class="cards" aria-label="Карточки"></section>
+
+  <!-- сайт (Google Analytics 4) — не площадка: без чипа фильтра, по общему переключателю периода.
+       Скрыт, пока app.js не увидит раздел в data.json: у выключенного источника site = null -->
+  <section class="block" id="site-block" hidden>
+    <h2>Сайт</h2>
+    <div id="site" class="site"></div>
+  </section>
+
+  <section class="block" id="followers-block">
+    <div class="block-head">
+      <h2>Подписчики, день ко дню</h2>
+      <div class="seg" id="mode" role="group" aria-label="Режим графика">
+        <button type="button" data-mode="day">прирост за день</button>
+        <button type="button" data-mode="cumulative">накопленный</button>
+        <button type="button" data-mode="total">всего</button>
+      </div>
+    </div>
+    <div id="followers"></div>
+  </section>
+
+  <section class="block" id="charts-block">
+    <h2>Графики площадок</h2>
+    <div id="charts" class="charts"></div>
+  </section>
+
+  <section class="block" id="posts-block">
+    <h2>Последние посты</h2>
+    <div id="posts" class="posts"></div>
+  </section>
+
+  <!-- расход Apify на сборщик LinkedIn; LinkedIn выключен — apify = null, раздела нет -->
+  <section class="block" id="apify-block" hidden>
+    <h2>Лимит Apify</h2>
+    <div id="apify"></div>
+  </section>
+
+  <section class="block">
+    <h2>Здоровье источников</h2>
+    <div id="health"></div>
+  </section>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

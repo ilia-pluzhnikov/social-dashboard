@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+# только тестам: ею проверяется подпись JWT, которую сборщик GA4 ставит на stdlib
+cryptography>=42

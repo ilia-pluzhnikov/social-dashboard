@@ -1,0 +1,210 @@
+/* Дашборд — только тёмная тема: палитра площадок и графиков подобрана под тёмную поверхность. */
+:root {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --surface: #171a21;
+  --surface-2: #1f232c;
+  --grid: #2a2f3a;
+  --text: #e6e8ec;
+  --text-2: #b3b9c4;
+  /* приглушённый текст стоит и на --surface-2 (подсказка пульса, бейдж «нет снимка»): контраст там ≥ 4,5:1
+     (WCAG 1.4.3, тест считает каждую пару текста и фона) */
+  --muted: #8b93a3;
+  --up: #4cd38a;        /* рост — хорошо */
+  --down: #c9a26b;      /* падение — приглушённо, без красного */
+  /* цвет площадки приходит из data.json в --pc элемента; сайт (GA4) — не площадка, его тон здесь,
+     app.js держит то же значение SITE для SVG */
+  --site: #45fafc;
+  --radius: 12px;
+  --gap: 12px;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  padding: 0 16px 32px;
+  background: #0f1115;
+  color: var(--text);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.wrap { max-width: 1240px; margin: 0 auto; }
+
+h1 { font-size: 20px; margin: 0; font-weight: 650; }
+h2 { font-size: 16px; margin: 0 0 10px; font-weight: 600; }
+h3 { font-size: 14px; margin: 0 0 6px; font-weight: 600; color: var(--text-2); }
+
+a { color: var(--text); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 2px; }
+a:hover { text-decoration-color: var(--text); }
+
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.num { font-variant-numeric: tabular-nums; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.flat { color: var(--text-2); }
+.stale-text { color: var(--down); }
+.nodata { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; margin: 0; }
+
+/* ── шапка ─────────────────────────────────────────── */
+.top { padding: 16px 0 8px; display: grid; gap: 10px; }
+.top-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+.status { margin: 0; color: var(--down); overflow-wrap: anywhere; }
+
+.seg { display: inline-flex; background: var(--surface); border-radius: 999px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg button {
+  font: inherit; font-size: 13px; color: var(--text-2); background: none; border: 0;
+  border-radius: 999px; padding: 5px 12px; cursor: pointer; min-height: 30px;
+}
+.seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.chip {
+  --pc: var(--muted);
+  font: inherit; font-size: 13px; color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--surface); border: 1px solid var(--pc); border-radius: 999px;
+  padding: 4px 10px; min-height: 30px;
+}
+.chip[aria-pressed="false"] { border-color: var(--grid); color: var(--muted); }
+.chip[aria-pressed="false"] .dot { background: transparent; border: 1.5px solid var(--muted); }   /* кольцо: border-box — размер тот же */
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pc, var(--muted)); flex: none; }
+
+/* ── сводка ────────────────────────────────────────── */
+.summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); margin: 8px 0 var(--gap); }
+.tile { background: var(--surface); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
+.tile .label { color: var(--text-2); font-size: 13px; }
+.big { font-size: 34px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.content-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+.content-row span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ── карточки площадок ─────────────────────────────── */
+.cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+@media (min-width: 640px) {
+  .cards, .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1100px) {
+  .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* вертикальный воздух: поля 18 сверху/снизу и 20 между блоками — при 14 и 10 карточка выглядит тесной */
+.card { --pc: var(--muted); background: var(--surface); border-radius: var(--radius); padding: 18px 16px; min-width: 0; display: grid; gap: 20px; align-content: start; }
+/* шапка: слева название и под ним аккаунт + 🔥; справа сверху — переключатель, на свою строку не переносится */
+.card-head { display: flex; align-items: flex-start; gap: 8px 10px; min-width: 0; }
+.card-id { display: grid; gap: 2px; min-width: 0; }
+.card-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.card-title { color: var(--pc); font-weight: 650; font-size: 16px; margin: 0; }
+.card-handle { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+/* переключатель «подписчики | просмотры»: фон темнее карточки, иначе его не видно */
+.card-head .seg { margin-left: auto; flex: none; flex-wrap: nowrap; background: var(--bg); }
+.card-head .seg button { font-size: 12px; padding: 3px 10px; min-height: 28px; }
+.aud { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.aud .big { font-size: 30px; }
+.days { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-2); }
+/* у суточного источника строка с подсказкой наведения: откуда «за сутки» и «сутками раньше» */
+.days[title] { cursor: help; }
+
+/* 🔥 серия дней с постом; сегодня поста ещё нет — приглушена (серия жива до конца дня) */
+.streak { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.streak.at-risk { opacity: .55; }
+.streak-off { font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+/* «за период» — колонки «подпись над числом» в строку; не влезли — переносятся, ряд тянется на всю ширину */
+.metrics { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.metrics .m { flex: 1 1 auto; min-width: 0; }
+.metrics dt { color: var(--muted); font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; hyphens: auto; }
+.metrics dd { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.metrics-note { color: var(--muted); font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
+.pulse { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.pulse .v { font-weight: 650; font-variant-numeric: tabular-nums; }
+.notes { margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.card-foot { color: var(--muted); font-size: 12px; }
+
+/* ── сайт (Google Analytics 4) ───────────────────── */
+/* не площадка: акцент --site (заголовки панелей, полоски долей), цифры и подписи — цветами текста */
+.site { display: grid; gap: var(--gap); min-width: 0; }
+.site .panel { --pc: var(--site); }
+.site-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; color: var(--text-2); overflow-wrap: anywhere; }
+/* плитки: на телефоне по две в ряд, на широком — все в одну строку (auto-fit: пустых колонок справа нет) */
+.site-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--gap); }
+/* minmax(0, 1fr): колонку плитки не растягивает длинная подпись (сырое имя события из «_» не переносится) */
+.kpi { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start; }
+.kpi .label { overflow-wrap: anywhere; }
+.kpi .big { font-size: 26px; }
+.kpi .small { overflow-wrap: anywhere; }
+.kpi-hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.site-lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+@media (min-width: 640px) {
+  .site-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.caption.site-cap { margin: 0 0 8px; }   /* .caption объявлен ниже и перебил бы отступ */
+.site-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.site-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; }
+.site-label { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.site-val { font-size: 13px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.site-bar { grid-column: 1 / -1; position: relative; height: 4px; border-radius: 2px; background: var(--surface-2); }
+.site-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--site); }
+
+/* ── лимит Apify ───────────────────────────────────── */
+/* полоска «потрачено из лимита» */
+.progress { position: relative; height: 6px; border-radius: 3px; background: var(--surface-2); }
+.progress .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--pc); }
+/* не площадка, своего тона нет: заливка нейтральная, у предупреждения — --down плюс значок с текстом */
+/* токены в ряд, на телефоне друг под другом; токен один — на всю ширину (auto-fit: пустой колонки нет) */
+.apify-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--gap); }
+.apify { --pc: var(--text-2); display: grid; gap: 8px; align-content: start; }
+.apify h3 { margin: 0; }
+.apify .share { margin-left: auto; }
+.apify.warn { --pc: var(--down); }
+.apify .caption { margin: 0; }
+.apify .caption.stale-text { color: var(--down); }   /* .caption объявлен ниже и перебил бы цвет */
+
+/* ── графики ──────────────────────────────────────── */
+.block { margin-top: 24px; min-width: 0; }
+.block-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
+.block-head h2 { margin: 0; }
+.panel { background: var(--surface); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
+.charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+@media (min-width: 900px) {
+  .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.chart { min-width: 0; }
+.chart svg { display: block; width: 100%; height: auto; max-width: 100%; }
+.chart text { fill: var(--muted); font-size: 11px; font-family: inherit; }
+.chart .grid { stroke: var(--grid); stroke-width: 1; }
+/* наведение на линии: вбок палец водит по графику, вертикальная прокрутка остаётся странице */
+.chart svg.hoverable { touch-action: pan-y; cursor: crosshair; }
+.chart .hover-label {
+  fill: var(--text); font-size: 12px; font-weight: 600;
+  paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round;   /* ореол поверх линии */
+}
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-2); margin-top: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key-line { width: 14px; height: 0; border-top: 2px solid var(--pc); flex: none; }
+.key-line.dashed { border-top-style: dashed; }
+.caption { font-size: 12px; color: var(--muted); margin: 6px 0 0; overflow-wrap: anywhere; }
+.panel .caption + h3 { margin-top: 16px; }   /* второй график панели (Threads: постов в неделю) — отдельным блоком */
+
+/* ── посты ─────────────────────────────────────────── */
+.posts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+@media (min-width: 900px) {
+  .posts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.post-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.post { display: grid; gap: 2px; min-width: 0; }
+.post-text { overflow-wrap: anywhere; }
+.post-meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.panel h3 { color: var(--pc, var(--text-2)); }
+
+/* ── здоровье ─────────────────────────────────────── */
+.health { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+/* колонка бейджа фиксированной ширины: заголовки идут по одной линии при любом статусе */
+.health li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 2px 10px; align-items: baseline; }
+.health .badge { font-size: 12px; border-radius: 6px; padding: 1px 7px; background: var(--surface-2); white-space: nowrap; text-align: center; }
+.badge.ok { color: var(--up); }
+.badge.stale { color: var(--down); }
+.badge.missing { color: var(--muted); }
+.health .detail { grid-column: 2; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }

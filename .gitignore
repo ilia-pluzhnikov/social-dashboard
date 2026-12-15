@@ -1,0 +1,17 @@
+__pycache__/
+.pytest_cache/
+.venv/
+
+# своё у каждого: настройки, снимки, готовая страница и ключи — в репозиторий не попадают
+/config.toml
+/data/
+/out/
+/secrets/
+/demo/
+
+# файлы-ключи и вне папки секретов: сессия Telegram, шаги её входа, JSON клиента Google
+# (те же маски — SECRET_FILES в scripts/secret_scan.py: такой файл сканер ловит по имени)
+*.session
+*.session-journal
+*.login.json
+client_secret*.json

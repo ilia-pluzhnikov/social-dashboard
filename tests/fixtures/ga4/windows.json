@@ -1,0 +1,133 @@
+{
+ "dimensionHeaders": [
+  {
+   "name": "dateRange"
+  }
+ ],
+ "metricHeaders": [
+  {
+   "name": "totalUsers",
+   "type": "TYPE_INTEGER"
+  },
+  {
+   "name": "newUsers",
+   "type": "TYPE_INTEGER"
+  },
+  {
+   "name": "sessions",
+   "type": "TYPE_INTEGER"
+  },
+  {
+   "name": "engagedSessions",
+   "type": "TYPE_INTEGER"
+  },
+  {
+   "name": "screenPageViews",
+   "type": "TYPE_INTEGER"
+  }
+ ],
+ "rows": [
+  {
+   "dimensionValues": [
+    {
+     "value": "cur30"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "120"
+    },
+    {
+     "value": "101"
+    },
+    {
+     "value": "170"
+    },
+    {
+     "value": "70"
+    },
+    {
+     "value": "260"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "prev30"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "98"
+    },
+    {
+     "value": "85"
+    },
+    {
+     "value": "140"
+    },
+    {
+     "value": "61"
+    },
+    {
+     "value": "230"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "prev7"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "30"
+    },
+    {
+     "value": "26"
+    },
+    {
+     "value": "41"
+    },
+    {
+     "value": "15"
+    },
+    {
+     "value": "70"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "cur7"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "33"
+    },
+    {
+     "value": "28"
+    },
+    {
+     "value": "45"
+    },
+    {
+     "value": "19"
+    },
+    {
+     "value": "81"
+    }
+   ]
+  }
+ ],
+ "rowCount": 4,
+ "metadata": {
+  "currencyCode": "USD",
+  "timeZone": "Asia/Jakarta"
+ },
+ "kind": "analyticsData#runReport"
+}

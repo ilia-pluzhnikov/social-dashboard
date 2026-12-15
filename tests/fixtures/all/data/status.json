@@ -1,0 +1,62 @@
+{
+ "apify": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-19T11:30:12+00:00"
+ },
+ "ga4": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-18T17:46:05+00:00"
+ },
+ "habr": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-18T17:45:50+00:00"
+ },
+ "instagram": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-19T11:30:04+00:00"
+ },
+ "instagram-daily": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-18T17:45:12+00:00"
+ },
+ "linkedin": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-18T17:45:40+00:00"
+ },
+ "linkedin-posts": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-18T17:46:10+00:00"
+ },
+ "telegram": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-19T11:30:05+00:00"
+ },
+ "telegram-stats": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-18T17:45:20+00:00"
+ },
+ "threads": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-18T17:45:10+00:00"
+ },
+ "threads-posts": {
+  "last_error": null,
+  "last_error_at": null,
+  "last_ok": "2026-10-18T17:46:00+00:00"
+ },
+ "youtube": {
+  "last_error": "HTTPError HTTP 403: quota",
+  "last_error_at": "2026-10-19T10:45:02+00:00",
+  "last_ok": "2026-10-18T17:45:30+00:00"
+ }
+}

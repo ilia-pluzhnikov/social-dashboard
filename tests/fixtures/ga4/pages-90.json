@@ -1,0 +1,175 @@
+{
+ "dimensionHeaders": [
+  {
+   "name": "pagePath"
+  }
+ ],
+ "metricHeaders": [
+  {
+   "name": "screenPageViews",
+   "type": "TYPE_INTEGER"
+  },
+  {
+   "name": "totalUsers",
+   "type": "TYPE_INTEGER"
+  }
+ ],
+ "rows": [
+  {
+   "dimensionValues": [
+    {
+     "value": "/"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "300"
+    },
+    {
+     "value": "200"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "/pricing"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "130"
+    },
+    {
+     "value": "90"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "/blog/post-1"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "70"
+    },
+    {
+     "value": "55"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "/blog/"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "45"
+    },
+    {
+     "value": "36"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "/guide/"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "35"
+    },
+    {
+     "value": "28"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "/pricing/compare.html"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "30"
+    },
+    {
+     "value": "22"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "/guide/part-2/"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "20"
+    },
+    {
+     "value": "15"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "/blog/old-post"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "12"
+    },
+    {
+     "value": "10"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "/about.html"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "10"
+    },
+    {
+     "value": "9"
+    }
+   ]
+  },
+  {
+   "dimensionValues": [
+    {
+     "value": "/thanks.html"
+    }
+   ],
+   "metricValues": [
+    {
+     "value": "4"
+    },
+    {
+     "value": "4"
+    }
+   ]
+  }
+ ],
+ "rowCount": 31,
+ "metadata": {
+  "currencyCode": "USD",
+  "timeZone": "Asia/Jakarta"
+ },
+ "kind": "analyticsData#runReport"
+}
