@@ -1,8 +1,8 @@
 # YouTube
 
-> **Status.** Collection comes from the author's working personal dashboard, but in this repository it has
-> not been run with live keys. **New and not tested live:** the sign-in `scripts/youtube_login.py` and the
-> 90-day window (a 186-day Analytics report, paging uploads 97 days back). The sign-in is covered only by
+> **Status.** Collection has run on a live channel, the 90-day window included (a 186-day Analytics
+> report). **New and not tested live:** the sign-in `scripts/youtube_login.py` (the live run used an existing
+> key file) and paging uploads of a channel with more than 50 of them. The sign-in is covered only by
 > tests with a fake Google and a local server on 127.0.0.1.
 
 The commands below are for macOS and Linux, from the repository root. On Windows, write `.venv\Scripts\python.exe` instead of `.venv/bin/python`; the rest of the command stays the same.
@@ -155,8 +155,8 @@ no comparison with the previous 90 days ("nothing to compare with the previous 9
 - The whole sign-in: the return to `127.0.0.1`, PKCE, getting a `refresh_token`, the refusal when the
   Analytics box is unticked.
 - The token lifetime in Testing and In production: from Google's documentation.
-- The 186-day Analytics report in one response; whether it has zero rows for days without views (if not,
-  the change against the previous window of a quiet channel will be "—").
+- Whether the Analytics report always has zero rows for days without views (if not, the change against the
+  previous window of a quiet channel will be "—").
 - A hidden subscriber count: probably a daily partial failure `channel`.
 - Machines where a policy or an antivirus does not let a program listen on `127.0.0.1`: sign-in will not
   work there.

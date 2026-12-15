@@ -1,9 +1,8 @@
 # Instagram
 
-> **Status.** Collection comes from the author's working personal dashboard, but in this repository it has
-> not been run with a live token. **New and not tested live:** the 90-day window (sums of three 30-day
-> requests, 90 days of daily reach from the first run) and the profile's `username` field. All of it is
-> covered only by tests with invented answers based on Meta's documentation.
+> **Status.** Collection has run on a live account, the 90-day window included (sums of three 30-day
+> requests, 90 days of daily reach from the first run). The steps to get the token come from Meta's
+> documentation and were not repeated for this repository.
 
 The commands below are for macOS and Linux, from the repository root. On Windows, write `.venv\Scripts\python.exe` instead of `.venv/bin/python`; the rest of the command stays the same. The `curl` command in step 4 has its own Windows version.
 
@@ -21,8 +20,9 @@ An "Instagram" card:
 - the note "token: N days left" 21 days before the token expires and "token expired" after that. The
   expiry is the earlier of the two Meta gives for a token: `expires_at` (the token itself: about 60 days
   for a long-lived user token; for a page token Meta gives 0, meaning it never expires) and
-  `data_access_expires_at` (data access, about 90 days since the last sign-in). Health counts the expiry
-  the same way.
+  `data_access_expires_at` (data access, about 90 days since the last sign-in). If a date has passed and the
+  data still comes, the page skips that date: in our live check Instagram went on returning data more than
+  a week after `data_access_expires_at`. Health counts the expiry the same way.
 
 Under "Platform charts": "Instagram: reach (organic + paid)" by day; posts and stories (dashed) count
 towards "Posting activity by week".
@@ -177,11 +177,11 @@ Meta keeps only 90 days.
 
 - The set of permissions follows Meta's documentation, not a real run.
 - The page token (step 5) and its expiry: from Meta's documentation only.
-- Whether `debug_token` accepts a person's token. If not, the `token` part gets a partial failure, the
-  token expiry does not show on the page, and the token expires without a warning.
+- Whether `debug_token` accepts every kind of token (the live run had one that never expires). If not, the
+  `token` part gets a partial failure, the token expiry does not show on the page, and the token expires
+  without a warning.
 - `follows_and_unfollows` on small accounts: according to Meta's documentation the metric may be
   unavailable below 100 followers, and then there is no fallback growth over 30 days.
-- Whether Meta accepts the earliest piece of the 90-day window right at the retention limit; how Meta
-  rounds day boundaries.
-- Meta's changelog says the `profile_views` metric was removed from time series; if Meta rejects a request
-  with it, the 7- and 30-day totals will not be collected.
+- How Meta rounds day boundaries. The latest day of reach keeps growing for about a day.
+- Meta's changelog says the `profile_views` metric was removed from time series. The live run still got it as
+  a total; if Meta starts rejecting a request with it, the 7- and 30-day totals will not be collected.

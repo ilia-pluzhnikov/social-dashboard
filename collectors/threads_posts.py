@@ -13,9 +13,11 @@ Requests to the Threads API, the token only in the `Authorization: Bearer` heade
   do not go into the snapshot. No first page -> exit 1; a later page fails -> errors["posts"],
   the posts already received are printed;
 - GET /me?fields=id,username: the account name for the card; a failure -> errors["username"];
-- GET /{id}/insights: views, likes, replies, reposts and quotes of a post, only for posts not older
-  than INSIGHTS_DAYS days, the newest ones, at most INSIGHTS_MAX. Older posts have null metrics: their
-  values are already in past snapshots, and the dashboard stitches post history by id. A failure ->
+- GET /{id}/insights: views, likes, replies, reposts and quotes of a post, for the LATEST newest posts
+  of any age and for the rest not older than INSIGHTS_DAYS days, at most INSIGHTS_MAX in all. Other posts
+  have null metrics: their values are already in past snapshots, and the dashboard stitches post history
+  by id. Without LATEST an account with a pause of a month would show its latest posts with no numbers,
+  and a new user has no past snapshots to take them from. A failure ->
   errors["insights"]: how many posts were left without metrics and the reason of the first failure.
 
 The snapshot, newest posts first:
@@ -51,8 +53,9 @@ REPOST = "REPOST_FACADE"        # someone else's post shared by you: not an own 
 # window of the post list: the posting activity charts show 13 ISO weeks up to the current one, and the
 # earliest of them began less than 13 × 7 = 91 days ago; with a 90-day window the first snapshot would undercount it
 POSTS_DAYS = 13 * 7
-INSIGHTS_DAYS = 30              # metrics only for posts not older than this
-INSIGHTS_MAX = 50               # and for at most this many of the newest: a request per post, once a day
+INSIGHTS_DAYS = 30              # metrics for posts not older than this
+LATEST = 10                     # and for this many of the newest at any age: the page lists the latest posts
+INSIGHTS_MAX = 50               # at most this many of the newest in all: a request per post, once a day
 LIMIT = 100                     # posts per page: the API maximum
 MAX_PAGES = 10                  # page cap: 1000 posts in 13 weeks is plenty
 TEXT_MAX = 80
@@ -247,11 +250,12 @@ def parse_post_insights(resp_json) -> dict:
 
 
 def add_insights(get, posts: list[tuple[datetime, dict]], now: datetime, text) -> str | None:
-    """Metrics for the newest posts not older than INSIGHTS_DAYS (at most INSIGHTS_MAX), in place.
+    """Metrics for the LATEST newest posts and the others not older than INSIGHTS_DAYS (at most INSIGHTS_MAX), in place.
     -> None or "N of M without metrics: reason of the first failure". Out of budget: no more requests."""
-    fresh = [post for ts, post in posts if now - ts <= timedelta(days=INSIGHTS_DAYS)][:INSIGHTS_MAX]
+    chosen = [post for i, (ts, post) in enumerate(posts)
+              if i < LATEST or now - ts <= timedelta(days=INSIGHTS_DAYS)][:INSIGHTS_MAX]
     failed, first = 0, None
-    for i, post in enumerate(fresh):
+    for i, post in enumerate(chosen):
         try:
             post.update(parse_post_insights(
                 get(INSIGHTS_URL.format(media_id=post["id"]), {"metric": ",".join(METRICS)})))
@@ -259,9 +263,9 @@ def add_insights(get, posts: list[tuple[datetime, dict]], now: datetime, text) -
             failed += 1
             first = first or text(e)
             if isinstance(e, OutOfTime):
-                failed += len(fresh) - i - 1
+                failed += len(chosen) - i - 1
                 break
-    return f"{failed} of {len(fresh)} without metrics: {first}" if failed else None
+    return f"{failed} of {len(chosen)} without metrics: {first}" if failed else None
 
 
 def parse_username(resp_json) -> str:

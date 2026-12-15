@@ -4,7 +4,7 @@ Two own snapshots:
 - `threads` (collectors/threads_insights.py, daily): followers, views by day over 182 days,
   reactions and clicks over the page windows ("w7", "w30", "w90"), username and the token expiry;
 - `threads-posts` (collectors/threads_posts.py, daily): own posts of 13 weeks, with metrics for
-  posts not older than 30 days.
+  the 10 latest posts and the others not older than 30 days.
 
 Period windows (WINDOWS: 7, 30, 90 days):
 - reactions and clicks are the window sums of the latest snapshot; the API returns them for 90 days
@@ -24,7 +24,7 @@ yesterday), otherwise None, not a sum of two days under a week's label.
 
 Post history is stitched from all threads-posts snapshots by id: a snapshot sees only 13 weeks, and older
 posts stay in past snapshots. A post metric comes from the freshest snapshot where it is not null: the
-collector stops asking about posts older than 30 days, and the last known value stays. A deleted post does
+collector stops asking about posts older than 30 days (but for the 10 latest), and the last known value stays. A deleted post does
 not disappear from history: the API will not say anything more about it.
 
 Account views are the `views` metric of the Threads API. Meta's documentation calls it "profile views",

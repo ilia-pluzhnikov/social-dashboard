@@ -56,6 +56,25 @@ def earliest_time(*values) -> datetime | None:
     return min(times) if times else None
 
 
+def _has_data(value) -> bool:
+    """Anything known inside: a dict counts by its values (a part with only nulls is not data)."""
+    return any(map(_has_data, value.values())) if isinstance(value, dict) else value is not None
+
+
+def token_expiry(snap: dict | None, *values) -> datetime | None:
+    """The earliest expiry of values (earliest_time) that the snapshot snap does not disprove.
+
+    A snapshot taken after an expiry and holding data besides the token part shows that the date did not stop
+    access: Meta went on returning Instagram data after data_access_expires_at. Such a date is skipped, or the
+    page would say "token expired" over fresh numbers. If only the token part came, the date stands."""
+    data = snap.get("data") if snap else None
+    taken = parse_time(snap.get("captured_at")) if snap else None
+    alive = isinstance(data, dict) and any(_has_data(v) for k, v in data.items() if not k.startswith("token"))
+    if alive and taken is not None:
+        values = [v for v in values if (ts := parse_time(v)) is None or ts > taken]
+    return earliest_time(*values)
+
+
 def no_posts() -> dict:
     """recent_posts tile when there is no snapshot with posts: the page writes "no data: ...".
     An empty list [] is for a live snapshot without posts: "no posts" is true there."""

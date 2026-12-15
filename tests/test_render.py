@@ -602,6 +602,31 @@ def test_instagram_token_days_left_by_earliest_expiry(tmp_path, token, left):
     assert rows["instagram-daily"]["token_days_left"] == left
 
 
+@pytest.mark.parametrize("data, token, left", [
+    # the data came after the data access date: the date did not stop access
+    ({"reach_daily": {"2026-10-18": 5}}, {"expires_at": None, "data_access_expires_at": "2026-10-09T10:00:00+00:00"}, None),
+    ({"totals": {"7": {"views": 1}}}, {"expires_at": None, "data_access_expires_at": "2026-10-09T10:00:00+00:00"}, None),
+    # the other date is still ahead: it counts
+    ({"reach_daily": {"2026-10-18": 5}}, {"expires_at": "2026-10-24T10:00:00+00:00",
+                                          "data_access_expires_at": "2026-10-09T10:00:00+00:00"}, 5),
+    # only the token part came: access is really over
+    ({"reach_daily": None, "totals": {"7": None}}, {"expires_at": None, "data_access_expires_at": "2026-10-09T10:00:00+00:00"}, -10),
+])
+def test_token_expiry_disproved_by_later_data_is_skipped(tmp_path, data, token, left):
+    ctx = _ctx(tmp_path)
+    _snap(ctx, "instagram-daily", NOW.isoformat(), {**data, "token": token})
+    rows = {r["key"]: r for r in health.rows(ctx)}
+    assert rows["instagram-daily"]["token_days_left"] == left
+
+
+def test_token_that_expired_after_the_last_snapshot_is_expired(tmp_path):
+    ctx = _ctx(tmp_path)
+    _snap(ctx, "threads", (NOW - timedelta(days=3)).isoformat(),
+          {"followers": 10, "token_expires_at": (NOW - timedelta(days=1)).isoformat()})
+    rows = {r["key"]: r for r in health.rows(ctx)}
+    assert rows["threads"]["token_days_left"] == -1
+
+
 def test_unparsable_token_expiry_is_null_not_a_crash(tmp_path):
     ctx = _ctx(tmp_path)
     _snap(ctx, "threads", NOW.isoformat(), {"token_expires_at": "soon"})

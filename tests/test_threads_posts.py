@@ -133,7 +133,8 @@ def _run(m, capsys, path) -> tuple[int, dict | None, str]:
 
 # --- post list ---
 
-def test_collects_pages_skips_reposts_cuts_text(m):
+def test_collects_pages_skips_reposts_cuts_text(m, monkeypatch):
+    monkeypatch.setattr(m, "LATEST", 2)
     api = Api([
         ([raw_post(1, 0.5, text="é" * 120), raw_post(9, 1, media_type="REPOST_FACADE", text=None),
           raw_post(2, 2, media_type="IMAGE", is_quote_post=True, text=None)], "c1"),
@@ -229,6 +230,22 @@ def test_insights_partial_failures_are_counted(m):
     assert posts["4"]["likes"] == 5
 
 
+def test_latest_posts_get_metrics_at_any_age(m):
+    """An account with a pause of more than a month: the latest posts on the page still have numbers."""
+    api = Api([([raw_post(n, 35 + n) for n in range(1, 13)], None)])
+    data, errors = _collect(m, api)
+    assert errors == {} and m.LATEST == 10
+    assert [p["views"] for p in data["posts"]] == [100] * 10 + [None] * 2
+
+
+def test_insights_for_latest_and_fresh_posts_without_repeats(m, monkeypatch):
+    monkeypatch.setattr(m, "LATEST", 1)
+    api = Api([([raw_post(1, 1), raw_post(2, 29), raw_post(3, 31)], None)])
+    data, errors = _collect(m, api)
+    assert errors == {} and api.insight_ids() == ["17890000000000001", "17890000000000002"]
+    assert [p["views"] for p in data["posts"]] == [100, 100, None]
+
+
 def test_insights_only_for_newest_fresh_posts(m, monkeypatch):
     monkeypatch.setattr(m, "INSIGHTS_MAX", 2)
     api = Api([([raw_post(1, 1), raw_post(2, 2), raw_post(3, 3), raw_post(4, 31)], None)])
@@ -273,7 +290,7 @@ def test_main_prints_one_snapshot_line(m, tmp_path, monkeypatch, capsys):
     api = Api([([raw_post(1, 1, now), raw_post(2, 45, now)], None)]).install(monkeypatch)
     code, snap, err = _run(m, capsys, _creds(tmp_path))
     assert code == 0 and err == "" and snap["v"] == 1 and snap["source"] == "threads-posts" and snap["errors"] == {}
-    assert [p["views"] for p in snap["data"]["posts"]] == [100, None]
+    assert [p["views"] for p in snap["data"]["posts"]] == [100, 100]     # the latest ones at any age
     for c in api.calls:
         assert c["headers"] == {"Authorization": f"Bearer {TOKEN}"}
         assert TOKEN not in json.dumps(c["params"]) and 0 < c["timeout"] <= m.TIMEOUT

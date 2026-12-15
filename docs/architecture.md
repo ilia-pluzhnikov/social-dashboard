@@ -252,7 +252,8 @@ turn the row stale). `status` follows only the age of the last snapshot; `last_e
 expires (`TOKEN_EXPIRY` in `socialdash/blocks/health.py`). A token can have several expiry dates, and the
 earliest one counts: for Instagram they are `expires_at` (the token itself, about 60 days for a user
 token; `null` means no expiry, as with a Page token) and `data_access_expires_at` (data access, about 90
-days). `title` is the job title in the page language, and a custom metric's own title as is
+days). A date that has passed is skipped if a later snapshot still brought data (`blocks.token_expiry`):
+Meta may go on returning data after `data_access_expires_at`. `title` is the job title in the page language, and a custom metric's own title as is
 (`jobs.page_title`); `status` and the other fields are never translated. If the health block fails, `health.json` is not rewritten: the old `generated_at`
 shows that the render has stopped.
 

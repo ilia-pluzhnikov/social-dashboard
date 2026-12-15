@@ -67,7 +67,7 @@ that collects its followers equals the platform name: the render sets the card's
 plan (the labels "yesterday / today" or "day before / last day"), and a test checks that such a job
 exists. If the token has an expiry, add the paths to it in the snapshot to `TOKEN_EXPIRY` in
 `socialdash/blocks/health.py`; there may be several (Instagram has the token itself and its data access),
-and source health takes the earliest.
+and source health takes the earliest, skipping a passed date if a later snapshot still brought data.
 
 ## 4. The block: `socialdash/blocks/<source>.py`
 

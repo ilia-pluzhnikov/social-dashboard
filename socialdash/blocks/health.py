@@ -23,13 +23,14 @@ from datetime import date, datetime
 from ..ctx import Ctx
 from ..timeutil import local_date, parse_ts
 from .. import jobs
-from . import earliest_time
+from . import token_expiry
 
 PARTIAL_MAX = 120      # characters of a partial failure text in a health row
 
 # Where the ISO expiry times of the token sit in the data of the source's last snapshot (a path of nested
 # fields). With several, the token dies at the earliest: for Instagram the token itself (expires_at, about
 # 60 days for a user token; null: never expires) and the data access (data_access_expires_at, about 90 days).
+# A date that has passed while the data still comes is skipped (blocks.token_expiry).
 TOKEN_EXPIRY: dict[str, tuple[tuple[str, ...], ...]] = {
     "instagram-daily": (("token", "expires_at"), ("token", "data_access_expires_at")),
     "threads": (("token_expires_at",),),
@@ -63,7 +64,7 @@ def _token_days_left(ctx: Ctx, key: str) -> int | None:
         return None
     snap = ctx.latest(key)
     data = snap["data"] if snap else None
-    expires = earliest_time(*(_field(data, path) for path in TOKEN_EXPIRY[key]))
+    expires = token_expiry(snap, *(_field(data, path) for path in TOKEN_EXPIRY[key]))
     if expires is None:
         return None
     return (date.fromisoformat(local_date(expires)) - date.fromisoformat(ctx.today)).days

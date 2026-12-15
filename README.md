@@ -6,11 +6,11 @@ folder. The project has no server. Requests go only to these places: the platfor
 LinkedIn is on (its scrapers get the profile address and your Apify token, see
 [linkedin.md](docs/sources/linkedin.md)); the addresses you set in your custom metrics.
 
-> **Status.** The collection logic comes from the author's working personal dashboard, but in this
-> repository only Habr has run on live data. Threads post collection, the Threads token renewal, the
-> YouTube sign-in (`scripts/youtube_login.py`), the local Telegram sign-in, the 90-day window and the custom
-> metric are new and have not been tested with live keys. Each source's document says what exactly is
-> untested.
+> **Status.** The collection logic comes from the author's working personal dashboard. In this repository
+> Habr, Instagram, YouTube, the site (Google Analytics 4) and the custom metric have collected live data;
+> for Instagram, YouTube and the site that includes the 90-day window. Not tested live yet: Telegram, LinkedIn, Threads (except the list of posts),
+> and both new sign-ins, YouTube (`scripts/youtube_login.py`) and Telegram. Each source's document says
+> what exactly is untested.
 
 ## What the page shows
 
@@ -37,11 +37,11 @@ with a note: the day the history starts, or the day without a snapshot. Nothing 
 |---|---|---|---|---|
 | [Habr](docs/sources/habr.md), a Russian-language tech publishing platform | followers, karma, publications, views and comments per day (they build up from the day you connect it) | the login | free | tested live in this repository |
 | [Telegram](docs/sources/telegram.md) | subscribers, posts; for an admin with statistics: views, forwards, joined and left, new subscribers by source | keys from my.telegram.org, a sign-in with your account | free | from the author's dashboard; the local sign-in is new; not tested live here |
-| [Threads](docs/sources/threads.md) | followers, views by day, reactions, link clicks, posts | a Meta app, a Threads token | free | from the author's dashboard; post collection and token renewal are new; not tested live here |
-| [Instagram](docs/sources/instagram.md) | followers, reach by day, views, interactions, publications, stories | a professional account linked to a Facebook Page, a Meta app, a token | free | from the author's dashboard; not tested live here |
-| [YouTube](docs/sources/youtube.md) | subscribers, views and minutes watched by day, subscribers gained − lost from Analytics, videos | a Google Cloud project, a sign-in in the browser | free | from the author's dashboard; the sign-in is new; not tested live here |
+| [Threads](docs/sources/threads.md) | followers, views by day, reactions, link clicks, posts | a Meta app, a Threads token | free | from the author's dashboard; post collection and token renewal are new; only the list of posts is tested live here |
+| [Instagram](docs/sources/instagram.md) | followers, reach by day, views, interactions, publications, stories | a professional account linked to a Facebook Page, a Meta app, a token | free | tested live in this repository |
+| [YouTube](docs/sources/youtube.md) | subscribers, views and minutes watched by day, subscribers gained − lost from Analytics, videos | a Google Cloud project, a sign-in in the browser | free | from the author's dashboard; collection is tested live here; the sign-in is new and not tested live |
 | [LinkedIn](docs/sources/linkedin.md) | followers or connections, posts with reactions and comments | an Apify account and its token | about $0.72 a month | experimental: a third-party scraper whose format may break; not tested live here |
-| [Site: Google Analytics 4](docs/sources/site.md) | visitors, sessions, engagement, events, traffic sources, pages | a Google service account with access to the GA4 property | free | from the author's dashboard; not tested live here |
+| [Site: Google Analytics 4](docs/sources/site.md) | visitors, sessions, engagement, events, traffic sources, pages | a Google service account with access to the GA4 property | free | tested live in this repository |
 | [Custom metric](docs/metrics.md) | one number from any service of yours | an address that returns JSON, or a command of your own | depends on the service | new; tested on a local server and a public API |
 
 ## Quick start: the demo

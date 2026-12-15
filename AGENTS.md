@@ -398,8 +398,8 @@ At the end, tell the person briefly:
   itself as long as the dashboard runs at least once in 60 days and the scheduler can write to the keys
   folder;
 - how to stop the schedule (docs/setup.md, section "Schedule");
-- that the sources other than Habr have not yet been tested with live keys in this repository (README): if
-  something does not collect, the error will show in source health.
+- which of the connected sources have not yet been tested with live keys in this repository (the "Status"
+  column in README): if something does not collect, the error will show in source health.
 
 ## If something goes wrong
 

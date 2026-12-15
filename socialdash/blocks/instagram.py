@@ -41,8 +41,8 @@ from ..ctx import Ctx
 from ..i18n import N_, day_short, t, tn
 from ..timeutil import local_date, iso_week
 from . import (FALLBACK_MAX_AGE, SPARK_DAYS, WINDOWS, captured_at, card_base, days_since_post, delta_gap,
-               earliest_time, post_streak, is_day, latest_part, metric, no_posts, num, parse_time, safe_part,
-               views_part, views_total)
+               is_day, latest_part, metric, no_posts, num, parse_time, post_streak, safe_part,
+               token_expiry, views_part, views_total)
 
 TITLE = "Instagram"
 SOURCE, PROFILE, DAILY = "instagram", "instagram", "instagram-daily"
@@ -353,11 +353,11 @@ def _pulse(ctx: Ctx) -> dict:
 
 def _token_note(ctx: Ctx) -> str | None:
     """"token: N days left" when the token expires in less than 21 local days. The expiry is the earlier of two
-    (blocks.earliest_time, as in health): expires_at is the token itself (about 60 days for a user token; for a
+    (blocks.token_expiry, as in health): expires_at is the token itself (about 60 days for a user token; for a
     page token Meta gives 0, "never", null in the snapshot) and data_access_expires_at is data access. Both null
     ("never") -> None. The collector does not renew the token: the note is the prompt to issue a new one."""
     token = _dict_part(ctx, "token") or {}
-    expires = earliest_time(token.get("expires_at"), token.get("data_access_expires_at"))
+    expires = token_expiry(ctx.latest("instagram-daily"), token.get("expires_at"), token.get("data_access_expires_at"))
     if expires is None:
         return None
     left = (date.fromisoformat(local_date(expires)) - date.fromisoformat(ctx.today)).days

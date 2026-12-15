@@ -1,7 +1,6 @@
 # Site: Google Analytics 4
 
-> **Status.** Collection comes from the author's working personal dashboard, but in this repository it has
-> not been run on a live GA4 property. **New and not tested live:** the 90-day window (windows in two
+> **Status.** Collection has run on a live GA4 property, the 90-day window included (windows in two
 > requests, the previous 90 days, `first_day`, the first day with data). The steps in Google's consoles are
 > described from memory and documentation, not checked in a browser.
 
@@ -145,8 +144,6 @@ data and no check: windows and the series are as in the snapshot, zeros.
 
 ## Not tested live
 
-- Every request to GA4 in this repository: the answer formats are checked against fixtures in the format of
-  earlier live answers.
 - The limit of four date ranges per request, the quotas and the 180-day depth: from Google's documentation.
 - That a young GA4 property has no rows for days before the tag was installed (from the documentation): the
   section relies on it through `first_day`, by which it cuts the windows and the series.

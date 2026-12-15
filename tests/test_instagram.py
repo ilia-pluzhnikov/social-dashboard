@@ -388,6 +388,14 @@ def test_token_note_counts_the_earliest_of_two_expiries(ctx_ig, token, note):
     assert c["notes"] == ["reach (organic + paid)"] + ([note] if note else [])
 
 
+def test_no_token_note_while_data_comes_after_the_expiry(ctx_ig):
+    """Meta may go on returning data after data_access_expires_at: no "token expired" over fresh numbers."""
+    append_snapshot(ctx_ig, "instagram-daily", "2026-10-19T12:00:00+00:00",
+                    {**NO_PARTS, "reach_daily": {"2026-10-18": 90},
+                     "token": {"data_access_expires_at": "2026-10-10T00:00:00+00:00", "expires_at": None}})
+    assert instagram.card(dataclasses.replace(ctx_ig), {})["notes"] == ["reach (organic + paid)"]
+
+
 def test_card_survives_failing_secondary_parts(ctx_ig, monkeypatch, capsys):
     def boom(*_):
         raise KeyError("broken")

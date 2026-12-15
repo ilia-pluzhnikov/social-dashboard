@@ -1,10 +1,11 @@
 # Threads
 
 > **Status.** Collecting followers, views and reactions comes from the author's working personal
-> dashboard, but in this repository it has not been run with a live token. **New and not tested live:**
-> collecting posts (`collectors/threads_posts.py`), automatic token renewal and the 90-day window (the
-> views series over 182 days in pieces of 90 days, sums over 90 days). All of it is covered only by tests
-> with invented answers based on Meta's documentation.
+> dashboard, but in this repository it has not been run with a live token. Of the new post collector
+> (`collectors/threads_posts.py`) only the list of posts has run live. **New and not tested live:** post
+> metrics, automatic token renewal and the 90-day window (the views series over 182 days in pieces of 90
+> days, sums over 90 days). These are covered only by tests with invented answers based on Meta's
+> documentation.
 
 The commands below are for macOS and Linux, from the repository root. On Windows, write `.venv\Scripts\python.exe` instead of `.venv/bin/python`; the rest of the command stays the same. The `curl` commands in steps 6 and 7 have their own Windows variant.
 
@@ -150,7 +151,7 @@ Jobs (both on the `daily` plan, once per local day after `daily_at`):
 | Key | Collector | What |
 |---|---|---|
 | `threads` | `collectors/threads_insights.py` | followers, views by day, reactions and clicks over the windows, the name, token renewal |
-| `threads-posts` | `collectors/threads_posts.py` | own posts of 91 days, metrics of posts not older than 30 days |
+| `threads-posts` | `collectors/threads_posts.py` | own posts of 91 days, metrics of the 10 latest posts and of the others not older than 30 days |
 
 ## Check
 
@@ -185,7 +186,7 @@ snapshot". Growth covers exactly the window: no snapshot on the window's first d
 snapshot on {day}"; a stale series (no snapshot for today or yesterday) gives "last snapshot: {day}".
 
 **Never:** followers before you connected; metrics of posts that were already older than 30 days at the
-first snapshot (the window totals do not depend on them: they come from the account's insights).
+first snapshot, except the 10 latest (the window totals do not depend on them: they come from the account's insights).
 
 ## Limits and common errors
 
