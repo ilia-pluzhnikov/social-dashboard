@@ -1,58 +1,70 @@
-/* Дашборд: fetch("data.json") → рендер. Без сборки, без библиотек, без внешних запросов.
- * Всё, что приходит из data.json (тексты постов, подписи, причины ошибок), попадает в DOM
- * только как текст: textContent / createElement / setAttribute — HTML-парсер не участвует.
- * Любой блок может прийти плиткой {"error": "..."} — он пишет «нет данных: …», остальное рисуется.
- * Страница ничего не знает о владельце: заголовок, пояс своих суток и окна периода приходят в data.ui.
+/* Dashboard: fetch("data.json") → render. No build step, no libraries, no external requests.
+ * Everything from data.json (post texts, labels, error reasons) reaches the DOM only as text:
+ * textContent / createElement / setAttribute; the HTML parser is never involved.
+ * Any block may arrive as an {"error": "..."} tile: it shows "no data: …", the rest is drawn.
+ * The page knows nothing about its owner: title, local day, period windows and language come in data.ui.
  */
 (function () {
   "use strict";
 
+  // marks a label for the catalog (tests/test_i18n.py collects it); the label goes through t() where shown
+  const N_ = (s) => s;
+
   const NS = "http://www.w3.org/2000/svg";
-  // Встроенный список — только запас для имён и цветов: какие площадки на странице, решает data.order.
-  // Цвета — те же, что render.COLORS: они нужны, если в data.json нет colors или там мусор.
+  // The built-in list is only a fallback for names and colors: data.order decides which platforms are shown.
+  // The colors equal render.COLORS: they are needed when data.json has no colors or junk there.
   const PLATFORMS = ["threads", "telegram", "linkedin", "instagram", "youtube", "habr"];
   const COLORS = {threads: "#ff9f43", telegram: "#4aa3ff", instagram: "#ff5fa2", youtube: "#ff5252", linkedin: "#a78bfa", habr: "#e3e35a"};
-  const NAMES = {threads: "Threads", telegram: "Telegram", instagram: "Instagram", youtube: "YouTube", linkedin: "LinkedIn", habr: "Хабр"};
+  const NAMES = {threads: "Threads", telegram: "Telegram", instagram: "Instagram", youtube: "YouTube", linkedin: "LinkedIn", habr: N_("Habr")};
   const DOWN = "#c9a26b", NEED = "#8b93a3", SURFACE = "#171a21", TEXT_2 = "#b3b9c4";
   const DAY_MS = 86400000;
-  const STALE_PAGE_H = 2;                   // рендер раз в час: дольше 2 ч — дашборд не обновляется
+  const STALE_PAGE_H = 2;                   // render runs hourly: older than 2 h means the page is not updating
   const STORE_KEY = "social-dashboard:v1";
-  // запас для data.json без ui (собран старым рендером); окна — те же, что blocks.WINDOWS рендера (тест сверяет)
-  const DEFAULT_TITLE = "Мой дашборд";
+  // fallback for data.json without ui (an old render); the windows equal blocks.WINDOWS (a test compares)
+  const DEFAULT_TITLE = N_("My dashboard");
   const DEFAULT_WINDOWS = ["7", "30", "90"];
-  // Ключ карточки — площадка или своя метрика «m_<имя>». Списка своих метрик страница не знает: какие
-  // карточки есть, решает data.order, поэтому фильтр и сохранённое состояние принимают любой ключ такого вида
+  // A card key is a platform or a custom metric "m_<name>". The page has no list of custom metrics: data.order
+  // decides which cards exist, so the filter and the saved state accept any key of this shape
   const KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
   const METRIC_RE = /^m_[A-Za-z0-9_]{1,62}$/;
-  // Окно длиннее — дневные столбики и приросты складываются по 7 дней: 90 столбиков на 300 px телефона —
-  // по 3 px, ни столбика, ни подписи не разобрать. Месяц по дням ещё читается (около 8 px на день)
+  // On a longer window the daily bars and growth are summed by 7 days: 90 bars on a 300 px phone are 3 px
+  // each, and neither a bar nor a label can be read. A month by day still reads (about 8 px a day)
   const DAILY_MAX = 31;
-  // подписи дат на линиях — не чаще чем раз в столько px: на телефоне три (края и середина), на широком
-  // экране — через несколько дней, а не три даты на метр графика
+  // date labels on lines: no closer than this many px. A phone gets three (the edges and the middle), a wide
+  // screen one every few days rather than three dates across a metre of chart
   const TICK_PX = 110;
   const MODES = ["day", "cumulative", "total"];
   const MODE_CAPTION = {
-    day: "прирост за день — разница с предыдущим днём; пропуск — нет снимка за один из двух дней",
-    week: "прирост за 7 дней — сумма известных дневных приростов; семидневки считаются назад от последнего дня, " +
-      "первая может быть короче; «5 из 7 дн.» в подсказке — прирост известен не за все дни; пропуск — ни одного " +
-      "известного дня",
-    cumulative: "накопленный прирост с первого известного дня периода",
-    total: "подписчиков всего",
+    day: N_("daily growth: the difference from the previous day; a gap means no snapshot on one of the two days"),
+    week: N_("growth over 7 days: the sum of the known daily growth; the 7-day spans count back from the last day, so the first may be shorter; \"5 of 7 days\" in the tooltip means the growth is known for only some of the days; a gap means no known day"),
+    cumulative: N_("cumulative growth since the first known day of the period"),
+    total: N_("total followers"),
   };
-  // верх карточки: подписчики или просмотры (у Instagram — охват, подпись приходит в views.label).
-  // По умолчанию — что на площадке важнее: у Telegram рост канала виден по подписчикам, у остальных —
-  // по просмотрам; у LinkedIn просмотров нет (views = null) — переключателя нет. Выбор человека — в localStorage
+  // the toggle of the shared chart; on a long window "day" is summed by 7 days and says so
+  const MODE_LABEL = {day: N_("daily growth"), cumulative: N_("cumulative"), total: N_("total")};
+  const WEEKLY_LABEL = N_("7-day growth");
+  // the top of a card: followers or views (Instagram has reach; the label comes in views.label).
+  // The default is what matters more on the platform: Telegram grows by subscribers, the others by views;
+  // LinkedIn has no views (views = null), so it has no toggle. The person's choice is kept in localStorage
   const CARD_MODES = ["followers", "views"];
   const DEFAULT_CARD_MODE = {threads: "views", telegram: "followers", instagram: "views", youtube: "views", habr: "views"};
+  // Telegram and YouTube call their audience subscribers, the other platforms followers
+  const SUBSCRIBERS = ["telegram", "youtube"];
+  // index.html is English; once data.json brings the language, its static texts are set by id
+  const STATIC_TEXT = {"site-title": N_("Site"), "followers-title": N_("Followers, day by day"),
+    "charts-title": N_("Platform charts"), "posts-title": N_("Latest posts"), "apify-title": N_("Apify limit"),
+    "health-title": N_("Source health")};
+  const STATIC_LABEL = {period: N_("Period"), chips: N_("Card filter"), summary: N_("Summary"), cards: N_("Cards"),
+    mode: N_("Chart mode")};
 
   let DATA = null;
-  // period — null, пока не пришёл data.json: окна берутся из data.ui, сохранённое сверяется с ними в syncPeriod
+  // period is null until data.json arrives: the windows come from data.ui, syncPeriod checks the saved one
   const state = {period: null, hidden: new Set(), followersMode: "day", cardModes: {}};
   let savedPeriod = null;
-  let pending = [];                         // [контейнер, draw(ширина) → svg|null, текст-заглушка]
+  let pending = [];                         // [container, draw(width) → svg|null, placeholder text]
   let lastWidth = 0;
 
-  /* ── состояние: localStorage только в try/catch, без него страница работает так же ── */
+  /* ── state: localStorage only inside try/catch; without it the page works the same ── */
 
   function loadState() {
     try {
@@ -65,40 +77,40 @@
       if (cm && typeof cm === "object" && !Array.isArray(cm)) {
         for (const p of Object.keys(cm)) if (isKey(p) && CARD_MODES.includes(cm[p])) state.cardModes[p] = cm[p];
       }
-    } catch (e) { /* хранилище недоступно или испорчено — значения по умолчанию */ }
+    } catch (e) { /* storage unavailable or corrupted: defaults */ }
   }
 
   function saveState() {
     try {
       window.localStorage.setItem(STORE_KEY, JSON.stringify(
         {period: state.period, followersMode: state.followersMode, hidden: Array.from(state.hidden), cardModes: state.cardModes}));
-    } catch (e) { /* приватный режим, запрет хранилища — состояние живёт до перезагрузки */ }
+    } catch (e) { /* private mode, storage blocked: the state lives until reload */ }
   }
 
-  /* ── data.ui: заголовок, пояс своих суток, окна периода; мусор или нет ui — запасные значения ── */
+  /* ── data.ui: title, local day, period windows, language; junk or no ui gives fallbacks ── */
 
   const uiOf = () => (DATA && DATA.ui && typeof DATA.ui === "object" && !Array.isArray(DATA.ui) ? DATA.ui : {});
 
   function pageTitle() {
-    const t = uiOf().title;
-    return typeof t === "string" && t.trim() ? t.trim() : DEFAULT_TITLE;
+    const title = uiOf().title;
+    return typeof title === "string" && title.trim() ? title.trim() : t(DEFAULT_TITLE);
   }
 
-  // часы от UTC: тот же диапазон, что принимает конфиг; иначе — UTC
+  // hours from UTC: the range the config accepts; otherwise UTC
   function offsetHours() {
     const h = uiOf().utc_offset_hours;
     return isNum(h) && h >= -12 && h <= 14 ? h : 0;
   }
 
-  // «UTC+7», «UTC−5», «UTC+5:30», «UTC» — подпись своих суток
+  // "UTC+7", "UTC-5", "UTC+5:30", "UTC": the label of the local day
   function tzText() {
     const h = offsetHours();
     if (h === 0) return "UTC";
     const m = Math.round(Math.abs(h) * 60);
-    return "UTC" + (h > 0 ? "+" : "−") + Math.floor(m / 60) + (m % 60 ? ":" + pad2(m % 60) : "");
+    return "UTC" + (h > 0 ? "+" : formats().minus) + Math.floor(m / 60) + (m % 60 ? ":" + pad2(m % 60) : "");
   }
 
-  // окна периода — целые числа суток строками, по порядку data.ui.windows, без повторов
+  // period windows: whole days as strings, in the order of data.ui.windows, without repeats
   function windows() {
     const raw = uiOf().windows;
     const out = [];
@@ -109,106 +121,167 @@
     return out.length ? out : DEFAULT_WINDOWS.slice();
   }
 
-  // выбранный период — одно из окон data.json; сохранённого окна там нет — первое окно списка
+  // the chosen period is one of the windows of data.json; a saved window that is not there gives the first one
   function syncPeriod() {
     const ws = windows();
     const want = state.period || savedPeriod;
     state.period = ws.includes(want) ? want : ws[0];
   }
 
-  /* ── форматирование ── */
+  /* ── page language: data.ui.language, its catalog in ui.strings and ui.plurals ── */
+
+  // Keys and fallbacks as in socialdash/i18n.py: the key is the English template with {name} placeholders;
+  // no translation, or one that does not fit its values, gives the English text. Before data.json: English
+  const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+  // language -> [number of plural forms, n -> index of the form]; a language without a rule uses English
+  const PLURAL_RULES = {
+    en: [2, (n) => (Math.abs(n) === 1 ? 0 : 1)],
+    ru: [3, (n) => {
+      const a = Math.floor(Math.abs(n)) % 100, b = a % 10;
+      return a > 10 && a < 20 ? 2 : b === 1 ? 0 : b > 1 && b < 5 ? 1 : 2;
+    }],
+  };
+  // language -> number locale, minus, percent, short day, day with year, range dash; the day placeholders
+  // are those of i18n.FORMATS. A language without an entry uses the English formats
+  const FORMATS = {
+    en: {locale: "en-US", minus: "-", percent: "%", day: "{d} {mon}", full: "{d} {mon} {y}", range: " – "},
+    ru: {locale: "ru-RU", minus: "−", percent: " %", day: "{dd}.{mm}", full: "{dd}.{mm}.{y}", range: "–"},
+  };
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  const lang = () => { const l = uiOf().language; return typeof l === "string" && LANG_RE.test(l) ? l : "en"; };
+  const formats = () => own(FORMATS, lang()) || FORMATS.en;
+  // a part of the catalog; English, or a junk language, has none
+  const catalogPart = (name) => {
+    const x = lang() === "en" ? null : uiOf()[name];
+    return x && typeof x === "object" && !Array.isArray(x) ? x : {};
+  };
+
+  // text with its {name} placeholders filled from vars; a placeholder that vars lack sends the English text
+  function fill(text, english, vars) {
+    if (!vars) return text;
+    let ok = true;
+    const put = (s) => s.replace(/\{(\w+)\}/g, (m, name) => {
+      if (Object.prototype.hasOwnProperty.call(vars, name)) return String(vars[name]);
+      ok = false;
+      return m;
+    });
+    const out = put(text);
+    return ok || text === english ? out : put(english);
+  }
+
+  // the translation of an English template: t("no data: {reason}", {reason: "…"})
+  function t(key, vars) {
+    const text = own(catalogPart("strings"), key);
+    return fill(typeof text === "string" && text ? text : key, key, vars);
+  }
+
+  // the plural form for n: tn(5, "{n} day", "{n} days") → "5 days"; the key is the singular, {n} is fmt(n)
+  function tn(n, one, other, vars) {
+    const values = Object.assign({n: fmt(n)}, vars);
+    const english = PLURAL_RULES.en[1](n) === 0 ? one : other;
+    const rule = own(PLURAL_RULES, lang()) || PLURAL_RULES.en, forms = own(catalogPart("plurals"), one);
+    const form = Array.isArray(forms) && forms.length === rule[0] ? forms[rule[1](n)] : null;
+    return fill(typeof form === "string" && form ? form : english, english, values);
+  }
+
+  /* ── formatting ── */
 
   const isNum = (v) => typeof v === "number" && Number.isFinite(v);
   const isErr = (x) => x !== null && typeof x === "object" && !Array.isArray(x) && "error" in x;
   const pad2 = (n) => String(n).padStart(2, "0");
   const isKey = (p) => typeof p === "string" && KEY_RE.test(p);
-  // значение по ключу из data.json — только собственное поле: ключ «constructor» не достаёт функцию из прототипа
+  // a value of data.json by key, own fields only: the key "constructor" does not fetch a prototype function
   const own = (o, k) => (o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
-  // сумма известных значений; ни одного — null: «не знаем», а не 0
+  // the sum of the known values; none known → null: "unknown", not 0
   const sumKnown = (vs) => { const k = vs.filter(isNum); return k.length ? k.reduce((a, b) => a + b, 0) : null; };
 
-  // Число по-русски. Минус — типографский U+2212, не дефис из toLocaleString; что округлилось до нуля
-  // (−0, 1e−25), — «0» без знака. Знаков после запятой: у целого — ни одного; от 1 по модулю — до двух
-  // (рейтинг 4,85, выручка 1 234,56); меньше 1 — до трёх значащих цифр (доля 0,034, прирост 0,004):
-  // своя метрика бывает дробной, и один знак после запятой превращал 0,034 в «0». Хвост плавающей
-  // запятой (0,0040000000000000036) отрезает то же округление
+  // A number in the page language, with its own minus sign, not the one of toLocaleString; what rounds to
+  // zero (-0, 1e-25) is "0" without a sign. Decimals: none for a whole number; from 1 up, up to two (rating
+  // 4.85, revenue 1,234.56); below 1, up to three significant digits (share 0.034, growth 0.004): a custom
+  // metric can be fractional, and one decimal turned 0.034 into "0". The same rounding cuts the
+  // floating-point tail (0.0040000000000000036)
   function fmt(v) {
     if (!isNum(v)) return "—";
-    const a = Math.abs(v);
+    const a = Math.abs(v), f = formats();
     const digits = Number.isInteger(a) ? 0 : a >= 1 ? 2 : Math.min(20, 2 - Math.floor(Math.log10(a)));
-    const s = a.toLocaleString("ru-RU", {maximumFractionDigits: digits});
-    return v < 0 && s !== "0" ? "−" + s : s;
+    const s = a.toLocaleString(f.locale, {maximumFractionDigits: digits});
+    return v < 0 && s !== "0" ? f.minus + s : s;
   }
 
-  // со знаком: «+5», «−0,003»; что печатается нулём — «0» без знака, а не «+0» или «−0»
+  // with a sign: "+5", "-0.003"; what prints as zero is "0" without a sign, not "+0" or "-0"
   function signed(v) {
     if (!isNum(v)) return "—";
     const s = fmt(Math.abs(v));
-    return s === "0" ? "0" : (v > 0 ? "+" : "−") + s;
+    return s === "0" ? "0" : (v > 0 ? "+" : formats().minus) + s;
   }
 
-  // рост аудитории — зелёный, падение — приглушённый, без красного; цвет — по тому, что напечатано
+  // audience growth is green, a fall is muted, never red; the color follows what is printed
   const trend = (v) => (!isNum(v) || fmt(v) === "0" ? "flat" : v > 0 ? "up" : "down");
 
-  // доля изменения 0,35 → «+35 %», целые проценты; неизвестно — «—». Округление по модулю:
-  // Math.round(−12,5) = −12, а рост и падение на одну и ту же долю должны выглядеть одинаково
+  // a share of change 0.35 → "+35%", whole percents; unknown → "—". Rounded by magnitude:
+  // Math.round(-12.5) = -12, and a rise and a fall by the same share must look the same
   const pctRound = (v) => (isNum(v) ? Math.sign(v) * Math.round(Math.abs(v) * 100) + 0 : null);
   function pct(v) {
-    const r = pctRound(v);
-    if (r === null || !Number.isFinite(r)) return "—";   // ±1e308 · 100 = ±Infinity — мусор, не процент
-    return r > 0 ? "+" + fmt(r) + " %" : r < 0 ? "−" + fmt(-r) + " %" : "0 %";
+    const r = pctRound(v), f = formats();
+    if (r === null || !Number.isFinite(r)) return "—";   // ±1e308 · 100 = ±Infinity: junk, not a percent
+    return r > 0 ? "+" + fmt(r) + f.percent : r < 0 ? f.minus + fmt(-r) + f.percent : "0" + f.percent;
   }
 
-  // рост от 10 раз — кратностью: «в 21 раз» читается, «+2 029 %» нет; иначе — null
+  // growth of 10 times or more as a multiple: "21 times" reads, "+2,029%" does not; otherwise null
   const TIMES_FROM = 10;
   function timesText(v) {
-    // та же граница мусора, что у pct(): доля, которая в процентах уходит в Infinity, — «—», а не «в 10^306 раз»
+    // the junk limit of pct(): a share that is Infinity in percent is "—", not "10^306 times"
     if (!isNum(v) || !Number.isFinite(v * 100) || v + 1 < TIMES_FROM) return null;
-    const n = Math.round(v + 1);
-    return "в " + fmt(n) + " " + plural(n, "раз", "раза", "раз");
+    return tn(Math.round(v + 1), "{n} time", "{n} times");
   }
 
   function compact(v) {
     if (!isNum(v)) return "—";
     const a = Math.abs(v);
-    if (a >= 1e6) return fmt(Math.round(v / 1e5) / 10) + " млн";
-    if (a >= 1e4) return fmt(Math.round(v / 1e3)) + " тыс.";
+    if (a >= 1e6) return t("{n}M", {n: fmt(Math.round(v / 1e5) / 10)});
+    if (a >= 1e4) return t("{n}K", {n: fmt(Math.round(v / 1e3))});
     return fmt(Math.round(v * 10) / 10);
   }
 
-  function plural(n, one, few, many) {
-    const a = Math.abs(n) % 100, b = a % 10;
-    if (a > 10 && a < 20) return many;
-    if (b === 1) return one;
-    return b > 1 && b < 5 ? few : many;
-  }
+  // a period window in labels: "7 days", "1 day"
+  const daysText = (w) => tn(Number(w), "{n} day", "{n} days");
+  // a heading or caption over a window: "last 7 days"
+  const periodText = (w) => tn(Number(w), "last {n} day", "last {n} days");
+  // after a growth number: "+7 in the last 7 days"
+  const inDays = (w) => tn(Number(w), "in the last {n} day", "in the last {n} days");
+  // a chart label: "views, last 7 days"
+  const whatInDays = (what, w) => tn(Number(w), "{what}, last {n} day", "{what}, last {n} days", {what: what});
+  // the placeholder of an empty chart
+  const noPoints = (w) => tn(Number(w), "no points in the last {n} day", "no points in the last {n} days");
 
-  // «7 дней», «1 день», «3 дня» — окно периода в подписях
-  const daysText = (w) => w + " " + plural(Number(w), "день", "дня", "дней");
+  const parseTs = (iso) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? ms : null; };
 
-  const parseTs = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? t : null; };
-
-  // "2026-10-19" → "19.10": даты в data.json уже по своим суткам
-  function dayLabel(d) {
+  // "2026-10-19" in a day pattern of FORMATS; not a date → the value as text
+  function dayFormat(d, pattern) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d));
-    return m ? m[3] + "." + m[2] : String(d);
+    if (!m || !(Number(m[2]) >= 1 && Number(m[2]) <= 12)) return String(d);
+    return fill(pattern, pattern, {d: Number(m[3]), dd: m[3], mm: m[2], mon: MONTHS[Number(m[2]) - 1], y: m[1]});
   }
 
-  // как dayLabel, но с годом, если он не текущий: «27.11», «05.01.2027»
+  // "2026-10-19" → "19 Oct": the dates in data.json are already in local days
+  const dayLabel = (d) => dayFormat(d, formats().day);
+
+  // like dayLabel, with the year if it is not the current one: "27 Nov", "5 Jan 2027"
   function dateLabel(d) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d));
-    if (!m) return String(d);
-    return m[3] + "." + m[2] + (String(DATA.today || "").slice(0, 4) === m[1] ? "" : "." + m[1]);
+    const year = /^(\d{4})-/.exec(String(d));
+    return dayFormat(d, year && String(DATA.today || "").slice(0, 4) === year[1] ? formats().day : formats().full);
   }
 
-  // календарный номер дня для оси X (дата без времени, сдвигов поясов нет)
-  const dayNum = (d) => { const t = Date.parse(String(d) + "T00:00:00Z"); return Number.isFinite(t) ? Math.round(t / DAY_MS) : null; };
-  const dayFromNum = (n) => { const d = new Date(n * DAY_MS); return pad2(d.getUTCDate()) + "." + pad2(d.getUTCMonth() + 1); };
+  // the calendar number of a day for the X axis (a date without time, no time zone shifts)
+  const dayNum = (d) => { const ms = Date.parse(String(d) + "T00:00:00Z"); return Number.isFinite(ms) ? Math.round(ms / DAY_MS) : null; };
   const isoDay = (n) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+  const dayFromNum = (n) => dayLabel(isoDay(n));
 
-  // Ряд по дням [[дата, …]] → ровно n строк по последнюю дату ряда: ось графика — всё выбранное окно.
-  // Дня нет в ряду (пропуск, история короче окна, data.json старого рендера) — строка [дата] без значений:
-  // короткая история видна пустым началом оси, а не растягивается на всю ширину. Строка без даты — мимо
+  // A daily series [[date, …]] → exactly n rows through the last date of the series: the chart axis is the whole
+  // window. A day missing in the series (a gap, a history shorter than the window, an old data.json) is a row
+  // [date] without values: short history shows as an empty start of the axis, not stretched to the full
+  // width. A row without a date is skipped
   function lastDays(rows, n) {
     const byDay = new Map();
     for (const r of Array.isArray(rows) ? rows : []) {
@@ -221,50 +294,50 @@
     return out;
   }
 
-  // Семидневки окна из n дней: [первый, последний] индекс. Считаются назад от последнего дня, поэтому
-  // последняя — ровно те 7 дней, что в окне «7 дней»; первая короче, если n не делится на 7 (90 = 6 + 12 · 7)
+  // The 7-day spans of an n-day window: [first, last] index. They count back from the last day, so the last
+  // one is exactly the 7 days of the "7 days" window; the first is shorter if 7 does not divide n (90 = 6 + 12 · 7)
   function weekBuckets(n) {
     const out = [];
     for (let b = n - 1; b >= 0; b -= 7) out.unshift([Math.max(0, b - 6), b]);
     return out;
   }
 
-  const rangeLabel = (d0, d1) => (d0 === d1 ? dayLabel(d0) : dayLabel(d0) + "–" + dayLabel(d1));
-  // « (данные за 30 из 90 дней)» — у суммы и графика за окно, где известны не все дни; все известны — ничего
-  const coverText = (known, n) => (known < n ? " (данные за " + known + " из " + n + " " + plural(n, "дня", "дней", "дней") + ")" : "");
-  // то же короче — для строки ряда в подсказке наведения, где у каждой площадки своё покрытие: « (5 из 7 дн.)»
-  const weekCover = (known, n) => (known < n ? " (" + known + " из " + n + " дн.)" : "");
+  const rangeLabel = (d0, d1) => (d0 === d1 ? dayLabel(d0) : dayLabel(d0) + formats().range + dayLabel(d1));
+  // " (data for 30 of 90 days)": a sum or chart over a window where not every day is known; all known → nothing
+  const coverText = (known, n) => (known < n ? " " + tn(n, "(data for {known} of {n} day)", "(data for {known} of {n} days)", {known: known}) : "");
+  // the same for a series line of the hover label, where every platform has its own cover: " (5 of 7 days)"
+  const weekCover = (known, n) => (known < n ? " " + tn(n, "({known} of {n} day)", "({known} of {n} days)", {known: known}) : "");
 
-  // день относительно DATA.today: «сегодня», «вчера», иначе «19.10»
+  // a day relative to DATA.today: "today", "yesterday", otherwise "19 Oct"
   function dayName(d) {
-    const n = dayNum(d), t = dayNum(DATA.today);
-    if (n !== null && t !== null && n === t) return "сегодня";
-    if (n !== null && t !== null && n === t - 1) return "вчера";
+    const n = dayNum(d), today = dayNum(DATA.today);
+    if (n !== null && today !== null && n === today) return t("today");
+    if (n !== null && today !== null && n === today - 1) return t("yesterday");
     return dayLabel(d);
   }
 
-  // ISO-момент → "19.10 16:10" по своим суткам (data.ui.utc_offset_hours), а не по поясу браузера
+  // an ISO moment → "19 Oct 16:10" in local days (data.ui.utc_offset_hours), not in the browser time zone
   function dateTimeLocal(iso) {
-    const t = parseTs(iso);
-    if (t === null) return "—";
-    const d = new Date(t + offsetHours() * 3600000);
-    return pad2(d.getUTCDate()) + "." + pad2(d.getUTCMonth() + 1) + " " + pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes());
+    const ms = parseTs(iso);
+    if (ms === null) return "—";
+    const d = new Date(ms + offsetHours() * 3600000);
+    return dayLabel(d.toISOString().slice(0, 10)) + " " + pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes());
   }
 
   function ago(iso) {
-    const t = parseTs(iso);
-    if (t === null) return "—";
-    const min = Math.floor((Date.now() - t) / 60000);
-    if (min < 1) return "только что";
-    if (min < 60) return min + " мин назад";
+    const ms = parseTs(iso);
+    if (ms === null) return "—";
+    const min = Math.floor((Date.now() - ms) / 60000);
+    if (min < 1) return t("just now");
+    if (min < 60) return t("{n} min ago", {n: fmt(min)});
     const h = Math.floor(min / 60);
-    return h < 48 ? h + " ч назад" : Math.floor(h / 24) + " дн. назад";
+    return h < 48 ? t("{n} h ago", {n: fmt(h)}) : tn(Math.floor(h / 24), "{n} day ago", "{n} days ago");
   }
 
   const weekLabel = (w) => { const m = /W(\d+)$/.exec(String(w)); return m ? "W" + m[1] : String(w); };
 
-  // ISO-неделя своей даты «YYYY-MM-DD», как timeutil.iso_week рендера: {week: "2026-W51", day: 1..7, пн = 1}.
-  // Год недели — год её четверга: 01.01.2027 (пятница) — 2026-W53
+  // The ISO week of a local date "YYYY-MM-DD", like timeutil.iso_week of the render: {week: "2026-W51",
+  // day: 1..7, Monday = 1}. The year of a week is the year of its Thursday: 1 Jan 2027 (a Friday) is 2026-W53
   function isoWeek(d) {
     const n = dayNum(d);
     if (n === null) return null;
@@ -273,21 +346,21 @@
     return {week: year + "-W" + pad2(Math.floor((thu - Date.UTC(year, 0, 1) / DAY_MS) / 7) + 1), day: day};
   }
 
-  // Неделя сегодняшнего дня (DATA.today) ещё идёт: её сумма — за прошедшие дни, а не за семь, и без пометки
-  // выглядит провалом. weeks — ключи недель ряда («2026-W51»); недели сегодня в ряду нет — null
+  // The week of today (DATA.today) is still in progress: its sum covers the days so far, not seven, and
+  // without a mark it looks like a slump. weeks are the week keys of the series ("2026-W51"); no current week → null
   function runningWeek(weeks) {
     const cur = isoWeek(DATA.today), i = cur ? weeks.indexOf(cur.week) : -1;
     if (i < 0) return null;
-    const days = cur.day + " " + plural(cur.day, "день", "дня", "дней");
-    return {index: i, tip: " (идёт, день " + cur.day + " из 7)",
-      caption: "; " + weekLabel(cur.week) + " ещё идёт — бледный столбик, сумма за " + days + " из 7"};
+    return {index: i, tip: " " + t("(in progress, day {day} of 7)", {day: cur.day}),
+      caption: "; " + tn(cur.day, "{week} in progress: pale bar, total for {n} day of 7",
+        "{week} in progress: pale bar, total for {n} days of 7", {week: weekLabel(cur.week)})};
   }
 
-  // бледная заливка и пунктир — столбик недели, которая ещё идёт; текстом это говорят подсказка и подпись
+  // a pale fill and a dashed outline: the bar of a week still in progress; the tooltip and the caption say it in words
   const RUNNING_BAR = {"fill-opacity": 0.4, "stroke-dasharray": "3 2", "stroke-width": 1};
   const barAttrs = (base, running, color) => (running ? Object.assign({stroke: color}, RUNNING_BAR, base) : base);
 
-  /* ── DOM: только текст ── */
+  /* ── DOM: text only ── */
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -301,9 +374,9 @@
     return parent;
   }
 
-  const noData = (reason) => el("p", "nodata", "нет данных: " + (reason ? String(reason) : "причина неизвестна"));
+  const noData = (reason) => el("p", "nodata", t("no data: {reason}", {reason: reason ? String(reason) : t("reason unknown")}));
 
-  // ссылка — только со схемой https, иначе просто текст; чужой сайт не получает ни opener, ни referrer
+  // a link only with the https scheme, otherwise plain text; the other site gets neither opener nor referrer
   function safeUrl(u) {
     if (typeof u !== "string" || !/^https:\/\//.test(u)) return null;
     try { return new URL(u).protocol === "https:" ? u : null; } catch (e) { return null; }
@@ -321,20 +394,20 @@
 
   const shortUrl = (u) => { const x = new URL(u); return x.host + x.pathname.replace(/\/$/, ""); };
 
-  // «N мин назад» пересчитывается в браузере каждые 30 с
-  function agoEl(cls, prefix, iso) {
+  // "N min ago" is recounted in the browser every 30 s; tpl is a template with {ago}, marked with N_
+  function agoEl(cls, tpl, iso) {
     const e = el("span", cls);
     e.dataset.ago = typeof iso === "string" ? iso : "";
-    e.dataset.prefix = prefix;
+    e.dataset.tpl = tpl;
     paintAgo(e);
     return e;
   }
 
   function paintAgo(e) {
-    e.textContent = e.dataset.prefix + (e.dataset.ago ? ago(e.dataset.ago) : "—");
+    e.textContent = t(e.dataset.tpl, {ago: e.dataset.ago ? ago(e.dataset.ago) : "—"});
     if (e.dataset.staleH) {
-      const t = parseTs(e.dataset.ago);
-      e.classList.toggle("stale-text", t === null || Date.now() - t > Number(e.dataset.staleH) * 3600000);
+      const ms = parseTs(e.dataset.ago);
+      e.classList.toggle("stale-text", ms === null || Date.now() - ms > Number(e.dataset.staleH) * 3600000);
     }
   }
 
@@ -343,19 +416,21 @@
     return typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c) ? c : (own(COLORS, p) || NEED);
   };
   const cardOf = (p) => own(DATA.cards, p);
-  // название — из карточки; карточки нет (плитка ошибки) — встроенное имя площадки, у своей метрики — имя
-  // из ключа: «m_newsletter» → «newsletter»
+  // the name comes from the card; no card (an error tile) → the built-in platform name, for a custom metric
+  // the name from its key: "m_newsletter" → "newsletter"
   const nameOf = (p) => {
-    const c = cardOf(p);
-    return (c && !isErr(c) && typeof c.title === "string" && c.title) || own(NAMES, p) ||
+    const c = cardOf(p), name = own(NAMES, p);
+    return (c && !isErr(c) && typeof c.title === "string" && c.title) || (name ? t(name) : "") ||
       (METRIC_RE.test(p) ? p.slice(2).replace(/_/g, " ") : String(p));
   };
-  // своя метрика: ключ m_<имя> или карточка kind = "metric". В «аудиторию всего», общий график подписчиков,
-  // выход контента и посты она не входит — у неё нет ни подписчиков площадки, ни публикаций
+  // the audience word of a platform card: "subscribers" or "followers"
+  const audienceWord = (p) => (SUBSCRIBERS.includes(p) ? t("subscribers") : t("followers"));
+  // a custom metric: key m_<name> or a card with kind = "metric". It is not part of the total audience, the
+  // shared followers chart, posting activity or the posts: it has neither platform followers nor posts
   const isMetric = (p) => METRIC_RE.test(p) || (cardOf(p) || {}).kind === "metric";
   const order = () => (Array.isArray(DATA.order) ? DATA.order.filter(isKey) : PLATFORMS);
   const visible = () => order().filter((p) => !state.hidden.has(p));
-  // площадки страницы — order без своих метрик; скрытые фильтром тоже: фильтр прячет ряд, а не раздел
+  // the platforms of the page: order without custom metrics; hidden ones too: the filter hides a row, not a section
   const platforms = () => order().filter((p) => !isMetric(p));
 
   function legend(items) {   // items: [{color, text, dashed?}]
@@ -375,7 +450,7 @@
     return box;
   }
 
-  // график рисуется после вставки в DOM: viewBox = реальная ширина, текст 1:1 в пикселях
+  // a chart is drawn after it is in the DOM: viewBox = the real width, text 1:1 in pixels
   function chartBox(draw, emptyText) {
     const box = el("div", "chart");
     pending.push([box, draw, emptyText]);
@@ -384,11 +459,11 @@
 
   function drawInto(box, draw, emptyText) {
     let node = null;
-    try { node = draw(Math.max(200, Math.floor(box.clientWidth || 300))); } catch (e) { console.error("график:", e); }
-    box.appendChild(node || el("p", "nodata", emptyText || "нет точек"));
+    try { node = draw(Math.max(200, Math.floor(box.clientWidth || 300))); } catch (e) { console.error("chart:", e); }
+    box.appendChild(node || el("p", "nodata", emptyText || t("no points")));
   }
 
-  /* ── SVG: пять примитивов ── */
+  /* ── SVG: five primitives ── */
 
   function s(tag, attrs, parent) {
     const e = document.createElementNS(NS, tag);
@@ -404,27 +479,27 @@
   }
 
   function txt(parent, x, y, str, anchor) {
-    const t = s("text", {x: x, y: y, "text-anchor": anchor || "start"}, parent);
-    t.textContent = str;
-    return t;
+    const node = s("text", {x: x, y: y, "text-anchor": anchor || "start"}, parent);
+    node.textContent = str;
+    return node;
   }
 
-  // Подпись на столбиках (число над столбиком, подпись ориентира у правого края): обводка цветом
-  // карточки под буквами — текст читается и там, где ложится на столбик или пунктир ориентира
+  // A label on bars (a number over a bar, the target label at the right edge): a halo in the card color under
+  // the letters keeps the text readable where it lies on a bar or on the dashed target line
   function haloTxt(parent, x, y, str, anchor) {
-    const t = txt(parent, x, y, str, anchor);
-    t.setAttribute("stroke", SURFACE);
-    t.setAttribute("stroke-width", "4");
-    t.setAttribute("stroke-linejoin", "round");
-    t.setAttribute("paint-order", "stroke");
-    return t;
+    const node = txt(parent, x, y, str, anchor);
+    node.setAttribute("stroke", SURFACE);
+    node.setAttribute("stroke-width", "4");
+    node.setAttribute("stroke-linejoin", "round");
+    node.setAttribute("paint-order", "stroke");
+    return node;
   }
 
   function tip(node, str) { s("title", {}, node).textContent = str; }
 
   const lin = (d0, d1, r0, r1) => (v) => (d1 === d0 ? (r0 + r1) / 2 : r0 + (v - d0) * (r1 - r0) / (d1 - d0));
 
-  // круглые деления; шаг — целое ≥ 1 (без 2,5): на графиках только счётчики (подписчики, посты, охват)
+  // round ticks; the step is a whole number ≥ 1 (no 2.5): the charts hold counts only (followers, posts, reach)
   function niceTicks(lo, hi, n) {
     if (!(hi > lo)) hi = lo + 1;
     const raw = (hi - lo) / (n || 3), p = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -436,13 +511,13 @@
     return out;
   }
 
-  // Левое поле под подписи делений оси Y: «10 тыс.» в 36 px не влезала и резалась краем. Текст до вставки
-  // в DOM не измерить, поэтому ширина — по числу знаков (шрифт 11 px — около 6,2 px на знак) плюс отступ
+  // The left margin for the Y tick labels: a fixed 36 px cut long labels at the edge. Text cannot be measured
+  // before it is in the DOM, so the width goes by the number of characters (11 px font, about 6.2 px each) plus a gap
   const padFor = (ticks, label, min) => Math.max(min, Math.ceil(8 + 6.2 * Math.max.apply(null, ticks.map((v) => label(v).length))));
 
-  // Деления оси X линии на отрезке [lo, hi] (целые: номер дня или точки) при ширине поля px: последнее — всегда
-  // (самая свежая дата), дальше назад с шагом не чаще TICK_PX, и первое. Близкие к краю промежуточные
-  // подписи убирает lines(): 90 дней на телефоне — три даты, на широком экране — через 9 дней
+  // X ticks of a line on [lo, hi] (whole numbers: a day or point number) at a plot width of px: the last one
+  // always (the latest date), then back with a step no denser than TICK_PX, and the first. lines() drops the
+  // inner labels close to the edges: 90 days on a phone get three dates, on a wide screen one every 9 days
   function axisTicks(lo, hi, px) {
     const span = hi - lo, out = [lo];
     if (!(span > 0)) return out;
@@ -452,7 +527,7 @@
     return out.concat(back);
   }
 
-  // label — подпись деления: по умолчанию со знаком (прирост бывает отрицательным)
+  // label is the tick label: signed by default (growth can be negative)
   function yGrid(root, ticks, y, x0, x1, label) {
     for (const v of ticks) {
       s("line", {class: "grid", x1: x0, x2: x1, y1: y(v), y2: y(v)}, root);
@@ -460,30 +535,30 @@
     }
   }
 
-  // столбик: скругление 4px на конце с данными, у основания — прямой угол
+  // a bar: a 4px rounding at the data end, a square corner at the base
   function barPath(x, base, w, end) {
     const r = Math.min(4, w / 2, Math.abs(base - end)), dir = end < base ? 1 : -1;
     return "M" + x + "," + base + " V" + (end + dir * r) + " Q" + x + "," + end + " " + (x + r) + "," + end +
       " H" + (x + w - r) + " Q" + (x + w) + "," + end + " " + (x + w) + "," + (end + dir * r) + " V" + base + " Z";
   }
 
-  // подписи оси X: самая свежая всегда, остальные — с шагом, чтобы не налезали
+  // X axis labels: the latest always, the others with a step so that they do not overlap
   const showLabel = (i, n, slotPx) => (n - 1 - i) % Math.max(1, Math.ceil(44 / Math.max(1, slotPx))) === 0;
 
   const pathD = (pts, x, y) => pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + "," + y(p[1]).toFixed(1)).join(" ");
 
-  // 1. Спарклайн: линия только через известные дни (null не превращается в 0); label — для экранного диктора.
-  //    Под линией три даты — начало, середина, конец окна: без них не понять, где какой день.
+  // 1. Sparkline: the line goes through known days only (null does not become 0); label is for screen readers.
+  //    Three dates under the line, the start, middle and end of the window: without them no day can be told.
   function spark(points, color, w, label) {
     const known = points.map((p, i) => [i, Array.isArray(p) && isNum(p[1]) ? p[1] : null, p && p[0]])
       .filter((p) => p[1] !== null);
     if (!known.length) return null;
-    // линия — 64px, как раньше (44 было мало: всплеск просмотров сплющивал остальные дни); B — полоса под даты
+    // the line is 64px as before (44 was too little: a views spike flattened the other days); B is the date strip
     const B = 16, h = 64 + B, pd = 6;
     let lo = Math.min.apply(null, known.map((p) => p[1])), hi = Math.max.apply(null, known.map((p) => p[1]));
     if (lo === hi) { lo -= 1; hi += 1; }
     const x = lin(0, Math.max(1, points.length - 1), pd, w - pd), y = lin(lo, hi, h - B - pd, pd);
-    const root = svgRoot(w, h, label || "подписчики");
+    const root = svgRoot(w, h, label || t("followers"));
     const lastI = points.length - 1, ticks = Array.from(new Set([0, Math.floor(lastI / 2), lastI]));
     ticks.forEach((i, k) => {
       const d = Array.isArray(points[i]) ? points[i][0] : null;
@@ -504,24 +579,24 @@
     return root;
   }
 
-  // Наведение на линию: вертикальная черта у ближайшего известного дня, точки рядов
-  // и подпись «03.11: 31 063» (у нескольких рядов — дата и по строке на ряд). Мышь — пока курсор над
-  // графиком; палец — тап или проводка вбок (touch-action: pan-y в CSS оставляет вертикальную прокрутку
-  // странице), подпись остаётся до следующего касания. Вместо <title> у точек: родная подсказка браузера
-  // ждёт секунду и ловит только саму точку.
-  //   g.pick(sx) -> {px, dots: [[cx, cy, цвет]], lines: [строка], y0} | null; sx — в единицах viewBox
+  // Hover over a line: a vertical rule at the nearest known day, the dots of the series and the label
+  // "3 Nov: 31,063" (several series: the date and a line per series). A mouse shows it while over the
+  // chart; a finger by a tap or a sideways swipe (touch-action: pan-y in the CSS leaves vertical scrolling to
+  // the page), and the label stays until the next touch. Instead of <title> on the dots: the browser's own
+  // tooltip waits a second and catches only the dot itself.
+  //   g.pick(sx) -> {px, dots: [[cx, cy, color]], lines: [line], y0} | null; sx in viewBox units
   function hoverable(root, g) {
     root.setAttribute("class", "hoverable");
-    const layer = s("g", {}, root);   // последний в svg — поверх линий
+    const layer = s("g", {}, root);   // last in the svg: above the lines
     const show = (e) => {
       const rect = root.getBoundingClientRect();
       if (!rect || !rect.width || !isNum(e.clientX)) return;
-      const hit = g.pick((e.clientX - rect.left) * g.w / rect.width);   // экранные px -> единицы viewBox
+      const hit = g.pick((e.clientX - rect.left) * g.w / rect.width);   // screen px -> viewBox units
       layer.replaceChildren();
       if (!hit) return;
       s("line", {x1: hit.px, x2: hit.px, y1: g.top, y2: g.bottom, stroke: TEXT_2, "stroke-width": 1, "stroke-dasharray": "3 3"}, layer);
       for (const [cx, cy, color] of hit.dots) s("circle", {cx: cx, cy: cy, r: 4, fill: color, stroke: SURFACE, "stroke-width": 2}, layer);
-      const right = hit.px > g.w / 2;                                   // подпись — к середине, мимо курсора
+      const right = hit.px > g.w / 2;                                   // the label goes toward the middle, off the cursor
       hit.lines.forEach((str, i) => {
         txt(layer, right ? hit.px - 12 : hit.px + 12, hit.y0 + i * 15, str, right ? "end" : "start").setAttribute("class", "hover-label");
       });
@@ -531,13 +606,13 @@
     root.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") layer.replaceChildren(); });
   }
 
-  // 2. Столбики по неделям; null — пропуск с «—», настоящий 0 — плоская черта; target — пунктир ориентира
-  //    (подпись — opts.targetLabel, без неё «ориентир N»); opts.running — неделя, которая ещё идёт:
-  //    {index, tip} — её столбик бледный, с пунктиром, tip дописан к подписи в подсказке по умолчанию.
-  //    Один ряд — values + opts.color/opts.titles. Несколько — opts.series = [{color, values, titles}]:
-  //    столбики недели стоят группой в её слоте с зазором 2px, у каждого своя подсказка на своей доле слота
+  // 2. Bars by week; null is a gap with "—", a real 0 is a flat line; target is the dashed target line
+  //    (labelled opts.targetLabel, without it "target N"); opts.running is the week still in progress:
+  //    {index, tip}: its bar is pale and dashed, tip is added to its default tooltip.
+  //    One series: values + opts.color/opts.titles. Several: opts.series = [{color, values, titles}]: the bars
+  //    of a week stand as a group in its slot with a 2px gap, each with its own tooltip on its part of the slot
   function bars(labels, values, opts) {
-    if (!labels.length) return null;   // пустой ввод — заглушка вместо пустой сетки
+    if (!labels.length) return null;   // empty input: a placeholder instead of an empty grid
     const series = opts.series || [{color: opts.color, values: values, titles: opts.titles}];
     const n = series.length, w = opts.width, h = 150, R = 8, T = 16, B = 22;
     const known = [];
@@ -547,12 +622,12 @@
     const y = lin(0, ticks[ticks.length - 1], h - B, T);
     const root = svgRoot(w, h, opts.label);
     yGrid(root, ticks, y, L, w - R);
-    // пунктир ориентира — под столбиками и числами над ними: число на его высоте он не перечёркивает
+    // the target line goes under the bars and the numbers over them: it does not cross a number at its height
     if (isNum(opts.target)) targetLine(root, L, w - R, y(opts.target));
     const slot = (w - L - R) / Math.max(1, labels.length), gap = n > 1 ? 2 : 0;
-    // один ряд — 60 % слота, как всегда; группа — до 80 % слота; столбик не шире 24px
+    // one series: 60 % of the slot as always; a group: up to 80 % of the slot; a bar no wider than 24px
     const bw = n > 1 ? Math.max(1, Math.min(24, (slot * 0.8 - gap * (n - 1)) / n)) : Math.min(24, slot * 0.6);
-    const roomy = (n > 1 ? bw + gap : slot) >= 24;   // число над столбиком — когда на него приходится ≥ 24px
+    const roomy = (n > 1 ? bw + gap : slot) >= 24;   // a number over a bar when it gets ≥ 24px
     labels.forEach((lab, i) => {
       const cx = L + slot * (i + 0.5);
       series.forEach((sr, k) => {
@@ -569,17 +644,17 @@
           (sr.titles && sr.titles[i]) || tipLab + ": " + fmt(sr.values[i]));
       });
     });
-    if (isNum(opts.target)) haloTxt(root, w - R, y(opts.target) - 4, opts.targetLabel || "ориентир " + fmt(opts.target), "end");
+    if (isNum(opts.target)) haloTxt(root, w - R, y(opts.target) - 4, opts.targetLabel || t("target {n}", {n: fmt(opts.target)}), "end");
     return root;
   }
 
-  // пунктир ориентира от x1 до x2 на высоте y
+  // the dashed target line from x1 to x2 at height y
   function targetLine(root, x1, x2, y) {
     s("line", {x1: x1, x2: x2, y1: y, y2: y, stroke: TEXT_2, "stroke-width": 1, "stroke-dasharray": "4 4"}, root);
   }
 
-  // 3. Пришли/ушли: вверх и вниз от нуля, общий масштаб; null — пропуск.
-  //    rows = [{label — подпись оси, up, down, title — подсказка}]: столбик — день или семидневка
+  // 3. Joined/left: up and down from zero on one scale; null is a gap.
+  //    rows = [{label — the axis label, up, down, title — the tooltip}]: a bar is a day or a 7-day span
   function upDownBars(rows, opts) {
     const w = opts.width, h = 160, R = 8, T = 10, B = 22;
     const vals = [];
@@ -589,8 +664,8 @@
     const max = top[top.length - 1], y = lin(-max, max, h - B, T);
     const magnitude = (v) => compact(Math.abs(v)), L = padFor([max], magnitude, 36);
     const root = svgRoot(w, h, opts.label);
-    yGrid(root, [max, 0, -max], y, L, w - R, magnitude);   // вниз — величина «ушли», без минуса
-    // 2px зазор между соседями; столбик не шире 24px — 13 семидневок на широком экране не превращаются в плиты
+    yGrid(root, [max, 0, -max], y, L, w - R, magnitude);   // down is the size of "left", without a minus
+    // a 2px gap between neighbours; a bar no wider than 24px: 13 spans on a wide screen do not turn into slabs
     const slot = (w - L - R) / rows.length, bw = Math.max(1, Math.min(24, slot - 2));
     rows.forEach((r, i) => {
       const x0 = L + slot * i + (slot - bw) / 2;
@@ -602,10 +677,10 @@
     return root;
   }
 
-  // 4. Линии: series = [{name, color, points: [[x, y|null]], dashedFrom?, width?, note?}]; x — целое (номер дня
-  //    или точки), opts.tickLabel(x) — подпись деления оси X, opts.xLabel(x) — дата в подсказке наведения;
-  //    sr.note(x) — хвост строки ряда в подсказке (покрытие семидневки); connectGaps — уровень (подписчики)
-  //    соединяется через пропуск, прирост — нет
+  // 4. Lines: series = [{name, color, points: [[x, y|null]], dashedFrom?, width?, note?}]; x is a whole number
+  //    (a day or point number), opts.tickLabel(x) is the X tick label, opts.xLabel(x) the date in the hover
+  //    label; sr.note(x) ends the series line of the hover label (the cover of a 7-day span); connectGaps:
+  //    a level (followers) is joined across a gap, growth is not
   function lines(series, opts) {
     const w = opts.width, h = opts.height || 180, R = 10, T = 10, B = 22;
     const known = [];
@@ -621,14 +696,14 @@
     const x = lin(xMin, xMax, L, w - R), y = lin(ticks[0], ticks[ticks.length - 1], h - B, T);
     const root = svgRoot(w, h, opts.label);
     yGrid(root, ticks, y, L, w - R);
-    // точка на каждом дне — пока между соседними днями ≥ 6 px; 90 дней на телефоне — по 3 px, кружки
-    // радиусом 3 слились бы в полосу. Одиночная точка между пропусками рисуется всегда: без неё её не видно
+    // a dot on every day while neighbouring days are ≥ 6 px apart; 90 days on a phone are 3 px each, and
+    // circles of radius 3 would merge into a strip. A lone point between gaps is always drawn: it is unseen otherwise
     const dots = opts.dots && (w - L - R) / Math.max(1, xMax - xMin) >= 6;
     const xTicks = opts.tickLabel ? axisTicks(xMin, xMax, w - L - R) : [];
-    xTicks.forEach((t, i, all) => {
-      const px = x(t), edge = i === 0 || i === all.length - 1;
+    xTicks.forEach((tick, i, all) => {
+      const px = x(tick), edge = i === 0 || i === all.length - 1;
       if (!edge && (px - x(all[0]) < 50 || x(all[all.length - 1]) - px < 50)) return;
-      txt(root, px, h - 6, opts.tickLabel(t), i === 0 ? "start" : i === all.length - 1 ? "end" : "middle");
+      txt(root, px, h - 6, opts.tickLabel(tick), i === 0 ? "start" : i === all.length - 1 ? "end" : "middle");
     });
     for (const sr of series) {
       const runs = [];
@@ -666,9 +741,9 @@
     return root;
   }
 
-  // 5. Столбики с разбивкой по площадкам; сегмент null не рисуется (≠ 0), между сегментами зазор 2px;
-  //    overlay — отдельная пунктирная линия (сторис), target — пунктир ориентира; opts.running — неделя, которая
-  //    ещё идёт: {index, tip} — столбик бледный, tip дописан к её подписи в подсказке
+  // 5. Bars split by platform; a null segment is not drawn (≠ 0), segments have a 2px gap between them;
+  //    overlay is a separate dashed line (stories), target the dashed target line; opts.running is the week
+  //    still in progress: {index, tip}: the bar is pale, tip is added to its label in the tooltip
   function stackedBars(labels, series, opts) {
     const w = opts.width, h = 180, R = 8, T = 16, B = 22;
     const totals = labels.map((_, i) => {
@@ -681,7 +756,7 @@
     const y = lin(0, ticks[ticks.length - 1], h - B, T);
     const root = svgRoot(w, h, opts.label);
     yGrid(root, ticks, y, L, w - R);
-    if (isNum(opts.target)) targetLine(root, L, w - R, y(opts.target));   // под столбиками, как в bars
+    if (isNum(opts.target)) targetLine(root, L, w - R, y(opts.target));   // under the bars, as in bars
     const slot = (w - L - R) / Math.max(1, labels.length), bw = Math.min(24, slot * 0.6);
     const cx = (i) => L + slot * (i + 0.5);
     labels.forEach((lab, i) => {
@@ -709,12 +784,25 @@
       if (pts.length > 1) s("path", {d: pathD(pts, xi, y), fill: "none", stroke: opts.overlay.color, "stroke-width": 2, "stroke-dasharray": "5 4"}, root);
       for (const p of pts) s("circle", {cx: xi(p[0]), cy: y(p[1]), r: 4, fill: opts.overlay.color, stroke: SURFACE, "stroke-width": 2}, root);
     }
-    // подпись ориентира — последней: поверх столбиков и точек сторис
-    if (isNum(opts.target)) haloTxt(root, w - R, y(opts.target) - 4, opts.targetLabel || "ориентир " + fmt(opts.target), "end");
+    // the target label last: above the bars and the story dots
+    if (isNum(opts.target)) haloTxt(root, w - R, y(opts.target) - 4, opts.targetLabel || t("target {n}", {n: fmt(opts.target)}), "end");
     return root;
   }
 
-  /* ── разделы ── */
+  /* ── sections ── */
+
+  // the language of the page and the static texts of index.html
+  function renderStatic() {
+    document.documentElement.lang = lang();
+    for (const id of Object.keys(STATIC_TEXT)) {
+      const e = document.getElementById(id);
+      if (e) e.textContent = t(STATIC_TEXT[id]);
+    }
+    for (const id of Object.keys(STATIC_LABEL)) {
+      const e = document.getElementById(id);
+      if (e) e.setAttribute("aria-label", t(STATIC_LABEL[id]));
+    }
+  }
 
   function renderHeader() {
     const title = pageTitle();
@@ -722,7 +810,7 @@
     const h1 = document.getElementById("title");
     if (h1) h1.textContent = title;
     const upd = document.getElementById("updated");
-    upd.replaceChildren(agoEl(null, "Обновлено ", DATA.generated_at));
+    upd.replaceChildren(agoEl(null, N_("Updated {ago}"), DATA.generated_at));
     upd.firstChild.dataset.staleH = String(STALE_PAGE_H);
     paintAgo(upd.firstChild);
     renderPeriods();
@@ -741,15 +829,16 @@
       });
       chips.appendChild(b);
     }
-    // на длинном окне прирост идёт семидневками (renderFollowers) — кнопка говорит, что на графике
+    // on a long window the growth goes by 7-day spans (renderFollowers): the button says what the chart shows
     const weekly = Number(state.period) > DAILY_MAX;
     document.querySelectorAll("[data-mode]").forEach((b) => {
       b.setAttribute("aria-pressed", String(b.dataset.mode === state.followersMode));
-      if (b.dataset.mode === "day") b.textContent = weekly ? "прирост за 7 дней" : "прирост за день";
+      const label = b.dataset.mode === "day" && weekly ? WEEKLY_LABEL : own(MODE_LABEL, b.dataset.mode);
+      if (label) b.textContent = t(label);
     });
   }
 
-  // кнопки периода — по окнам data.ui.windows: новое окно в рендере появляется на странице без правки html
+  // the period buttons follow data.ui.windows: a new window of the render appears without an html change
   function renderPeriods() {
     const box = document.getElementById("period");
     if (!box) return;
@@ -769,24 +858,24 @@
   }
 
   function audienceTile(a) {
-    const tile = add(el("div", "tile"), el("div", "label", "Аудитория всего"));
+    const tile = add(el("div", "tile"), el("div", "label", t("Total audience")));
     if (!a || isErr(a)) return add(tile, noData(a && a.error));
     const skippedTotal = Array.isArray(a.skipped_total) ? a.skipped_total : [];
-    // ни у одной площадки нет ряда — сумма 0 ничего не значит; свои метрики в аудиторию не входят
+    // no platform has a series: the sum 0 means nothing; custom metrics are not part of the audience
     const none = platforms().every((p) => skippedTotal.includes(p));
     add(tile, el("div", "big", (a.total === 0 && none) || !isNum(a.total) ? "—" : fmt(Math.round(a.total))));
     const d = a.delta ? a.delta[state.period] : null;
-    const line = add(el("div", "small"), el("span", trend(d) + " num", signed(d)), el("span", "muted", " за " + daysText(state.period)));
+    const line = add(el("div", "small"), el("span", trend(d) + " num", signed(d)), el("span", "muted", " " + inDays(state.period)));
     const skipped = a.skipped && Array.isArray(a.skipped[state.period]) ? a.skipped[state.period] : [];
-    if (skipped.length && isNum(d)) line.appendChild(el("span", "muted", " (без: " + skipped.map(nameOf).join(", ") + ")"));
+    if (skipped.length && isNum(d)) line.appendChild(el("span", "muted", " (" + t("excluding {names}", {names: skipped.map(nameOf).join(", ")}) + ")"));
     tile.appendChild(line);
-    if (skippedTotal.length && !none) tile.appendChild(el("div", "small muted", "без: " + skippedTotal.map(nameOf).join(", ")));
+    if (skippedTotal.length && !none) tile.appendChild(el("div", "small muted", t("excluding {names}", {names: skippedTotal.map(nameOf).join(", ")})));
     return tile;
   }
 
-  // «выход контента за период» из недельных рядов: окно → столько последних ISO-недель, сколько в нём
-  // недель с округлением (7 дней — текущая, 30 — 4, 90 — 13); недель в ряду меньше — подпись называет
-  // столько, сколько сложено
+  // "posting activity over the period" from the weekly series: a window → as many latest ISO weeks as it has
+  // weeks, rounded (7 days: the current one, 30: 4, 90: 13); a series with fewer weeks gets a label with
+  // the number actually summed
   function contentWeeksN(cw) {
     const want = Math.max(1, Math.round(Number(state.period) / 7));
     return cw && Array.isArray(cw.weeks) && cw.weeks.length ? Math.min(want, cw.weeks.length) : want;
@@ -794,23 +883,23 @@
 
   function contentTile(cw) {
     const weeksN = contentWeeksN(cw);
-    const label = weeksN === 1 ? "эта неделя" : weeksN + " " + plural(weeksN, "последняя неделя", "последние недели", "последних недель");
-    const tile = add(el("div", "tile"), el("div", "label", "Выход контента · " + label));
+    const label = weeksN === 1 ? t("this week") : tn(weeksN, "last {n} week", "last {n} weeks");
+    const tile = add(el("div", "tile"), el("div", "label", t("Posting activity · {weeks}", {weeks: label})));
     if (!cw || isErr(cw)) return add(tile, noData(cw && cw.error));
     const series = cw.series && typeof cw.series === "object" ? cw.series : {};
-    // Сумма последних weeksN недель — только когда известна каждая: неделя null (история короче, список
-    // публикаций обрезан) превратила бы сумму в число за меньший срок под подписью всех недель. Тогда «—»
-    // и сколько недель известно: « (8 из 13 нед.)»; ни одной — просто «—»: «не знаем», а не 0
+    // The sum of the last weeksN weeks only when every week is known: a null week (a shorter history, a cut
+    // list of posts) would turn the sum into a number for a shorter span under the label of all the weeks.
+    // Then "—" and how many weeks are known: " (8 of 13 weeks)"; none known is just "—": "unknown", not 0
     const lastWeeks = (arr) => {
       const vs = (Array.isArray(arr) ? arr : []).slice(-weeksN), known = vs.filter(isNum).length;
       const sum = known === weeksN ? vs.reduce((x, y) => x + y, 0) : null;
-      return {sum: sum, text: fmt(sum) + (sum === null && known > 0 ? " (" + known + " из " + weeksN + " нед.)" : "")};
+      return {sum: sum, text: fmt(sum) + (sum === null && known > 0 ? " " + t("({known} of {total} weeks)", {known: known, total: weeksN}) : "")};
     };
     const row = el("div", "content-row small");
     let total = null;
     const without = [];
     for (const p of visible()) {
-      if (own(series, p) === undefined) continue;   // своей метрики и выключенной площадки в рядах нет
+      if (own(series, p) === undefined) continue;   // a custom metric and a disabled platform have no series
       const v = lastWeeks(series[p]);
       if (v.sum !== null) total = (total || 0) + v.sum; else without.push(nameOf(p));
       const dot = el("span", "dot");
@@ -818,11 +907,11 @@
       add(row, add(el("span"), dot, el("span", null, nameOf(p) + " " + v.text)));
     }
     if (visible().includes("instagram") && Array.isArray(cw.ig_stories)) {
-      row.appendChild(el("span", "muted", "сторис Instagram " + lastWeeks(cw.ig_stories).text));
+      row.appendChild(el("span", "muted", t("Instagram stories") + " " + lastWeeks(cw.ig_stories).text));
     }
-    // итог — по площадкам, известным за все недели; остальные названы, как в «Аудитории всего»
+    // the total covers the platforms known for every week; the others are named, as in the total audience
     return add(tile, el("div", "big", fmt(total)), row,
-      total !== null && without.length ? el("div", "small muted", "без: " + without.join(", ")) : null);
+      total !== null && without.length ? el("div", "small muted", t("excluding {names}", {names: without.join(", ")})) : null);
   }
 
   function renderSummary() {
@@ -830,16 +919,16 @@
     if (!box) return;
     const ov = DATA.overview;
     if (!ov || isErr(ov)) {
-      box.appendChild(add(el("div", "tile"), el("div", "label", "Аудитория и выход контента"), noData(ov && ov.error)));
+      box.appendChild(add(el("div", "tile"), el("div", "label", t("Audience and posting activity")), noData(ov && ov.error)));
       return;
     }
     add(box, audienceTile(ov.audience), contentTile(ov.content_weeks));
   }
 
-  // «за период» — колонки «подпись над числом» в строку; не влезли — переносятся.
-  // Подсказка-ссылка (лучший пост недели) — ссылка на самом числе; текстовая — сноской под строкой
+  // "over the period": columns of "label above number" in a row, wrapping when they do not fit.
+  // A link hint (the best post of the week) is a link on the number itself; a text hint is a note below the row
   function metricList(list) {
-    if (!Array.isArray(list) || !list.length) return el("p", "nodata", "нет данных за период");
+    if (!Array.isArray(list) || !list.length) return el("p", "nodata", t("no data for the period"));
     const dl = el("dl", "metrics"), notes = [];
     for (const m of list) {
       if (!m || typeof m !== "object") continue;
@@ -852,16 +941,16 @@
     return notes.length ? add.apply(null, [el("div"), dl].concat(notes)) : dl;
   }
 
-  // views карточки — объект режима «просмотры» или null (ряда нет, плитка ошибки, мусор)
+  // views of a card: the object of the "views" mode or null (no series, an error tile, junk)
   const viewsOf = (c) => (c.views && typeof c.views === "object" && !Array.isArray(c.views) && !isErr(c.views) ? c.views : null);
-  const viewsLabel = (v) => (typeof v.label === "string" && v.label ? v.label : "просмотры");
+  const viewsLabel = (v) => (typeof v.label === "string" && v.label ? v.label : t("views"));
   const cardMode = (p) => own(state.cardModes, p) || own(DEFAULT_CARD_MODE, p) || "followers";
 
   function modeToggle(p, v, mode) {
     const box = el("div", "seg");
     box.setAttribute("role", "group");
-    box.setAttribute("aria-label", "Что показывать: " + nameOf(p));
-    for (const [m, text] of [["followers", "подписчики"], ["views", viewsLabel(v)]]) {
+    box.setAttribute("aria-label", t("What to show: {name}", {name: nameOf(p)}));
+    for (const [m, text] of [["followers", audienceWord(p)], ["views", viewsLabel(v)]]) {
       const b = el("button", null, text);
       b.type = "button";
       b.setAttribute("aria-pressed", String(m === mode));
@@ -875,20 +964,18 @@
     return box;
   }
 
-  // Линия карточки — за выбранный период, как цифры над ней: из ряда spark (дни по последний день ряда)
-  // берутся дни окна — те же, что в сумме и приросте. Ряд длиннее окна — обрезается; короче (история ещё
-  // копится, data.json старого рендера) — начало оси пустое, линия начинается там, где начинается ряд
+  // The card line covers the chosen period, like the numbers above it: the window days are taken from the
+  // spark series (days through its last day), the same as in the sum and growth. A longer series is cut; a
+  // shorter one (history still building, an old data.json) leaves the axis start empty
   const periodPoints = (pts) => lastDays(pts, Number(state.period));
-  // «к прошлым 7 дням»
-  const daysDative = (w) => w + " " + plural(Number(w), "дню", "дням", "дням");
 
-  // Прироста за окно нет, а ряд накрывает окно и начинается внутри него: истории меньше окна, и «—»
-  // объясняется датой начала ряда. Подпись — только когда начало ряда видно в spark: перед первой точкой окна
-  // есть дни ряда, и ни в одном нет числа. Иначе «ряд с …» соврал бы:
-  // - ряд короче окна (data.json старого рендера) — что было до его начала, неизвестно;
-  // - первая точка окна — первый день spark (окно 90 при spark на 90 дней) — что было днём раньше, не видно;
-  // - известная точка раньше первой точки окна — ряд начался раньше (пропуск в окне, ряд устарел), причину
-  //   называет подсказка блока под «за период»
+  // No growth over the window, and the series covers the window and starts inside it: the history is shorter
+  // than the window, and the start date explains the "—". Only when the start shows in spark: before the
+  // first window point there are series days, none with a number. Otherwise "data since …" would lie:
+  // - the series is shorter than the window (an old data.json): what came before its start is unknown;
+  // - the first window point is the first spark day (window 90, spark of 90 days): the day before is unseen;
+  // - a known point before the first window point: the series started earlier (a gap in the window, a stale
+  //   series), and the hint of the block under "over the period" names the reason
   function sinceHint(c) {
     const spark = Array.isArray(c.spark) ? c.spark.filter(Array.isArray) : [];
     const days = spark.map((p) => dayNum(p[0])).filter((d) => d !== null);
@@ -896,46 +983,46 @@
     if (!first || lo > dayNum(pts[0][0])) return null;
     const start = dayNum(first[0]);
     if (lo >= start || spark.some((p) => isNum(p[1]) && dayNum(p[0]) !== null && dayNum(p[0]) < start)) return null;
-    return el("span", "muted", " · ряд с " + dateLabel(first[0]));
+    return el("span", "muted", " · " + t("data since {day}", {day: dateLabel(first[0])}));
   }
 
-  // Строка двух последних шагов ряда. Почасовой источник (cadence "hourly" или поля нет) — «вчера» и «сегодня»
-  // по своим суткам. Суточный ("daily") снимается раз в сутки, в начале своих суток: его today и yesterday —
-  // разницы соседних суточных снимков, а не прирост за сегодняшний и вчерашний день, поэтому подписи —
-  // «сутками раньше» и «за сутки», а подсказка наведения говорит, откуда числа и когда последний снимок
+  // The row of the two latest steps of a series. An hourly source (cadence "hourly" or no field): "yesterday"
+  // and "today" by local days. A daily one ("daily") is taken once a day, at the start of the local day: its
+  // today and yesterday are differences of neighbouring daily snapshots, not the growth of today and
+  // yesterday, so the labels are "last day" and "day before", and the hover hint says where the numbers come from
   function dayRow(c) {
     const daily = c.cadence === "daily";
     const row = add(el("div", "days"),
-      add(el("span"), el("span", null, daily ? "сутками раньше " : "вчера "), el("span", trend(c.yesterday) + " num", signed(c.yesterday))),
-      add(el("span"), el("span", null, daily ? "за сутки " : "сегодня "), el("span", trend(c.today) + " num", signed(c.today))));
+      add(el("span"), el("span", null, (daily ? t("day before") : t("yesterday")) + " "), el("span", trend(c.yesterday) + " num", signed(c.yesterday))),
+      add(el("span"), el("span", null, (daily ? t("last day") : t("today")) + " "), el("span", trend(c.today) + " num", signed(c.today))));
     if (daily) row.setAttribute("title", dailyStepHint(c.step_end));
     return row;
   }
 
-  // step_end — день последнего снимка шага; ряд устарел (null) или мусор — без даты
+  // step_end is the day of the latest snapshot of the step; a stale series (null) or junk goes without a date
   function dailyStepHint(end) {
     const day = typeof end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(end) && dayNum(end) !== null;
-    const last = day ? " (последний — " + dayLabel(end) + ")" : "";
-    return "источник собирается раз в сутки: «за сутки» — разница двух последних суточных снимков" + last +
-      ", «сутками раньше» — такая же разница на сутки раньше";
+    return day
+      ? t("this source is collected once a day: \"last day\" is the difference between the two latest daily snapshots (latest: {day}), \"day before\" is the same difference a day earlier", {day: dayLabel(end)})
+      : t("this source is collected once a day: \"last day\" is the difference between the two latest daily snapshots, \"day before\" is the same difference a day earlier");
   }
 
-  // label — подпись числа у своей метрики («подписчики рассылки»); у площадки null: её число — подписчики,
-  // это и так видно по переключателю и линии
-  function followersTop(box, c, color, label) {
+  // label is the label of a custom metric's number ("newsletter subscribers"); a platform has null: its
+  // number is its audience, which the toggle and the line already say
+  function followersTop(box, p, c, color, label) {
     const w = state.period;
     const d = c.delta && typeof c.delta === "object" ? c.delta[w] : null;
     add(box, add(el("div", "aud"), el("span", "big", fmt(c.audience)), label ? el("span", "muted", label) : null,
-      add(el("span", "small"), el("span", trend(d) + " num", signed(d)), el("span", "muted", " за " + daysText(w)),
+      add(el("span", "small"), el("span", trend(d) + " num", signed(d)), el("span", "muted", " " + inDays(w)),
         isNum(d) ? null : sinceHint(c))));
     box.appendChild(dayRow(c));
-    box.appendChild(chartBox((cw) => spark(periodPoints(c.spark), color, cw, (label || "подписчики") + " за " + daysText(w)),
-      "нет точек за " + daysText(w)));
+    box.appendChild(chartBox((cw) => spark(periodPoints(c.spark), color, cw, whatInDays(label || audienceWord(p), w)),
+      noPoints(w)));
   }
 
-  // просмотры за период, % к таким же прошлым дням, два последних дня ряда, линия за тот же период.
-  // Окна кончаются на views.end — последнем полном дне источника; отставание (YouTube ~3 сут.) видно
-  // по датам строки дней: «15.10 20 · 16.10 30» вместо «вчера»
+  // views over the period, % vs the same previous days, the two latest days of the series, a line over the
+  // same period. The windows end on views.end, the last full day of the source; a lag (YouTube ~3 days) shows
+  // in the dates of the days row: "15 Oct 20 · 16 Oct 30" instead of "yesterday"
   function viewsTop(box, v, color) {
     const w = state.period, label = viewsLabel(v);
     const total = v.total && typeof v.total === "object" ? v.total[w] : null;
@@ -943,30 +1030,30 @@
     const times = timesText(ch);
     add(box, add(el("div", "aud"), el("span", "big", fmt(total)),
       add(el("span", "small"), el("span", trend(pctRound(ch)) + " num", times || pct(ch)),
-        el("span", "muted", times ? " больше, чем за прошлые " + daysText(w) : " к прошлым " + daysDative(w)))));
-    const days = add(el("div", "days"), el("span", "muted", label + " за " + daysText(w)));
+        el("span", "muted", " " + (times ? tn(Number(w), "more than the previous {n} day", "more than the previous {n} days")
+          : tn(Number(w), "vs previous {n} day", "vs previous {n} days"))))));
+    const days = add(el("div", "days"), el("span", "muted", whatInDays(label, w)));
     for (const r of Array.isArray(v.days) ? v.days : []) {
       if (Array.isArray(r)) add(days, add(el("span"), el("span", null, dayName(r[0]) + " "), el("span", "num", fmt(r[1]))));
     }
     box.appendChild(days);
-    box.appendChild(chartBox((cw) => spark(periodPoints(v.spark), color, cw, label + " за " + daysText(w)),
-      "нет точек за " + daysText(w)));
+    box.appendChild(chartBox((cw) => spark(periodPoints(v.spark), color, cw, whatInDays(label, w)), noPoints(w)));
   }
 
-  // 🔥 серия дней с постом у названия — короче строки «дней с поста» и заметнее.
-  // Сегодня поста ещё нет — серия жива до конца дня, огонь приглушён. Серии нет — сколько дней без поста
+  // 🔥 the streak of days with a post next to the name: shorter than a "days since a post" row and easier
+  // to see. No post yet today: the streak lives until the day ends, the fire is muted. No streak: days without a post
   function streakBadge(c) {
     const n = c.streak, d = c.days_since_post;
     if (isNum(n) && n > 0) {
-      const days = fmt(n) + " " + plural(n, "день", "дня", "дней");
+      const days = tn(n, "{n} day in a row with a post", "{n} days in a row with a post");
       const atRisk = d === 1;
       const b = el("span", atRisk ? "streak at-risk num" : "streak num", "🔥 " + fmt(n));
-      const hint = days + " подряд с постом" + (atRisk ? " · сегодня поста ещё нет" : "");
+      const hint = atRisk ? days + " · " + t("no post yet today") : days;
       b.setAttribute("title", hint);
       b.setAttribute("aria-label", hint);
       return b;
     }
-    if (n === 0 && isNum(d) && d > 0) return el("span", "streak-off", fmt(d) + " " + plural(d, "день", "дня", "дней") + " без поста");
+    if (n === 0 && isNum(d) && d > 0) return el("span", "streak-off", tn(d, "{n} day without a post", "{n} days without a post"));
     return null;
   }
 
@@ -976,22 +1063,22 @@
     box.style.setProperty("--pc", color);
     const live = c && typeof c === "object" && !Array.isArray(c) && !isErr(c);
     const metric = live && isMetric(p);
-    // шапка: слева название, под ним аккаунт (у своей метрики — её ссылка) и 🔥 серия; переключатель —
-    // отдельно в правом верхнем углу: в одной строке с названием длинный хендл сдвигал его то вправо, то вниз
+    // the head: the name on the left, the account (a custom metric's link) and the 🔥 streak under it; the
+    // toggle sits apart in the top right corner: on the name's line a long handle pushed it right or down
     const sub = live ? add(el("div", "card-sub"), c.handle ? el("span", "card-handle", c.handle) : null,
       metric ? metricLink(c.link) : null, streakBadge(c)) : null;
     const head = add(el("div", "card-head"),
       add(el("div", "card-id"), el("h2", "card-title", nameOf(p)), sub && sub.children.length ? sub : null));
     box.appendChild(head);
-    if (!live) return add(box, noData(c ? c.error : "карточки нет в data.json"));
+    if (!live) return add(box, noData(c ? c.error : t("no card in data.json")));
     const views = viewsOf(c), mode = views ? cardMode(p) : "followers";
     if (views) head.appendChild(modeToggle(p, views, mode));
-    if (mode === "views") viewsTop(box, views, color); else followersTop(box, c, color, metric ? metricLabel(c) : null);
+    if (mode === "views") viewsTop(box, views, color); else followersTop(box, p, c, color, metric ? metricLabel(c) : null);
     const period = c.period && typeof c.period === "object" ? c.period[state.period] : null;
-    add(box, add(el("div"), el("h3", null, "за " + daysText(state.period)), metricList(period)));
-    // пульса может не быть (у Threads его нет): тогда строки нет совсем, а не «пульс: —»
+    add(box, add(el("div"), el("h3", null, periodText(state.period)), metricList(period)));
+    // a pulse may be absent (Threads has none): then there is no row at all, not "pulse: —"
     if (c.pulse && typeof c.pulse === "object" && !Array.isArray(c.pulse) && !isErr(c.pulse)) {
-      add(box, add(el("div", "pulse"), el("span", null, (c.pulse.label || "пульс") + ": "), el("span", "v", fmt(c.pulse.value)),
+      add(box, add(el("div", "pulse"), el("span", null, (c.pulse.label || t("pulse")) + ": "), el("span", "v", fmt(c.pulse.value)),
         c.pulse.hint ? el("span", "muted", " · " + c.pulse.hint) : null));
     }
     if (Array.isArray(c.notes) && c.notes.length) {
@@ -999,13 +1086,13 @@
       for (const n of c.notes) ul.appendChild(el("li", null, n));
       box.appendChild(ul);
     }
-    return add(box, agoEl("card-foot", "обновлено ", c.captured_at));
+    return add(box, agoEl("card-foot", N_("updated {ago}"), c.captured_at));
   }
 
-  // своя метрика: подпись числа из данных («подписчики рассылки»), запас — «значение»
-  const metricLabel = (c) => (typeof c.audience_label === "string" && c.audience_label.trim() ? c.audience_label.trim() : "значение");
+  // a custom metric: the label of its number from the data ("newsletter subscribers"), "value" as a fallback
+  const metricLabel = (c) => (typeof c.audience_label === "string" && c.audience_label.trim() ? c.audience_label.trim() : t("value"));
 
-  // ссылка своей метрики — только https (safeUrl), текстом — хост и путь; иначе ссылки нет совсем
+  // the link of a custom metric: https only (safeUrl), shown as host and path; otherwise no link at all
   function metricLink(url) {
     const href = safeUrl(url);
     if (!href) return null;
@@ -1016,49 +1103,52 @@
 
   function renderCards() {
     const box = document.getElementById("cards");
-    // ни площадок, ни своих метрик, а сайт включён: ряд карточек скрыт — просьба «включите источник»
-    // соврала бы, раздел «Сайт» ниже рисуется как обычно
+    // no platforms and no custom metrics, but the site is on: the card row is hidden, since a request to
+    // "enable a source" would lie; the "Site" section below is drawn as usual
     const siteOn = DATA.site !== null && DATA.site !== undefined;
     if (!showBlock("cards", order().length > 0 || !siteOn)) return;
     for (const p of visible()) box.appendChild(card(p, isErr(DATA.cards) ? DATA.cards : cardOf(p)));
-    if (!order().length) box.appendChild(el("p", "nodata", "ни одной площадки и своей метрики: включите источник в config.toml"));
-    else if (!visible().length) box.appendChild(el("p", "nodata", "все карточки скрыты фильтром"));
+    if (!order().length) box.appendChild(el("p", "nodata", t("no platforms or custom metrics: enable a source in config.toml")));
+    else if (!visible().length) box.appendChild(el("p", "nodata", t("all cards are hidden by the filter")));
   }
 
-  /* ── сайт: Google Analytics 4. Не площадка — без чипа фильтра и цвета площадки, по общему переключателю периода ── */
+  /* ── site: Google Analytics 4. Not a platform: no filter chip or platform color, follows the shared period ── */
 
-  // Бирюзовый #45fafc — самый далёкий от цветов площадок светлый тон, различимый с ними и при цветовой
-  // слепоте, с контрастом ≥ 4,5:1 к тёмной поверхности, как остальная палитра страницы.
-  // Сессии на графике — нейтральный серый линией тоньше: две бирюзовые линии в 2 px на глаз не различаются.
-  // Посетители — главное, сессии — фон.
+  // Cyan #45fafc is the light tone farthest from the platform colors, distinct from them with color
+  // blindness too, with a contrast ≥ 4.5:1 to the dark surface, like the rest of the page palette.
+  // Sessions on the chart are a neutral grey, a thinner line: two 2 px cyan lines cannot be told apart.
+  // Visitors are the main line, sessions the background.
   const SITE = "#45fafc", SITE_SESSIONS = "#8b93a3";
 
-  // доля 0,62 → «62 %»; больше нуля, но меньше половины процента — «<1 %», а не «0 %»
+  // a share 0.62 → "62%"; above zero but under half a percent → "<1%", not "0%"
   function shareText(v) {
     if (!isNum(v) || !Number.isFinite(v * 100)) return "—";
-    if (v > 0 && v < 0.005) return "<1 %";
-    return fmt(Math.round(v * 100)) + " %";
+    if (v > 0 && v < 0.005) return "<1" + formats().percent;
+    return fmt(Math.round(v * 100)) + formats().percent;
   }
 
-  // изменение доли в процентных пунктах: 0,05 → «+5 п.п.»; округление по модулю, как у pct()
+  // the change of a share in percentage points: 0.05 → "+5 pp"; rounded by magnitude, like pct()
   const ppRound = (v) => (isNum(v) && Number.isFinite(v * 100) ? Math.sign(v) * Math.round(Math.abs(v) * 100) + 0 : null);
   function ppText(v) {
     const r = ppRound(v);
     if (r === null) return "—";
-    return (r > 0 ? "+" : r < 0 ? "−" : "") + fmt(Math.abs(r)) + " п.п.";
+    return t("{value} pp", {value: (r > 0 ? "+" : r < 0 ? formats().minus : "") + fmt(Math.abs(r))});
   }
 
-  // плитка KPI: число крупно, изменение к прошлому окну цветом тренда (как у карточек), подсказка мелко.
-  // «к прошлым N дням» — одной подписью под рядом плиток: в узкой плитке телефона фраза рвалась по словам
+  // a KPI tile: the number large, the change vs the previous window in the trend color (as on cards), a hint
+  // small. "vs the previous N days" is one caption under the row of tiles: in a narrow phone tile it broke apart
   function kpiTile(k, w) {
     const share = k.unit === "share";
-    const label = typeof k.label === "string" && k.label ? k.label : String(k.key || "метрика");
+    const label = typeof k.label === "string" && k.label ? k.label : String(k.key || t("metric"));
     const tile = add(el("div", "tile kpi"), el("div", "label", label), el("div", "big", share ? shareText(k.value) : fmt(k.value)));
     const ch = isNum(k.change) ? k.change : null;
     const times = share ? null : timesText(ch);
     const line = add(el("div", "small"), el("span", trend(share ? ppRound(ch) : pctRound(ch)) + " num", share ? ppText(ch) : times || pct(ch)),
-      times ? el("span", "muted", " больше") : null);
-    if (isNum(k.prev)) line.setAttribute("title", "прошлые " + daysText(w) + ": " + (share ? shareText(k.prev) : fmt(k.prev)));
+      times ? el("span", "muted", " " + t("more")) : null);
+    if (isNum(k.prev)) {
+      line.setAttribute("title", tn(Number(w), "previous {n} day: {value}", "previous {n} days: {value}",
+        {value: share ? shareText(k.prev) : fmt(k.prev)}));
+    }
     tile.appendChild(line);
     if (typeof k.hint === "string" && k.hint) tile.appendChild(el("div", "kpi-hint", k.hint));
     return tile;
@@ -1070,41 +1160,47 @@
   };
   const hintOf = (k) => (typeof k.hint === "string" && k.hint ? k.hint : null);
 
-  // Окно начато раньше первого дня данных ресурса: у всех плиток окна числа нет, подсказка у всех одна
-  // («данные в GA4 с ДД.ММ — окно длиннее»). Это причина и для плиток, и для списков окна: их тоже
-  // нет, а «источники не пришли» соврало бы. Иначе — null
+  // The window starts before the first data day of the property: no tile of the window has a number, and all
+  // share one hint ("GA4 data starts …, the window is longer"). It is also the reason for the lists of the
+  // window: they are missing too, and "did not arrive" would lie. Otherwise null
   function cutHint(kpi, w) {
     const tiles = kpiTiles(kpi, w);
     const hints = new Set(tiles.map((k) => (isNum(k.value) ? null : hintOf(k))));
     return tiles.length && hints.size === 1 && !hints.has(null) ? Array.from(hints)[0] : null;
   }
 
-  // cut — подсказка окна, начатого раньше первого дня данных (cutHint): плитки с «—», причина — одной строкой
-  // под ними, а не одна и та же фраза в каждой плитке
+  // cut is the hint of a window that starts before the first data day (cutHint): tiles with "—" and the reason
+  // as one line under them, not the same phrase in every tile
   function siteKpis(kpi, w, end, cut) {
     const tiles = kpiTiles(kpi, w);
-    // ни одного известного числа и ни одной подсказки — итогов нет вовсе (окна не пришли), а не ряд «—»
+    // no known number and no hint: there are no totals at all (the windows did not arrive), not a row of "—"
     if (!tiles.some((k) => isNum(k.value) || hintOf(k))) {
-      return add(el("div", "panel"), noData(isErr(kpi) ? kpi.error : "итогов за " + daysText(w) + " нет в снимках"));
+      return add(el("div", "panel"), noData(isErr(kpi) ? kpi.error
+        : tn(Number(w), "no totals for the last {n} day in the snapshots", "no totals for the last {n} days in the snapshots")));
     }
     const box = el("div", "site-kpis");
     for (const k of tiles) box.appendChild(kpiTile(cut ? Object.assign({}, k, {hint: null}) : k, w));
-    return add(el("div"), box, cut ? el("p", "caption", cut) : null, el("p", "caption", "за " + daysText(w) +
-      (end ? " по " + end : "") + " · изменение — к таким же прошлым " + daysDative(w) + ", у вовлечённости — в процентных пунктах"));
+    const caption = end
+      ? tn(Number(w), "last {n} day through {day} · change vs the previous {n} day, in percentage points for engagement",
+        "last {n} days through {day} · change vs the previous {n} days, in percentage points for engagement", {day: end})
+      : tn(Number(w), "last {n} day · change vs the previous {n} day, in percentage points for engagement",
+        "last {n} days · change vs the previous {n} days, in percentage points for engagement");
+    return add(el("div"), box, cut ? el("p", "caption", cut) : null, el("p", "caption", caption));
   }
 
   function siteHead(site) {
-    const host = typeof site.host === "string" && site.host ? site.host : "сайт";
+    const host = typeof site.host === "string" && site.host ? site.host : t("site");
     const end = typeof site.end === "string" && dayNum(site.end) !== null ? dayLabel(site.end) : "—";
-    return add(el("div", "site-head small"), link(site.url, host), el("span", "muted", "· данные по " + end),
-      agoEl("muted", "· обновлено ", site.captured_at));
+    return add(el("div", "site-head small"), link(site.url, host), el("span", "muted", "· " + t("data through {day}", {day: end})),
+      add(el("span", "muted", "· "), agoEl(null, N_("updated {ago}"), site.captured_at)));
   }
 
-  // посетители и сессии за выбранное окно по последний день ряда: ось — календарные дни окна, пропуск —
-  // разрыв линии, а не ноль. Ряд короче окна — подпись говорит, за сколько дней данные есть
+  // visitors and sessions over the chosen window through the last day of the series: the axis is the calendar
+  // days of the window, a gap breaks the line instead of a zero. A series shorter than the window: the caption
+  // says for how many days there is data
   function siteChart(sr, w) {
-    const box = panel("Посетители и сессии по дням", SITE);
-    if (!sr || typeof sr !== "object" || Array.isArray(sr)) return add(box, noData("ряда по дням нет в data.json"));
+    const box = panel(t("Visitors and sessions by day"), SITE);
+    if (!sr || typeof sr !== "object" || Array.isArray(sr)) return add(box, noData(t("no daily series in data.json")));
     const byDay = (rows) => {
       const m = new Map();
       for (const r of Array.isArray(rows) ? rows : []) {
@@ -1118,27 +1214,29 @@
     const pts = (m) => { const out = []; if (last !== null) for (let d = first; d <= last; d++) out.push([d, m.has(d) ? m.get(d) : null]); return out; };
     const u = pts(users), ss = pts(sessions);
     const known = u.filter((p, i) => isNum(p[1]) || isNum(ss[i][1])).length;
+    const visitorsName = t("visitors"), sessionsName = t("sessions");
     box.appendChild(chartBox((cw) => lines([
-      {name: "посетители", color: SITE, points: u},
-      {name: "сессии", color: SITE_SESSIONS, width: 1.5, points: ss},
+      {name: visitorsName, color: SITE, points: u},
+      {name: sessionsName, color: SITE_SESSIONS, width: 1.5, points: ss},
     ], {width: cw, height: 180, connectGaps: false, yZero: true, tickLabel: dayFromNum, xLabel: dayFromNum,
-      label: "посетители и сессии сайта по дням"}), "нет точек за " + daysText(w)));
-    return add(box, legend([{color: SITE, text: "посетители"}, {color: SITE_SESSIONS, text: "сессии"}]),
-      el("p", "caption", daysText(w) + (last !== null ? " по " + dayFromNum(last) + coverText(known, n) : "") +
-        " · посетители дня — уникальные за сутки; в плитке — уникальные за всё окно, это не сумма дней"));
+      label: t("site visitors and sessions by day")}), noPoints(w)));
+    const head = last !== null ? tn(n, "{n} day through {day}", "{n} days through {day}", {day: dayFromNum(last)}) + coverText(known, n)
+      : daysText(w);
+    return add(box, legend([{color: SITE, text: visitorsName}, {color: SITE_SESSIONS, text: sessionsName}]),
+      el("p", "caption", head + " · " + t("daily visitors are unique per day; the tile counts unique visitors over the whole window, not a sum of days")));
   }
 
   function siteList(title, rows, caption, missing, row) {
     const box = panel(title, SITE);
     if (!Array.isArray(rows)) return add(box, noData(missing));
     const items = rows.filter((r) => r && typeof r === "object" && !Array.isArray(r));
-    if (!items.length) return add(box, rows.length ? noData("список пришёл битым") : el("p", "nodata", "за период пусто"));
+    if (!items.length) return add(box, rows.length ? noData(t("the list is broken")) : el("p", "nodata", t("nothing for the period")));
     const ul = el("ul", "site-list");
     for (const r of items) ul.appendChild(row(r));
     return add(box, el("p", "caption site-cap", caption), ul);
   }
 
-  // источник: «linkedin.com / referral», сессии · доля, под строкой тонкая полоска доли
+  // a source: "linkedin.com / referral", sessions · share, a thin share bar under the row
   function sourceRow(r) {
     const li = add(el("li", "site-row"), el("div", "site-label", typeof r.label === "string" && r.label ? r.label : "(not set)"),
       el("span", "site-val", fmt(r.sessions) + " · " + shareText(r.share)));
@@ -1150,16 +1248,16 @@
     return li;
   }
 
-  // страница: путь ссылкой (только https — link/safeUrl), просмотры · посетители
+  // a page: the path as a link (https only: link/safeUrl), views · visitors
   function pageRow(r) {
-    // «/» ссылкой — одинокий подчёркнутый слэш в 5 px шириной: подписываем, по нему и попасть легче
-    const path = r.path === "/" ? "/ (главная)" : typeof r.path === "string" && r.path ? r.path : "(not set)";
+    // "/" as a link is a lone underlined slash 5 px wide: it gets a word, which is also easier to hit
+    const path = r.path === "/" ? t("/ (home)") : typeof r.path === "string" && r.path ? r.path : "(not set)";
     return add(el("li", "site-row"), add(el("div", "site-label"), link(r.url, path)),
       el("span", "site-val", fmt(r.views) + " · " + fmt(r.users)));
   }
 
-  // Раздел выключенного источника (site или apify = null) не рисуется вовсе, вместе с заголовком;
-  // плитка ошибки или мусор — раздел виден и говорит «нет данных»
+  // The section of a disabled source (site or apify = null) is not drawn at all, heading included;
+  // an error tile or junk keeps the section visible with "no data"
   function showBlock(id, shown) {
     const block = document.getElementById(id);
     if (block) block.hidden = !shown;
@@ -1172,27 +1270,30 @@
     const host = document.getElementById("site");
     if (!host) return;
     if (typeof site !== "object" || Array.isArray(site) || isErr(site)) {
-      return add(host, add(el("div", "panel"), noData(isErr(site) ? site.error : "раздел пришёл битым")));
+      return add(host, add(el("div", "panel"), noData(isErr(site) ? site.error : t("the section is broken"))));
     }
     const w = state.period;
     const pick = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v[w] : null);
-    // сбой одной части — заглушка на её месте, остальные части раздела рисуются
+    // a failed part gets a placeholder in its place, the other parts of the section are drawn
     const part = (name, fn) => {
       let node = null;
       try { node = fn(); } catch (e) {
-        console.error("сайт, " + name + ":", e);
-        node = add(el("div", "panel"), noData("часть «" + name + "» не отрисовалась"));
+        console.error("site, " + name + ":", e);
+        node = add(el("div", "panel"), noData(t("part \"{name}\" failed to render", {name: t(name)})));
       }
       if (node) host.appendChild(node);
     };
     const cut = cutHint(site.kpi, w);
-    part("шапка", () => siteHead(site));
-    part("итоги", () => siteKpis(site.kpi, w, typeof site.end === "string" && dayNum(site.end) !== null ? dayLabel(site.end) : null, cut));
-    part("график", () => siteChart(site.series, w));
-    part("списки", () => add(el("div", "site-lists"),
-      siteList("Откуда пришли", pick(site.sources), "сессии · доля всех сессий за " + daysText(w), cut || "источники не пришли", sourceRow),
-      siteList("Популярные страницы", pick(site.pages), "просмотры · посетители за " + daysText(w), cut || "страницы не пришли", pageRow)));
-    part("заметки", () => {
+    part(N_("header"), () => siteHead(site));
+    part(N_("totals"), () => siteKpis(site.kpi, w, typeof site.end === "string" && dayNum(site.end) !== null ? dayLabel(site.end) : null, cut));
+    part(N_("chart"), () => siteChart(site.series, w));
+    part(N_("lists"), () => add(el("div", "site-lists"),
+      siteList(t("Traffic sources"), pick(site.sources),
+        tn(Number(w), "sessions · share of all sessions, last {n} day", "sessions · share of all sessions, last {n} days"),
+        cut || t("no traffic sources received"), sourceRow),
+      siteList(t("Top pages"), pick(site.pages), tn(Number(w), "views · visitors, last {n} day", "views · visitors, last {n} days"),
+        cut || t("no pages received"), pageRow)));
+    part(N_("notes"), () => {
       const notes = Array.isArray(site.notes) ? site.notes.filter((n) => typeof n === "string" && n) : [];
       if (!notes.length) return null;
       const ul = el("ul", "notes");
@@ -1204,16 +1305,17 @@
   function renderFollowers() {
     const box = add(document.getElementById("followers"), el("div", "panel")).lastChild;
     const fd = DATA.charts && DATA.charts.followers_daily;
-    if (!fd || isErr(fd)) return add(box, noData(fd ? fd.error : "графика нет в data.json"));
+    if (!fd || isErr(fd)) return add(box, noData(fd ? fd.error : t("no chart in data.json")));
     const mode = state.followersMode, n = Number(state.period);
-    // длинное окно в режиме прироста — семидневками: 90 ломаных точек шести площадок на телефоне — каша.
-    // «Накопленный» и «всего» — уровень, его линия читается и по дням
+    // a long window in growth mode goes by 7-day spans: 90 jagged points of six platforms on a phone are a
+    // mess. "Cumulative" and "total" are a level, whose line reads by day too
     const weekly = mode === "day" && n > DAILY_MAX;
     const rowsOf = (p) => (Array.isArray(own(fd, p)) ? own(fd, p) : []);
-    // своя метрика — не подписчики площадки: её нет ни в рядах, ни в легенде
+    // a custom metric is not platform followers: it is neither in the series nor in the legend
     const allPlatforms = platforms();
-    // общая ось — n + 1 дней по последнюю дату графика (по всем площадкам, скрытые фильтром тоже: скрытие не
-    // сдвигает ось); лишний день слева нужен приросту первого дня окна. Битая строка не роняет раздел
+    // the shared axis is n + 1 days through the last date of the chart (of all platforms, hidden ones too: hiding
+    // does not shift the axis); the extra day on the left gives the growth of the first window day. A broken
+    // row does not take the section down
     const axis = lastDays([].concat.apply([], allPlatforms.map(rowsOf)), n + 1).map((r) => r[0]);
     const dates = axis.slice(1), buckets = weekly ? weekBuckets(dates.length) : null;
     const series = [], keys = [];
@@ -1225,8 +1327,8 @@
       if (mode === "day") {
         const daily = win.map((v, i) => (isNum(v) && isNum(vals[i]) ? v - vals[i] : null));
         if (weekly) {
-          // сумма семидневки — по известным дням; известны не все — подсказка говорит, за сколько дней:
-          // иначе неделя с одним известным днём выглядит полной
+          // the sum of a 7-day span goes by the known days; when not all are known, the tooltip says for how
+          // many days: otherwise a week with one known day looks full
           const parts = buckets.map(([a, b]) => daily.slice(a, b + 1));
           shown = parts.map(sumKnown);
           notes = parts.map((part) => weekCover(part.filter(isNum).length, part.length));
@@ -1236,29 +1338,30 @@
         shown = win.map((v) => (isNum(v) && isNum(first) ? v - first : null));
       } else shown = win;
       const hasData = shown.some(isNum);
-      keys.push({color: colorOf(p), text: nameOf(p) + (hasData ? "" : " — нет точек")});
+      keys.push({color: colorOf(p), text: hasData ? nameOf(p) : t("{name} — no points", {name: nameOf(p)})});
       if (hasData) {
         series.push({name: nameOf(p), color: colorOf(p), points: shown.map((v, i) => [i, v]),
           note: notes ? (i) => notes[i] || "" : null});
       }
     }
-    // семидневка подписана последним днём: правая подпись — последний день данных, как у графика по дням;
-    // в подсказке наведения — весь диапазон
+    // a 7-day span is labelled by its last day: the right label is the last data day, as on the daily chart;
+    // the hover label shows the whole range
     const tickAt = (i) => dayLabel(dates[weekly ? buckets[i][1] : i]);
     const hoverAt = (i) => (weekly ? rangeLabel(dates[buckets[i][0]], dates[buckets[i][1]]) : dayLabel(dates[i]));
     box.appendChild(chartBox((w) => lines(series, {
       width: w, height: 200, connectGaps: mode !== "day", dots: mode === "day", yZero: mode !== "total",
-      tickLabel: tickAt, xLabel: hoverAt, label: "подписчики по площадкам",
-    }), "нет точек за период"));
-    add(box, legend(keys), el("p", "caption", MODE_CAPTION[weekly ? "week" : mode] + " · последние " + daysText(state.period)));
+      tickLabel: tickAt, xLabel: hoverAt, label: t("followers by platform"),
+    }), t("no points for the period")));
+    add(box, legend(keys), el("p", "caption", tn(n, "{caption} · last {n} day", "{caption} · last {n} days",
+      {caption: t(MODE_CAPTION[weekly ? "week" : mode])})));
   }
 
-  // Threads по неделям: просмотры аккаунта и число постов. Строки сводятся по ключу week — порядок
-  // в data.json не важен, битая строка (не объект, week не строка) пропускается; null — пропуск «—», а не 0
+  // Threads by week: the account's views and the number of posts. Rows are matched by the week key, so their
+  // order in data.json does not matter, a broken row (not an object, week not a string) is skipped; null is a "—" gap, not 0
   function threadsPanel(rows, target) {
     const color = colorOf("threads");
-    const box = panel("Threads: просмотры по неделям", color);
-    if (!Array.isArray(rows)) return add(box, noData(rows && rows.error ? rows.error : "графика нет в data.json"));
+    const box = panel(t("Threads: views by week"), color);
+    if (!Array.isArray(rows)) return add(box, noData(rows && rows.error ? rows.error : t("no chart in data.json")));
     const byWeek = new Map();
     for (const r of rows) if (r && typeof r === "object" && typeof r.week === "string" && !byWeek.has(r.week)) byWeek.set(r.week, r);
     const weeks = Array.from(byWeek.keys()).sort();
@@ -1266,83 +1369,84 @@
     const tipLabel = (i) => labels[i] + (running && i === running.index ? running.tip : "");
     const column = (key, what) => {
       const values = weeks.map((wk) => (isNum(byWeek.get(wk)[key]) ? byWeek.get(wk)[key] : null));
-      return {values: values, titles: values.map((v, i) => tipLabel(i) + ": " + (isNum(v) ? what + " " + fmt(v) : "нет данных"))};
+      return {values: values, titles: values.map((v, i) => tipLabel(i) + ": " + (isNum(v) ? what + " " + fmt(v) : t("no data")))};
     };
-    const views = column("views", "просмотры"), posts = column("posts", "постов");
+    const views = column("views", t("views")), posts = column("posts", t("posts"));
     box.appendChild(chartBox((w) => bars(labels, views.values, {
-      width: w, color: color, titles: views.titles, running: running, label: "просмотры Threads по неделям",
-    }), "нет недель"));
-    box.appendChild(el("p", "caption", "просмотры всех публикаций аккаунта за неделю; «—» — данных нет, это не ноль"));
-    box.appendChild(el("h3", null, "Постов в неделю"));
-    // ориентир — настройка posts_per_week_target: не задана — ни линии, ни подписи
+      width: w, color: color, titles: views.titles, running: running, label: t("Threads views by week"),
+    }), t("no weeks")));
+    box.appendChild(el("p", "caption", t("views of all the account's posts in the week; \"—\" means no data, not zero")));
+    box.appendChild(el("h3", null, t("Posts per week")));
+    // the target is the posts_per_week_target setting: not set, no line and no label
     box.appendChild(chartBox((w) => bars(labels, posts.values, {
       width: w, color: color, titles: posts.titles, running: running, target: isNum(target) ? target : null,
-      label: "постов Threads в неделю",
-    }), "нет недель"));
-    return add(box, el("p", "caption", "ISO-недели пн–вс по своим суткам (" + tzText() + ")" + (running ? running.caption : "")));
+      label: t("Threads posts per week"),
+    }), t("no weeks")));
+    return add(box, el("p", "caption", t("ISO weeks Mon–Sun, local days ({tz})", {tz: tzText()}) + (running ? running.caption : "")));
   }
 
-  // Пришли и ушли за выбранное окно по последний день ряда. Окно длиннее DAILY_MAX — столбик на 7 дней
-  // (сумма известных дней): 13 столбиков читаются и на телефоне. Сумма за окно — только по известным дням,
-  // поэтому подпись говорит, за сколько дней окна данные есть
+  // Joined and left over the chosen window through the last day of the series. A window longer than DAILY_MAX
+  // has a bar per 7 days (the sum of the known days): 13 bars read on a phone too. The window sum goes by the
+  // known days only, so the caption says for how many days of the window there is data
   function telegramPanel(rows) {
     const color = colorOf("telegram"), n = Number(state.period);
-    const box = panel("Telegram: пришли и ушли", color);
-    if (!Array.isArray(rows)) return add(box, noData(rows && rows.error ? rows.error : "графика нет в data.json"));
+    const box = panel(t("Telegram: joined and left"), color);
+    if (!Array.isArray(rows)) return add(box, noData(rows && rows.error ? rows.error : t("no chart in data.json")));
     const win = lastDays(rows, n);
     const known = (part) => part.filter((r) => isNum(r[1]) || isNum(r[2])).length;
     const weekly = win.length > DAILY_MAX;
     const bars = (weekly ? weekBuckets(win.length) : win.map((_, i) => [i, i])).map(([a, b]) => {
       const part = win.slice(a, b + 1), up = sumKnown(part.map((r) => r[1])), down = sumKnown(part.map((r) => r[2]));
       return {label: dayLabel(part[part.length - 1][0]), up: up, down: down,
-        title: rangeLabel(part[0][0], part[part.length - 1][0]) + ": пришли " + fmt(up) + ", ушли " + fmt(down) +
+        title: t("{period}: joined {up}, left {down}", {period: rangeLabel(part[0][0], part[part.length - 1][0]), up: fmt(up), down: fmt(down)}) +
           (weekly ? coverText(known(part), part.length) : "")};
     });
     box.appendChild(chartBox((w) => upDownBars(bars, {width: w, upColor: color, downColor: DOWN,
-      label: weekly ? "пришли и ушли по 7 дней" : "пришли и ушли по дням"}), "нет точек за период"));
-    const total = "за " + daysText(n) + coverText(known(win), n) + ": пришли " + fmt(sumKnown(win.map((r) => r[1]))) +
-      ", ушли " + fmt(sumKnown(win.map((r) => r[2])));
-    return add(box, legend([{color: color, text: "пришли"}, {color: DOWN, text: "ушли"}]),
-      el("p", "caption", total + (weekly ? " · столбик — 7 дней по подписанную дату, первый может быть короче" : "")));
+      label: weekly ? t("joined and left per 7 days") : t("joined and left per day")}), t("no points for the period")));
+    const total = t("{period}: joined {up}, left {down}", {period: periodText(n) + coverText(known(win), n),
+      up: fmt(sumKnown(win.map((r) => r[1]))), down: fmt(sumKnown(win.map((r) => r[2])))});
+    return add(box, legend([{color: color, text: t("joined")}, {color: DOWN, text: t("left")}]),
+      el("p", "caption", total + (weekly ? " · " + t("a bar is 7 days up to the date under it; the first may be shorter") : "")));
   }
 
-  // охват по дням за выбранное окно по последний день ряда; пропущенный день — пропуск в линии, а не ноль
+  // reach by day over the chosen window through the last day of the series; a missing day is a gap in the line, not zero
   function instagramPanel(rows) {
     const color = colorOf("instagram"), n = Number(state.period);
-    const box = panel("Instagram: охват (органика + реклама)", color);
-    if (!Array.isArray(rows)) return add(box, noData(rows && rows.error ? rows.error : "графика нет в data.json"));
+    const box = panel(t("Instagram: reach (organic + paid)"), color);
+    if (!Array.isArray(rows)) return add(box, noData(rows && rows.error ? rows.error : t("no chart in data.json")));
     const points = lastDays(rows, n).map((r) => [dayNum(r[0]), isNum(r[1]) ? r[1] : null]);
     const known = points.filter((p) => isNum(p[1])).length;
-    box.appendChild(chartBox((w) => lines([{name: "охват", color: color, points: points}],
-      {width: w, height: 160, connectGaps: false, yZero: true, tickLabel: dayFromNum, xLabel: dayFromNum, label: "охват Instagram по дням"}),
-      "нет точек за " + daysText(n)));
-    return add(box, el("p", "caption", "по дням за " + daysText(n) + (points.length ? coverText(known, n) : "")));
+    box.appendChild(chartBox((w) => lines([{name: t("reach"), color: color, points: points}],
+      {width: w, height: 160, connectGaps: false, yZero: true, tickLabel: dayFromNum, xLabel: dayFromNum, label: t("Instagram reach by day")}),
+      noPoints(n)));
+    return add(box, el("p", "caption", tn(n, "daily, last {n} day", "daily, last {n} days") + (points.length ? coverText(known, n) : "")));
   }
 
   function contentPanel(ov) {
-    const box = panel("Выход контента по неделям");
+    const box = panel(t("Posting activity by week"));
     const cw = ov && !isErr(ov) ? ov.content_weeks : ov;
-    if (!cw || isErr(cw) || !Array.isArray(cw.weeks)) return add(box, noData(cw && cw.error ? cw.error : "графика нет в data.json"));
+    if (!cw || isErr(cw) || !Array.isArray(cw.weeks)) return add(box, noData(cw && cw.error ? cw.error : t("no chart in data.json")));
     const src = cw.series && typeof cw.series === "object" ? cw.series : {};
     const series = visible().filter((p) => Array.isArray(src[p])).map((p) => ({name: nameOf(p), color: colorOf(p), values: src[p]}));
     const showIg = visible().includes("instagram") && Array.isArray(cw.ig_stories);
     const showTarget = visible().includes("threads") && isNum(cw.threads_target);
-    const overlay = showIg ? {name: "сторис Instagram", color: colorOf("instagram"), values: cw.ig_stories} : null;
+    const stories = t("Instagram stories");
+    const overlay = showIg ? {name: stories, color: colorOf("instagram"), values: cw.ig_stories} : null;
     const running = runningWeek(cw.weeks);
     box.appendChild(chartBox((w) => stackedBars(cw.weeks.map(weekLabel), series, {
       width: w, overlay: overlay, target: showTarget ? cw.threads_target : null, running: running,
-      targetLabel: "ориентир Threads " + fmt(cw.threads_target), label: "публикации по неделям и площадкам",
+      targetLabel: t("Threads target {n}", {n: fmt(cw.threads_target)}), label: t("posts by week and platform"),
     })));
-    const keys = series.map((sr) => ({color: sr.color, text: sr.name + (sr.values.some(isNum) ? "" : " — нет данных")}));
-    if (overlay) keys.push({color: overlay.color, text: "сторис Instagram", dashed: true});
-    if (showTarget) keys.push({color: TEXT_2, text: "ориентир Threads", dashed: true});
+    const keys = series.map((sr) => ({color: sr.color, text: sr.values.some(isNum) ? sr.name : t("{name} — no data", {name: sr.name})}));
+    if (overlay) keys.push({color: overlay.color, text: stories, dashed: true});
+    if (showTarget) keys.push({color: TEXT_2, text: t("Threads target"), dashed: true});
     return add(box, legend(keys), el("p", "caption",
-      "ISO-недели пн–вс по своим суткам (" + tzText() + "); «—» — источник неизвестен, это не ноль" +
+      t("ISO weeks Mon–Sun, local days ({tz}); \"—\" means the source is unknown, not zero", {tz: tzText()}) +
       (running ? running.caption : "")));
   }
 
-  // графики площадок: панель рисуется, только если площадка видна и её график есть в data.json —
-  // у выключенной площадки ключа в charts нет
+  // platform charts: a panel is drawn only if the platform is visible and its chart is in data.json;
+  // a disabled platform has no key in charts
   const PLATFORM_PANELS = [["threads", "threads_weekly"], ["telegram", "telegram_joined_left"], ["instagram", "instagram_reach"]];
 
   function renderCharts() {
@@ -1350,7 +1454,7 @@
     const ch = DATA.charts && typeof DATA.charts === "object" ? DATA.charts : null;
     const ov = DATA.overview;
     if (!ch || isErr(ch)) {
-      box.appendChild(add(panel(), noData(ch ? ch.error : "графиков нет в data.json")));
+      box.appendChild(add(panel(), noData(ch ? ch.error : t("no charts in data.json"))));
     } else {
       const cw = ov && !isErr(ov) && ov.content_weeks && !isErr(ov.content_weeks) ? ov.content_weeks : null;
       const draw = {
@@ -1362,23 +1466,23 @@
         if (visible().includes(p) && key in ch) box.appendChild(draw[p](ch[key]));
       }
     }
-    box.appendChild(contentPanel(ov));   // данные — в overview.content_weeks, сбой charts его не касается
+    box.appendChild(contentPanel(ov));   // the data is in overview.content_weeks: a failure of charts leaves it alone
   }
 
   function renderPosts() {
     const box = document.getElementById("posts");
     const posts = DATA.posts;
-    if (!posts || isErr(posts)) return add(box, noData(posts ? posts.error : "постов нет в data.json"));
-    // у своей метрики публикаций нет: её панели здесь нет совсем, а не «нет данных»
+    if (!posts || isErr(posts)) return add(box, noData(posts ? posts.error : t("no posts in data.json")));
+    // a custom metric has no posts: it has no panel here at all, not "no data"
     for (const p of visible().filter((q) => !isMetric(q))) {
       const pn = panel(nameOf(p), colorOf(p));
       const list = posts[p];
-      if (!Array.isArray(list)) { box.appendChild(add(pn, noData(list && list.error ? list.error : "списка нет"))); continue; }
-      if (!list.length) { box.appendChild(add(pn, el("p", "nodata", "постов нет"))); continue; }
+      if (!Array.isArray(list)) { box.appendChild(add(pn, noData(list && list.error ? list.error : t("no list")))); continue; }
+      if (!list.length) { box.appendChild(add(pn, el("p", "nodata", t("no posts")))); continue; }
       const ul = el("ul", "post-list");
       for (const post of list) {
         if (!post || typeof post !== "object") continue;
-        const text = typeof post.text === "string" && post.text.trim() ? post.text : "пост без текста";
+        const text = typeof post.text === "string" && post.text.trim() ? post.text : t("post without text");
         const metrics = (Array.isArray(post.metrics) ? post.metrics : [])
           .filter((m) => m && typeof m === "object").map((m) => (m.label || "") + " " + fmt(m.value));
         ul.appendChild(add(el("li", "post"), add(el("div", "post-text"), link(post.url, text)),
@@ -1388,30 +1492,30 @@
     }
   }
 
-  /* ── лимит Apify: расход сборщика LinkedIn ── */
+  /* ── Apify limit: the spending of the LinkedIn collector ── */
 
-  // целое — «$5», иначе ровно два знака: «$2,40», а не «$2,4»
+  // a whole number is "$5", otherwise exactly two decimals: "$2.40", not "$2.4"
   const usd = (v) => (!isNum(v) ? "—" : "$" + (Number.isInteger(v) ? fmt(v)
-    : v.toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2})));
+    : v.toLocaleString(formats().locale, {minimumFractionDigits: 2, maximumFractionDigits: 2})));
 
-  // панель токена: сумма из лимита, индикатор, дата сброса и предупреждение
+  // a token panel: the amount spent of the limit, a progress bar, the reset date and a warning
   function apifyPanel(a) {
-    const box = panel(typeof a.title === "string" && a.title ? a.title : "токен");
+    const box = panel(typeof a.title === "string" && a.title ? a.title : t("token"));
     if (isErr(a)) return add(box, noData(a.error));
     const warn = typeof a.warn === "string" && a.warn ? a.warn : null;
     box.className = "panel apify" + (warn ? " warn" : "");
-    const head = add(el("div", "aud"), el("span", "big", usd(a.used_usd)), el("span", "muted", "из " + usd(a.limit_usd)),
+    const head = add(el("div", "aud"), el("span", "big", usd(a.used_usd)), el("span", "muted", t("of {limit}", {limit: usd(a.limit_usd)})),
       el("span", "share num", shareText(a.share)));
     const bar = el("div", "progress");
     bar.setAttribute("role", "progressbar");
-    bar.setAttribute("aria-label", "потрачено из лимита: " + box.firstChild.textContent);
+    bar.setAttribute("aria-label", t("limit used: {name}", {name: box.firstChild.textContent}));
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", "100");
     const share = isNum(a.share) ? Math.min(1, Math.max(0, a.share)) : 0;
     bar.setAttribute("aria-valuenow", String(Math.round(share * 100)));
     add(bar, el("div", "fill")).lastChild.style.width = (share * 100).toFixed(1) + "%";
-    const reset = typeof a.resets_on === "string" && a.resets_on ? el("p", "caption", "сброс " + dateLabel(a.resets_on)) : null;
-    // предупреждение — не только цветом: значок и текст
+    const reset = typeof a.resets_on === "string" && a.resets_on ? el("p", "caption", t("resets {day}", {day: dateLabel(a.resets_on)})) : null;
+    // a warning is not color only: an icon and text
     return add(box, head, bar, reset, warn ? el("p", "caption stale-text", "⚠ " + warn) : null);
   }
 
@@ -1422,68 +1526,69 @@
     if (!host) return;
     const rows = a && Array.isArray(a.accounts)
       ? a.accounts.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : [];
-    if (!rows.length) return add(host, add(el("div", "panel"), noData(isErr(a) ? a.error : "раздел пришёл битым")));
+    if (!rows.length) return add(host, add(el("div", "panel"), noData(isErr(a) ? a.error : t("the section is broken"))));
     const list = el("div", "apify-list");
     for (const r of rows) list.appendChild(apifyPanel(r));
-    add(host, list, add(el("p", "caption"), agoEl(null, "снимок ", a.captured_at)));
+    add(host, list, add(el("p", "caption"), agoEl(null, N_("snapshot {ago}"), a.captured_at)));
   }
 
-  const STATUS = {ok: "в норме", stale: "устарело", missing: "нет снимка"};
+  const STATUS = {ok: N_("ok"), stale: N_("stale"), missing: N_("no snapshot")};
 
-  // Раздел рисуется заново и при render(), и по таймеру (tick): статус зависит от возраста снимка, а страница
-  // может пролежать открытой дольше порога — тогда «в норме» становится «устарело» без перезагрузки
+  // The section is redrawn both by render() and by the timer (tick): the status depends on the snapshot age,
+  // and the page may stay open longer than the threshold; then "ok" turns "stale" without a reload
   function renderHealth() {
     const host = document.getElementById("health");
     host.replaceChildren();
     const box = add(host, el("div", "panel")).lastChild;
     const rows = DATA.health;
-    if (!Array.isArray(rows)) return add(box, noData(rows && rows.error ? rows.error : "блока нет в data.json"));
-    // строки — по заданиям включённых источников: пустой список значит, что не включено ничего
-    if (!rows.length) return add(box, el("p", "nodata", "ни один источник не включён"));
+    if (!Array.isArray(rows)) return add(box, noData(rows && rows.error ? rows.error : t("no health block in data.json")));
+    // the rows follow the jobs of the enabled sources: an empty list means nothing is enabled
+    if (!rows.length) return add(box, el("p", "nodata", t("no source is enabled")));
     const ul = el("ul", "health");
     for (const r of rows) {
       if (!r || typeof r !== "object") continue;
-      // возраст считаем сейчас: страница могла пролежать открытой дольше порога
-      const t = parseTs(r.captured_at);
+      // the age is counted now: the page may have stayed open longer than the threshold
+      const ts = parseTs(r.captured_at);
       let status = STATUS[r.status] ? r.status : "missing";
-      if (status === "ok" && t !== null && isNum(r.threshold_h) && Date.now() - t > r.threshold_h * 3600000) status = "stale";
+      if (status === "ok" && ts !== null && isNum(r.threshold_h) && Date.now() - ts > r.threshold_h * 3600000) status = "stale";
       const detail = el("div", "detail");
-      add(detail, t === null ? el("span", null, "снимка нет") : agoEl(null, "снимок ", r.captured_at),
-        el("span", null, " · порог " + fmt(r.threshold_h) + " ч"));
-      // дни до конца токена — календарные свои сутки: 0 — истекает сегодня, меньше нуля — уже истёк
+      add(detail, ts === null ? el("span", null, t("no snapshot yet")) : agoEl(null, N_("snapshot {ago}"), r.captured_at),
+        el("span", null, " · " + t("threshold {n} h", {n: fmt(r.threshold_h)})));
+      // days until the token ends are calendar local days: 0 expires today, below zero has expired
       const left = r.token_days_left;
       if (isNum(left)) {
-        const token = left < 0 ? "токен истёк" : left === 0 ? "токен истекает сегодня" : "токен: " + fmt(left) + " дн.";
+        const token = left < 0 ? t("token expired") : left === 0 ? t("token expires today") : tn(left, "token: {n} day", "token: {n} days");
         detail.appendChild(el("span", left < 14 ? "stale-text" : null, " · " + token));
       }
-      if (r.last_error) detail.appendChild(el("span", null, " · ошибка: " + r.last_error));
-      // частичные отказы последнего снимка: снимок годен, статус от них не меняется
+      if (r.last_error) detail.appendChild(el("span", null, " · " + t("error: {error}", {error: r.last_error})));
+      // partial failures of the latest snapshot: the snapshot is usable, the status does not change
       const partial = r.partial && typeof r.partial === "object" && !Array.isArray(r.partial) ? Object.keys(r.partial) : [];
-      const partLine = partial.length ? el("div", "detail", "частично: " + partial.map((k) => k + " — " + r.partial[k]).join("; ")) : null;
-      ul.appendChild(add(el("li"), el("span", "badge " + status, STATUS[status]), el("span", null, r.title || r.key || "источник"), detail, partLine));
+      const partLine = partial.length
+        ? el("div", "detail", t("partial: {parts}", {parts: partial.map((k) => k + " — " + r.partial[k]).join("; ")})) : null;
+      ul.appendChild(add(el("li"), el("span", "badge " + status, t(STATUS[status])), el("span", null, r.title || r.key || t("source")), detail, partLine));
     }
     box.appendChild(ul);
   }
 
-  /* ── цикл ── */
+  /* ── loop ── */
 
   function render() {
     if (!DATA) return;
     pending = [];
     syncPeriod();
     document.getElementById("status").hidden = true;
-    // контейнера может не быть: закэшированный index.html другой версии при новом app.js
+    // a container may be missing: a cached index.html of another version with a new app.js
     for (const id of ["summary", "cards", "site", "followers", "charts", "posts", "apify", "health"]) {
       const box = document.getElementById(id);
       if (box) box.replaceChildren();
     }
-    // Сводка, общий график, графики площадок и посты — про площадки. Страница из одних своих метрик (или
-    // вовсе без источников) их не рисует: там стояли бы пустая ось, «—» на каждой неделе и пустые посты
+    // The summary, the shared chart, the platform charts and the posts are about platforms. A page of custom
+    // metrics only (or with no sources) skips them: they would hold an empty axis, "—" every week and no posts
     const hasPlatforms = platforms().length > 0;
     for (const id of ["summary", "followers-block", "charts-block", "posts-block"]) showBlock(id, hasPlatforms);
     const ofPlatforms = ["summary", "followers", "charts", "posts"];
-    const sections = [["header", renderHeader], ["summary", renderSummary], ["cards", renderCards], ["site", renderSite],
-      ["followers", renderFollowers], ["charts", renderCharts], ["posts", renderPosts],
+    const sections = [["static", renderStatic], ["header", renderHeader], ["summary", renderSummary], ["cards", renderCards],
+      ["site", renderSite], ["followers", renderFollowers], ["charts", renderCharts], ["posts", renderPosts],
       ["apify", renderApify], ["health", renderHealth]];
     for (const [id, fn] of sections) {
       if (!hasPlatforms && ofPlatforms.includes(id)) continue;
@@ -1493,17 +1598,17 @@
     pending = [];
   }
 
-  // раздел в своём try: сбой одного не роняет остальные
+  // a section in its own try: one failure does not take the others down
   function section(id, fn) {
     try { fn(); } catch (e) {
-      console.error("раздел " + id + ":", e);
-      // у шапки нет одного контейнера (заголовок, период, фильтр — по разным местам): заглушка — в строке статуса
-      if (id === "header") showStatus("нет данных: шапка не отрисовалась");
-      else if (document.getElementById(id)) document.getElementById(id).replaceChildren(noData("раздел не отрисовался"));
+      console.error("section " + id + ":", e);
+      // the header has no single container (title, period, filter sit apart): its placeholder goes to the status line
+      if (id === "header") showStatus(t("no data: {reason}", {reason: t("the header failed to render")}));
+      else if (document.getElementById(id)) document.getElementById(id).replaceChildren(noData(t("the section failed to render")));
     }
   }
 
-  // раз в 30 с: «N мин назад» по всей странице и статусы здоровья — оба зависят от текущего времени
+  // every 30 s: "N min ago" across the page and the health statuses, both depend on the current time
   function tick() {
     document.querySelectorAll("[data-ago]").forEach(paintAgo);
     if (DATA && document.getElementById("health")) section("health", renderHealth);
@@ -1531,23 +1636,24 @@
       }, 150);
     });
     setInterval(tick, 30000);
+    // without data.json the page has no catalog: this message is English, like a diagnostic
     fetch("data.json", {cache: "no-store"})
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then((d) => {
-        if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("ожидался объект");
+        if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("expected an object");
         DATA = d;
         lastWidth = document.documentElement.clientWidth;
         render();
       })
-      .catch((e) => showStatus("Не удалось загрузить data.json: " + (e && e.message ? e.message : String(e)) + fileHint()));
+      .catch((e) => showStatus("Could not load data.json: " + (e && e.message ? e.message : String(e)) + fileHint()));
   }
 
-  // страница, открытая двойным щелчком (file://), не может прочитать data.json: браузер не даёт fetch читать
-  // файлы с диска. Человеку нужна подсказка, что делать, а не «Failed to fetch»
+  // a page opened by a double click (file://) cannot read data.json: the browser does not let fetch read files
+  // from disk. The person needs a hint on what to do, not "Failed to fetch"
   function fileHint() {
     try {
       return window.location && window.location.protocol === "file:"
-        ? " — страницу нужно открыть через HTTP-сервер: в папке дашборда .venv/bin/python -m http.server -d out 8765 --bind 127.0.0.1 (в Windows — .venv\\Scripts\\python.exe), затем в браузере 127.0.0.1:8765"
+        ? " — open the page through an HTTP server: in the dashboard folder run .venv/bin/python -m http.server -d out 8765 --bind 127.0.0.1 (on Windows .venv\\Scripts\\python.exe), then open 127.0.0.1:8765 in the browser"
         : "";
     } catch (e) { return ""; }
   }

@@ -1,4 +1,4 @@
 -r requirements.txt
 pytest>=8
-# только тестам: ею проверяется подпись JWT, которую сборщик GA4 ставит на stdlib
+# tests only: it checks the JWT signature that the GA4 collector makes with the stdlib
 cryptography>=42

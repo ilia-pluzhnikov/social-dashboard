@@ -15,7 +15,7 @@ from socialdash.blocks import health
 
 ap = load_collector("apify")
 
-TOKEN = "apify_api_FAKEmain0123456789abcdef"     # короткий: не похож на шаблоны secret_scan
+TOKEN = "apify_api_FAKEmain0123456789abcdef"     # short: does not match the secret_scan patterns
 URL = "https://api.apify.com/v2/users/me/limits"
 
 
@@ -54,8 +54,8 @@ class ReadTimeout(Exception):
 
 
 def _setup(tmp_path, monkeypatch, answer=None, creds=None) -> list:
-    """Файл ключей tmp_path/apify.json (creds — его содержимое) и requests без сети: answer — ответ
-    (Resp, тело или исключение). Возвращает список вызовов GET."""
+    """The key file tmp_path/apify.json (creds is its content) and requests without network: answer is the
+    answer (Resp, a body or an exception). Returns the list of GET calls."""
     (tmp_path / "apify.json").write_text(json.dumps({"api_token": TOKEN} if creds is None else creds),
                                          encoding="utf-8")
     answer = _limits(0.4449) if answer is None else answer
@@ -82,7 +82,7 @@ def _creds(tmp_path) -> list[str]:
     return ["--creds", str(tmp_path / "apify.json")]
 
 
-# --- сборщик ---
+# --- collector ---
 
 def test_snapshot_has_one_account_and_only_four_fields(tmp_path, monkeypatch, capsys):
     _setup(tmp_path, monkeypatch)
@@ -100,12 +100,12 @@ def test_token_goes_only_in_header(tmp_path, monkeypatch, capsys):
 
 
 def test_timeouts_fit_runner_limit():
-    # connect + read + 20 с на старт интерпретатора — не дольше срока задания: сборщик сдаётся сам
+    # connect + read + 20 s for the interpreter start fit the job limit: the collector gives up by itself
     assert sum(ap.TIMEOUT) + 20 <= jobs.BY_KEY["apify"].timeout
 
 
 def test_collector_accepts_runner_arguments(tmp_path, monkeypatch, capsys):
-    # аргументы задания собирает socialdash/jobs.py из конфига: сборщик принимает ровно их
+    # socialdash/jobs.py builds the job arguments from the config: the collector accepts exactly them
     config = make_config(tmp_path, sources={"linkedin": {"profile_url": "https://www.linkedin.com/in/example-person/"}})
     config.secrets_dir.mkdir()
     calls = _setup(config.secrets_dir, monkeypatch)
@@ -124,9 +124,9 @@ def test_request_failure_is_exit_1_scrubbed_and_redacted(tmp_path, monkeypatch, 
     assert (code, out, err.strip()) == (1, "", text) and "api.apify.com" not in err
 
 
-@pytest.mark.parametrize("creds, text", [({}, "apify.json: нет поля api_token"),
-                                         ({"api_token": "  "}, "apify.json: нет поля api_token"),
-                                         ([], "apify.json: не объект")])
+@pytest.mark.parametrize("creds, text", [({}, "apify.json: missing field api_token"),
+                                         ({"api_token": "  "}, "apify.json: missing field api_token"),
+                                         ([], "apify.json: not a JSON object")])
 def test_bad_creds_are_exit_1_before_any_request(tmp_path, monkeypatch, capsys, creds, text):
     calls = _setup(tmp_path, monkeypatch, creds=creds)
     code, out, err = _run(capsys, _creds(tmp_path))
@@ -135,7 +135,7 @@ def test_bad_creds_are_exit_1_before_any_request(tmp_path, monkeypatch, capsys, 
 
 @pytest.mark.parametrize("content, text", [
     (None, "apify.json: FileNotFoundError"),
-    ('{"api_token": "' + TOKEN + '", ', "apify.json: JSONDecodeError"),   # текст исключения цитировал бы кред
+    ('{"api_token": "' + TOKEN + '", ', "apify.json: JSONDecodeError"),   # the exception text would quote the cred
 ])
 def test_missing_or_broken_creds_file_is_exit_1(tmp_path, monkeypatch, capsys, content, text):
     calls = _setup(tmp_path, monkeypatch)
@@ -148,11 +148,11 @@ def test_missing_or_broken_creds_file_is_exit_1(tmp_path, monkeypatch, capsys, c
 
 
 @pytest.mark.parametrize("body, text", [
-    ({"data": {**_limits(1)["data"], "current": {}}}, "нет поля monthlyUsageUsd"),
-    ({"data": {**_limits(1)["data"], "current": {"monthlyUsageUsd": True}}}, "нет поля monthlyUsageUsd"),
-    ({"data": {**_limits(1)["data"], "limits": {"maxMonthlyUsageUsd": "5"}}}, "нет поля maxMonthlyUsageUsd"),
-    ({"data": None}, "нет полей: monthlyUsageUsd, maxMonthlyUsageUsd"),
-    ([], "нет полей: monthlyUsageUsd, maxMonthlyUsageUsd"),
+    ({"data": {**_limits(1)["data"], "current": {}}}, "missing field monthlyUsageUsd"),
+    ({"data": {**_limits(1)["data"], "current": {"monthlyUsageUsd": True}}}, "missing field monthlyUsageUsd"),
+    ({"data": {**_limits(1)["data"], "limits": {"maxMonthlyUsageUsd": "5"}}}, "missing field maxMonthlyUsageUsd"),
+    ({"data": None}, "missing fields: monthlyUsageUsd, maxMonthlyUsageUsd"),
+    ([], "missing fields: monthlyUsageUsd, maxMonthlyUsageUsd"),
 ])
 def test_answer_without_numbers_is_exit_1(tmp_path, monkeypatch, capsys, body, text):
     _setup(tmp_path, monkeypatch, body)
@@ -165,7 +165,7 @@ def test_no_cycle_is_partial_error_and_part_stays(tmp_path, monkeypatch, capsys)
     _setup(tmp_path, monkeypatch, body)
     code, out, _ = _run(capsys, _creds(tmp_path))
     snap = json.loads(out)
-    assert code == 0 and snap["errors"] == {"cycle": "нет поля endAt"}
+    assert code == 0 and snap["errors"] == {"cycle": "missing field endAt"}
     assert snap["data"]["main"]["cycle_end"] is None and snap["data"]["main"]["used_usd"] == 0.4449
 
 
@@ -174,18 +174,18 @@ def test_without_requests_library_says_how_to_install(tmp_path, monkeypatch, cap
     monkeypatch.setitem(sys.modules, "requests", None)          # import requests -> ImportError
     code, out, err = _run(capsys, _creds(tmp_path))
     assert (code, out, err.strip()) == (1, "", ap.NO_REQUESTS)
-    # голого python в macOS и Linux часто нет, а в Windows это глобальный Python без requests
+    # macOS and Linux often have no bare python, and on Windows it is the global Python without requests
     venv = ".venv\\Scripts\\python.exe" if sys.platform == "win32" else ".venv/bin/python"
     assert f"{venv} -m pip install -r requirements.txt" in err
 
 
-@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Блокнот «UTF-8 с BOM», PowerShell 5.1
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Notepad "UTF-8 with BOM", PowerShell 5.1
 def test_creds_saved_with_bom_or_utf16_are_read(tmp_path, encoding):
     (tmp_path / "apify.json").write_text(json.dumps({"api_token": f" {TOKEN} "}), encoding=encoding)
     assert ap.load_field(str(tmp_path / "apify.json"), "api_token") == TOKEN
 
 
-@pytest.mark.parametrize("argv", [[], ["--creds"], ["--days", "3"], ["--creds", "apify.json", "лишний"]])
+@pytest.mark.parametrize("argv", [[], ["--creds"], ["--days", "3"], ["--creds", "apify.json", "extra"]])
 def test_bad_arguments_are_usage_exit_2(tmp_path, monkeypatch, capsys, argv):
     calls = _setup(tmp_path, monkeypatch)
     code, out, err = _run(capsys, argv)
@@ -193,10 +193,11 @@ def test_bad_arguments_are_usage_exit_2(tmp_path, monkeypatch, capsys, argv):
 
 
 def test_runs_as_a_script_on_its_own(tmp_path):
-    # человек запускает сборщик напрямую, без раннера: нет файла ключей — понятная причина, exit 1
-    proc = subprocess.run([sys.executable, str(COLLECTORS / "apify.py"), "--creds", str(tmp_path / "нет.json")],
+    # a person runs the collector directly, without the runner: no key file -> a clear reason, exit 1.
+    # A non-ASCII file name: the reason prints it as is
+    proc = subprocess.run([sys.executable, str(COLLECTORS / "apify.py"), "--creds", str(tmp_path / "café.json")],
                           capture_output=True, text=True, encoding="utf-8", timeout=60)
-    assert (proc.returncode, proc.stdout, proc.stderr.strip()) == (1, "", "нет.json: FileNotFoundError")
+    assert (proc.returncode, proc.stdout, proc.stderr.strip()) == (1, "", "café.json: FileNotFoundError")
 
 
 def test_collector_carries_reference_snippet_verbatim():
@@ -215,7 +216,7 @@ def test_collector_never_writes_creds():
         assert w not in src, w
 
 
-# --- блок ---
+# --- block ---
 
 def _ctx(tmp_path):
     (tmp_path / "data").mkdir()
@@ -227,7 +228,7 @@ def _part(used=1.0, limit=5, start="2026-09-27T00:00:00.000Z", end="2026-10-26T2
 
 
 def _row(ctx, captured, part, errors=None) -> dict:
-    """Единственная строка раздела по одному снимку."""
+    """The only row of the section for one snapshot."""
     append_snapshot(ctx, "apify", captured, {"main": part}, errors=errors)
     out = block.section(ctx)
     assert out["captured_at"] == captured
@@ -238,25 +239,25 @@ def _row(ctx, captured, part, errors=None) -> dict:
 def test_row_numbers_and_reset_date_in_own_day(tmp_path):
     row = _row(_ctx(tmp_path), "2026-10-12T00:00:00+00:00", _part(used=1.5))
     assert row == {"key": "main", "title": "Apify", "used_usd": 1.5, "limit_usd": 5, "share": 0.3,
-                   "resets_on": "2026-10-27",           # 26.10 23:59 UTC = 27.10 06:59 своих суток (UTC+7)
+                   "resets_on": "2026-10-27",           # 26 Oct 23:59 UTC = 27 Oct 06:59 local time (UTC+7)
                    "warn": None}
 
 
-@pytest.mark.parametrize("used, warn", [(3.99, None), (4.0, "потрачено больше 80 % лимита"),
-                                        (7.0, "потрачено больше 80 % лимита")])
+@pytest.mark.parametrize("used, warn", [(3.99, None), (4.0, "over 80% of the limit spent"),
+                                        (7.0, "over 80% of the limit spent")])
 def test_warns_from_80_percent_of_limit(tmp_path, used, warn):
     row = _row(_ctx(tmp_path), NOW.isoformat(timespec="seconds"), _part(used=used))
     assert row["warn"] == warn
 
 
 def test_no_pace_forecast_in_first_version(tmp_path):
-    # прогноз к концу цикла и предупреждение по темпу — вне первой версии: только факт и доля лимита
-    row = _row(_ctx(tmp_path), "2026-10-07T00:00:00+00:00", _part(used=2.0))     # темп дал бы 6 $ из 5
+    # a forecast to the cycle end and a warning by pace are out of the first version: only the fact and the share
+    row = _row(_ctx(tmp_path), "2026-10-07T00:00:00+00:00", _part(used=2.0))     # the pace would give $6 of 5
     assert "forecast_usd" not in row and row["warn"] is None and row["share"] == 0.4
 
 
 def test_without_cycle_keeps_the_numbers(tmp_path):
-    row = _row(_ctx(tmp_path), NOW.isoformat(timespec="seconds"), _part(start=None, end="мусор"))
+    row = _row(_ctx(tmp_path), NOW.isoformat(timespec="seconds"), _part(start=None, end="garbage"))
     assert row["used_usd"] == 1.0 and row["resets_on"] is None and row["share"] == 0.2
 
 
@@ -279,7 +280,7 @@ def test_snapshot_without_part_is_error_row(tmp_path, data):
 
 
 def test_without_snapshot_is_error_tile(tmp_path):
-    assert block.section(_ctx(tmp_path)) == {"error": "нет снимка apify"}
+    assert block.section(_ctx(tmp_path)) == {"error": "no apify snapshot"}
 
 
 def test_extra_snapshot_fields_do_not_reach_data_json(tmp_path):
@@ -297,19 +298,19 @@ def test_build_and_health_on_all_fixture(ctx_all):
     assert (main["used_usd"], main["limit_usd"], main["share"], main["resets_on"], main["warn"]) == (
         1.2345, 5, 0.2469, "2026-10-27", None)
     rows = {r["key"]: r for r in data["health"]}
-    assert (rows["apify"]["title"], rows["apify"]["threshold_h"], rows["apify"]["status"]) == ("Apify — расход", 26, "ok")
+    assert (rows["apify"]["title"], rows["apify"]["threshold_h"], rows["apify"]["status"]) == ("Apify — usage", 26, "ok")
     keys = [r["key"] for r in data["health"]]
-    assert keys.index("apify") == keys.index("linkedin-posts") + 1      # расход — рядом с LinkedIn, которому он нужен
+    assert keys.index("apify") == keys.index("linkedin-posts") + 1      # usage sits next to LinkedIn, which needs it
 
 
 def test_no_section_without_linkedin(ctx_all):
-    # Apify нужен только скрейпу LinkedIn: выключили LinkedIn — раздела нет
+    # only the LinkedIn scrape needs Apify: LinkedIn disabled -> no section
     ctx = make_ctx(ctx_all.data_dir, sources={"telegram": {"channel": "example_channel"}})
     assert render.build(ctx)["apify"] is None
 
 
 def test_partial_cycle_failure_is_visible_in_health(tmp_path):
     ctx = _ctx(tmp_path)
-    append_snapshot(ctx, "apify", NOW.isoformat(), {"main": _part(end=None)}, errors={"cycle": "нет поля endAt"})
+    append_snapshot(ctx, "apify", NOW.isoformat(), {"main": _part(end=None)}, errors={"cycle": "missing field endAt"})
     row = {r["key"]: r for r in health.rows(ctx)}["apify"]
-    assert row["status"] == "ok" and row["partial"] == {"cycle": "нет поля endAt"}
+    assert row["status"] == "ok" and row["partial"] == {"cycle": "missing field endAt"}

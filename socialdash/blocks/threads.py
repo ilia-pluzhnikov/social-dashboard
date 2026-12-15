@@ -1,65 +1,64 @@
-"""Threads: карточка, посты и недельный график одного аккаунта.
+"""Threads: the card, posts and the weekly chart of one account.
 
-Два своих снимка:
-- `threads` (collectors/threads_insights.py, раз в сутки): подписчики, просмотры по дням за 182
-  сутки, реакции и клики за окна страницы ("w7", "w30", "w90"), username и срок токена;
-- `threads-posts` (collectors/threads_posts.py, раз в сутки): свои посты за 13 недель, у постов
-  не старше 30 суток — метрики.
+Two own snapshots:
+- `threads` (collectors/threads_insights.py, daily): followers, views by day over 182 days,
+  reactions and clicks over the page windows ("w7", "w30", "w90"), username and the token expiry;
+- `threads-posts` (collectors/threads_posts.py, daily): own posts of 13 weeks, with metrics for
+  posts not older than 30 days.
 
-Окна «за период» (WINDOWS: 7, 30, 90 дней):
-- реакции и клики — суммы окна из последнего снимка, API отдаёт их за 90 суток сразу. Снимок
-  прежнего сборщика без "w90" — None и заметка карточки, а не исключение;
-- просмотры — сумма ряда по дням, только когда известен каждый день окна. Сборщик берёт ряд за 182
-  сутки, так что сумма и изменение к прошлым 90 суткам есть с первого снимка. Пока ряд не доходит
-  до начала окна (снимки прежнего сборщика несли 30 суток) или в окне есть дни без данных (упал
-  кусок ряда), сумма — None с подсказкой (SHORT_VIEWS, GAP_VIEWS): сумма известных дней выдала бы
-  30 суток за 90;
-- прирост — только из своих снимков: followers_count API отдаёт без истории. Окно заполняется,
-  когда снимкам исполнится столько суток; до того — None с подсказкой, через сколько. Прирост —
-  ровно за сутки окна (series.delta): нет снимка на первый день окна или ряд устарел — тоже None,
-  подсказку тогда даёт blocks.delta_gap.
+Period windows (WINDOWS: 7, 30, 90 days):
+- reactions and clicks are the window sums of the latest snapshot; the API returns them for 90 days
+  at once. A snapshot of the older collector without "w90" gives None and a card note, not an exception;
+- views are the sum of the daily series, only when every day of the window is known. The collector takes
+  182 days of the series, so the sum and the change vs the previous 90 days exist from the first snapshot.
+  While the series does not reach the start of the window (the older collector's snapshots held 30 days)
+  or the window has days without data (a piece of the series failed), the sum is None with a hint
+  (SHORT_VIEWS, or "no data for {day}"): a sum of the known days would pass 30 days off as 90;
+- growth comes only from own snapshots: the API returns followers_count without history. A window fills
+  up once the snapshots are that many days old; until then None with a hint saying when. Growth covers
+  exactly the window's days (series.delta): no snapshot on the window's first day or a stale series
+  also gives None, and the hint then comes from blocks.delta_gap.
 
-Недели графика просмотров — так же: сумма недели только по всем её дням (у текущей — по вчера), иначе
-None, а не сумма двух дней под подписью недели.
+Weeks of the views chart work the same way: a week's sum only over all of its days (the current week up to
+yesterday), otherwise None, not a sum of two days under a week's label.
 
-История постов склеивается из всех снимков threads-posts по id: снимок видит только 13 недель,
-а более старые посты остаются в прошлых снимках. Метрика поста берётся из самого свежего снимка,
-где она не null: пост старше 30 суток сборщик больше не спрашивает, и остаётся последнее
-известное значение. Удалённый пост из истории не пропадает — API о нём больше ничего не скажет.
+Post history is stitched from all threads-posts snapshots by id: a snapshot sees only 13 weeks, and older
+posts stay in past snapshots. A post metric comes from the freshest snapshot where it is not null: the
+collector stops asking about posts older than 30 days, and the last known value stays. A deleted post does
+not disappear from history: the API will not say anything more about it.
 
-Просмотры аккаунта — метрика `views` Threads API. Документация Meta называет её «просмотры
-профиля», но ряд совпадает с графиком Views встроенной статистики Threads: это просмотры всех
-публикаций.
+Account views are the `views` metric of the Threads API. Meta's documentation calls it "profile views",
+but the series matches the Views chart of the built-in Threads insights: these are views of all posts.
 
-Любая метрика может быть null; пост или снимок с неразборчивой меткой времени пропускается,
-а не роняет весь блок.
+Any metric may be null; a post or a snapshot with an unparsable timestamp is skipped instead of taking the
+whole block down.
 """
 from collections import Counter
 from datetime import date, datetime, timedelta
 
 from .. import series
 from ..ctx import Ctx
+from ..i18n import N_, day_list, day_short, t, tn
 from ..timeutil import iso_week
 from . import (SPARK_DAYS, WINDOWS, captured_at, card_base, days_since_post, delta_gap, is_day, metric,
-               no_posts, num, parse_time, plural, post_streak, safe_part, views_part, views_total)
+               no_posts, num, parse_time, post_streak, safe_part, views_part, views_total)
 
-SOURCE = "threads"            # таблица [sources.threads] конфига
-KEY = "threads"               # снимки threads_insights.py
-POSTS_KEY = "threads-posts"   # снимки threads_posts.py
+SOURCE = "threads"            # the [sources.threads] table of the config
+KEY = "threads"               # threads_insights.py snapshots
+POSTS_KEY = "threads-posts"   # threads_posts.py snapshots
 TITLE = "Threads"
 REACTIONS = ("likes", "replies", "reposts", "quotes")
 POST_METRICS = ("views",) + REACTIONS
-VIEWS = "просмотры"           # метрика аккаунта views — все публикации, не профиль
-# недель на графике charts.threads_weekly: покрыть самое длинное окно страницы (90 суток -> 13),
-# столько же, сколько у overview.content_weeks
+VIEWS = N_("views")           # the account's views metric: all posts, not the profile
+# weeks on the charts.threads_weekly chart: cover the page's longest window (90 days -> 13),
+# as many as overview.content_weeks
 WEEKS = -(-SPARK_DAYS // 7)
 TEXT_MAX = 80
-SHORT_VIEWS = "ряд по дням пока не доходит до начала окна"
-GAP_VIEWS = "нет данных за {}"   # в окне дни без точки ряда: «нет данных за 12.10 и ещё 2 дн.», как у Хабра
+SHORT_VIEWS = N_("the daily series does not reach the start of the window yet")
 
 
 def _sum_all(values) -> int | float | None:
-    """Сумма, если известны все слагаемые; хоть одно null -> None (не занижаем)."""
+    """The sum if every term is known; any null -> None (no undercounting)."""
     values = [num(v) for v in values]
     return None if None in values else sum(values)
 
@@ -70,7 +69,7 @@ def _own_data(ctx: Ctx) -> dict:
 
 
 def followers_daily(ctx: Ctx) -> dict[str, float]:
-    """Подписчики на закрытие своих суток: data.followers снимков threads."""
+    """Followers at the close of each local day: data.followers of the threads snapshots."""
     points = []
     for snap in ctx.snapshots(KEY):
         data = snap.get("data")
@@ -82,8 +81,8 @@ def followers_daily(ctx: Ctx) -> dict[str, float]:
 
 
 def views_daily(ctx: Ctx) -> dict[str, int | float]:
-    """Просмотры публикаций по дням: максимум дня по всем снимкам threads. Последний день снимка
-    неполный, следующий снимок даёт тот же день целиком — больше."""
+    """Post views by day: the day's maximum over all threads snapshots. A snapshot's last day is
+    partial; the next snapshot has the same day in full, which is larger."""
     daily: dict[str, int | float] = {}
     for snap in ctx.snapshots(KEY):
         data = snap.get("data")
@@ -97,11 +96,11 @@ def views_daily(ctx: Ctx) -> dict[str, int | float]:
 
 
 def _posts(ctx: Ctx) -> list[tuple[datetime, dict]] | None:
-    """Посты всех снимков threads-posts, склеенные по id, новые первыми; ни одного снимка
-    со списком постов -> None: неизвестно, а не «постов не было».
+    """Posts of all threads-posts snapshots merged by id, newest first; no snapshot with a post
+    list -> None: unknown, not "there were no posts".
 
-    Снимки — в порядке файла (раннер дописывает их по времени): поля поста берутся из более
-    позднего снимка, метрика — из самого позднего, где она не null."""
+    Snapshots come in file order (the runner appends them in time order): post fields come from the
+    later snapshot, a metric from the latest one where it is not null."""
     merged: dict[str, dict] = {}
     seen = False
     for snap in ctx.snapshots(POSTS_KEY):
@@ -124,21 +123,21 @@ def _posts(ctx: Ctx) -> list[tuple[datetime, dict]] | None:
 
 
 def post_times(ctx: Ctx) -> list[datetime] | None:
-    """Время своих публикаций (выход контента по неделям); снимков постов нет -> None."""
+    """Times of own posts (posting activity by week); no post snapshots -> None."""
     posts = _posts(ctx)
     return None if posts is None else [ts for ts, _ in posts]
 
 
 def _weeks(now: datetime, n: int) -> list[str]:
-    """n последних ISO-недель своих суток по неделю now включительно, по возрастанию."""
+    """The last n local ISO weeks up to the week of now inclusive, ascending."""
     return [iso_week(now - timedelta(weeks=i)) for i in range(n - 1, -1, -1)]
 
 
 def _week_views(daily: dict[str, int | float], week: str, today: str) -> int | float | None:
-    """Просмотры ISO-недели week («2026-W43») по ряду daily — только когда известен каждый её день до
-    вчера включительно: у прошлой недели — все семь, у текущей — с понедельника по вчера, а сегодня (день
-    ещё идёт) — если он уже есть в ряду. Хоть одного дня нет -> None: сумма двух дней под подписью недели
-    была бы подменой. Ни одного известного дня -> None."""
+    """Views of the ISO week week ("2026-W43") from the series daily, only when every one of its days up to
+    yesterday inclusive is known: all seven for a past week, Monday to yesterday for the current one, and
+    today (the day is still running) if the series already has it. Any day missing -> None: a sum of two
+    days under a week's label would be a substitution. No known day at all -> None."""
     year, number = week.split("-W")
     monday = date.fromisocalendar(int(year), int(number), 1).isoformat()
     days = [day for day in series.date_range(series.date_add(monday, 6), 7) if day <= today]
@@ -149,13 +148,13 @@ def _week_views(daily: dict[str, int | float], week: str, today: str) -> int | f
 
 
 def weekly(ctx: Ctx) -> list[dict]:
-    """charts.threads_weekly: WEEKS (13) последних ISO-недель по возрастанию, строка —
+    """charts.threads_weekly: the last WEEKS (13) ISO weeks ascending, a row is
     {"week", "posts", "views"}.
 
-    posts — свои посты недели; снимков постов нет -> None на каждой неделе (неизвестно), а со
-    снимками неделя без постов — честный 0. views — сумма просмотров аккаунта за неделю, только когда
-    известен каждый её день (_week_views); иначе None. Текущая неделя ещё идёт — её сумма неполная,
-    страница помечает её сама."""
+    posts: own posts of the week; no post snapshots -> None in every week (unknown), while with
+    snapshots a week without posts is an honest 0. views: the sum of account views over the week, only
+    when every one of its days is known (_week_views); otherwise None. The current week is still running
+    and its sum is partial: the page marks it itself."""
     posts = _posts(ctx)
     per_week = Counter(iso_week(ts) for ts, _ in posts) if posts is not None else None
     daily = views_daily(ctx)
@@ -166,15 +165,15 @@ def weekly(ctx: Ctx) -> list[dict]:
 
 
 def _name(value) -> str | None:
-    """Имя аккаунта без @ и пробелов; не строка или пусто -> None."""
+    """The account name without @ and spaces; not a string or empty -> None."""
     if not isinstance(value, str):
         return None
     return value.strip().lstrip("@").strip() or None
 
 
 def _handle(ctx: Ctx) -> str:
-    """«@имя»: username последнего снимка (сначала снимок постов), иначе настройка handle,
-    иначе пусто."""
+    """The "@name" handle: the username of the latest snapshot (the posts snapshot first), else the
+    handle setting, else empty."""
     for key in (POSTS_KEY, KEY):
         snap = ctx.latest(key)
         if snap and (name := _name(snap["data"].get("username"))):
@@ -184,19 +183,19 @@ def _handle(ctx: Ctx) -> str:
 
 
 def _post_metrics(post: dict) -> list[dict]:
-    """Текущие метрики поста: просмотры, взаимодействия (все реакции; хоть одна неизвестна —
-    None) и взаимодействия на 1000 просмотров."""
+    """Current metrics of a post: views, interactions (all reactions; any unknown -> None) and
+    interactions per 1,000 views."""
     views = num(post.get("views"))
     interactions = _sum_all(post.get(key) for key in REACTIONS)
     per_1000 = round(interactions / views * 1000, 1) if interactions is not None and views else None
-    return [metric("просмотры", views),
-            metric("взаимодействия", interactions),
-            metric("на 1000 просмотров", per_1000)]
+    return [metric(t("views"), views),
+            metric(t("interactions"), interactions),
+            metric(t("per 1,000 views"), per_1000)]
 
 
 def recent_posts(ctx: Ctx, n: int = 5) -> list[dict] | dict:
-    """Последние n своих постов (Post); снимков постов нет -> плитка no_posts(): неизвестно,
-    а не «постов нет»."""
+    """The last n own posts (Post); no post snapshots -> the no_posts() tile: unknown, not
+    "no posts"."""
     posts = _posts(ctx)
     if posts is None:
         return no_posts()
@@ -210,33 +209,32 @@ def recent_posts(ctx: Ctx, n: int = 5) -> list[dict] | dict:
     return out
 
 
-def _dm(day: str) -> str:
-    """YYYY-MM-DD -> ДД.ММ, как даты под линиями страницы."""
-    return f"{day[8:10]}.{day[5:7]}"
-
-
 def _window_hint(daily: dict[str, int | float], end: str, days: int) -> str | None:
-    """Почему суммы просмотров за окно из days суток по end нет: ряд daily не доходит до первого дня
-    окна (SHORT_VIEWS) или в окне есть дни без данных (GAP_VIEWS — первый такой день и сколько ещё: упал
-    кусок ряда, снимки прежнего сборщика с разрывами). Окно известно целиком -> None."""
+    """Why there is no views sum for the days-long window ending on end: the series daily does not reach the
+    window's first day (SHORT_VIEWS), or the window has days without data ("no data for {day}", the first such
+    day and how many more: a piece of the series failed, older collector snapshots with gaps). The whole
+    window is known -> None."""
     window = series.date_range(end, days)
     if min(daily) > window[0]:
-        return SHORT_VIEWS
+        return t(SHORT_VIEWS)
     missing = [day for day in window if day not in daily]
     if not missing:
         return None
     more = len(missing) - 1
-    return GAP_VIEWS.format(_dm(missing[0]) + (f" и ещё {more} дн." if more else ""))
+    if more:
+        return tn(more, "no data for {day} and {n} more day", "no data for {day} and {n} more days",
+                  day=day_short(missing[0]))
+    return t("no data for {day}", day=day_short(missing[0]))
 
 
 def _views(daily: dict[str, int | float], today: str) -> tuple[dict | None, dict[str, str]]:
-    """Режим «просмотры» по ряду daily и подсказки {окно: почему} к окнам, чья сумма снята в None.
+    """The "views" mode from the series daily, and hints {window: why} for the windows whose sum is set to None.
 
-    views_part складывает известные дни окна, и по снимкам прежнего сборщика (30 суток по дням)
-    «просмотры за 90» вышли бы суммой за 30, а с пропуском внутри ряда — суммой за меньший срок под
-    подписью окна. Поэтому сумма остаётся, только когда известен каждый день окна (_window_hint). change
-    такого окна views_part и сам не считает: ему нужны все дни обоих окон."""
-    views = views_part(VIEWS, daily, today)
+    views_part sums the known days of a window, and from the older collector's snapshots (30 days by day)
+    "views over 90" would be a sum over 30, and with a gap inside the series a sum over less time under the
+    window's label. So the sum stays only when every day of the window is known (_window_hint). views_part
+    does not compute change for such a window anyway: it needs every day of both windows."""
+    views = views_part(t(VIEWS), daily, today)
     if views is None:
         return None, {}
     hints = {}
@@ -249,14 +247,15 @@ def _views(daily: dict[str, int | float], today: str) -> tuple[dict | None, dict
 
 
 def _growth_hint(daily: dict[str, float], today: str, days: int) -> str | None:
-    """Почему прироста за окно нет, если ряд подписчиков моложе окна: API отдаёт только текущее
-    число (followers_count — без since/until), историю копят снимки, и окно заполнится через
-    столько суток.
+    """Why there is no growth for the window when the follower series is younger than the window: the API
+    returns only the current number (followers_count, without since/until), snapshots build the history,
+    and the window fills up in that many days.
 
-    Моложе — по последнему дню окон (series.delta_end: сегодня, а пока сегодняшнего снимка нет — вчера),
-    как считает сам прирост. Срок — от сегодня: окно заполнит снимок дня min(daily) + days; если это
-    сегодня (сегодняшнего снимка ещё нет) — «после сегодняшнего снимка». Ряда нет, он устарел или
-    достаточно стар (прироста нет по другой причине) -> None: причину тогда называет blocks.delta_gap."""
+    Younger by the last day of the windows (series.delta_end: today, or yesterday while there is no
+    snapshot for today), as growth itself is counted. The time is counted from today: the window is filled
+    by the snapshot of day min(daily) + days; if that is today (today's snapshot is not there yet), "after
+    today's snapshot". No series, a stale one or one old enough (growth is missing for another reason) ->
+    None: blocks.delta_gap then names the reason."""
     end = series.delta_end(daily, today) if daily else None
     if end is None:
         return None
@@ -264,27 +263,31 @@ def _growth_hint(daily: dict[str, float], today: str, days: int) -> str | None:
     if first <= series.date_add(end, -days):
         return None
     left = (date.fromisoformat(first) - date.fromisoformat(today)).days + days
-    when = f"через {left} {plural(left, 'день', 'дня', 'дней')}" if left > 0 else "после сегодняшнего снимка"
-    return f"история подписчиков копится снимками, API её не отдаёт — прирост будет {when}"
+    if left > 0:
+        return tn(left, "follower history builds up from snapshots, the API does not return it — growth "
+                        "appears in {n} day",
+                  "follower history builds up from snapshots, the API does not return it — growth "
+                  "appears in {n} days")
+    return t("follower history builds up from snapshots, the API does not return it — growth appears "
+             "after today's snapshot")
 
 
 def _old_snapshot_note(own: dict) -> str | None:
-    """Заметка карточки, когда в последнем снимке threads нет окна страницы: снимок снят сборщиком
-    до появления окна (свежий сборщик пишет все окна, упавшее — суммами из null)."""
+    """Card note when the latest threads snapshot lacks a page window: the snapshot was taken by a collector
+    from before that window existed (the current collector writes every window, a failed one as null sums)."""
     missing = [w for w in WINDOWS if f"w{w}" not in own]
     if not own or not missing:
         return None
-    days = plural(int(missing[-1]), "день", "дня", "дней")
-    return (f"последний снимок Threads снят прежним сборщиком: реакций и кликов за {', '.join(missing)} "
-            f"{days} в нём нет — будут со следующего суточного прогона")
+    return t("the last Threads snapshot was taken by an older collector and has no reactions and clicks for "
+             "{days}; they come with the next daily run", days=day_list(missing))
 
 
 def card(ctx: Ctx, daily: dict[str, float]) -> dict:
-    """Card Threads: аудитория, режим «просмотры», «за период» (прирост, просмотры, реакции,
-    клики по ссылкам), серия и дни с поста по своим постам, свежесть по обоим снимкам.
-    Значение окна, которого нет, — None; где причина известна — подсказка: у прироста — история
-    короче окна (_growth_hint), иначе пропуск на границе окна или устаревший ряд (blocks.delta_gap),
-    у просмотров — _window_hint."""
+    """The Threads card: audience, the "views" mode, the period block (growth, views, reactions, link clicks),
+    the streak and days since the last post from own posts, freshness from both snapshots.
+    A missing window value is None; where the reason is known, a hint: for growth, history shorter than the
+    window (_growth_hint), otherwise a gap at the window edge or a stale series (blocks.delta_gap); for
+    views, _window_hint."""
     c = card_base(TITLE, _handle(ctx), daily, ctx.today)
     own = _own_data(ctx)
     c["views"], view_hints = safe_part(_views, safe_part(views_daily, ctx) or {}, ctx.today) or (None, {})
@@ -295,10 +298,10 @@ def card(ctx: Ctx, daily: dict[str, float]) -> dict:
         why = (safe_part(_growth_hint, daily, ctx.today, int(w)) or safe_part(delta_gap, daily, ctx.today, int(w))
                if growth is None else None)
         c["period"][w] = [
-            metric("прирост", growth, why),
-            metric(VIEWS, views_total(c, w), view_hints.get(w)),
-            metric("реакции", _sum_all(totals.get(key) for key in REACTIONS)),
-            metric("клики по ссылкам", num(totals.get("clicks"))),
+            metric(t("growth"), growth, why),
+            metric(t(VIEWS), views_total(c, w), view_hints.get(w)),
+            metric(t("reactions"), _sum_all(totals.get(key) for key in REACTIONS)),
+            metric(t("link clicks"), num(totals.get("clicks"))),
         ]
     note = safe_part(_old_snapshot_note, own)
     if note:

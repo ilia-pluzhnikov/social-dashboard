@@ -1,82 +1,89 @@
-"""Рендер дашборда (Python 3.11+, только stdlib).
+"""Dashboard render (Python 3.11+, stdlib only).
 
-Собирает из снимков data/<key>.jsonl файл data.json для статической страницы и health.json
-для того, кто следит за свежестью источников. Каждый блок идёт через blocks.safe: упавший
-блок превращается в плитку {"error": ...}, остальные строятся как обычно. Все файлы пишутся
-атомарно (tmp рядом + os.replace). Страница — содержимое web/, скопированное в папку out.
+Builds data.json for the static page from the snapshots data/<key>.jsonl, and health.json for
+whoever watches the freshness of the sources. Every block goes through blocks.safe: a failed
+block becomes an {"error": ...} tile, the rest are built as usual. All files are written
+atomically (tmp next to it + os.replace). The page is the content of web/ copied to the out folder.
 
-    python render.py [--config ПУТЬ]     без пути — config.toml рядом с этим файлом
+    python render.py [--config PATH]     no path — config.toml next to this file
 """
 import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from socialdash import blocks, jobs, timeutil
+from socialdash import blocks, i18n, jobs, timeutil
 from socialdash.blocks import (apify, habr, health, instagram, linkedin, metrics, overview, site, telegram, threads,
                                youtube)
-from socialdash.config import Config, ConfigError, load
+from socialdash.config import DEFAULT_TITLE, Config, ConfigError, load
+from socialdash.i18n import N_, t
 from socialdash.ctx import Ctx
 from socialdash.fsutil import write_atomic, write_bytes_atomic
 
 HERE = Path(__file__).resolve().parent
 WEB = HERE / "web"
 
-# блок площадки: followers_daily(ctx), card(ctx, daily), recent_posts(ctx), post_times(ctx)
+# platform block: followers_daily(ctx), card(ctx, daily), recent_posts(ctx), post_times(ctx)
 PLATFORM_BLOCKS = {"threads": threads, "telegram": telegram, "linkedin": linkedin,
                    "instagram": instagram, "youtube": youtube, "habr": habr}
-# habr — лимонный: единственный тон, далёкий от остальных при любой цветовой слепоте
+# habr is lemon: the only hue far from the others under any color blindness
 COLORS = {"threads": "#ff9f43", "telegram": "#4aa3ff", "instagram": "#ff5fa2",
           "youtube": "#ff5252", "linkedin": "#a78bfa", "habr": "#e3e35a"}
-# графики площадок: ключ в charts -> (площадка, функция её блока)
+# platform charts: key in charts -> (platform, function of its block)
 PLATFORM_CHARTS = {"threads_weekly": ("threads", "weekly"),
                    "telegram_joined_left": ("telegram", "joined_left"),
                    "instagram_reach": ("instagram", "reach_series")}
 
 
-NO_SNAPSHOTS = "снимков ещё нет"
-FIRST_RUN = "первый появится после ближайшего прогона run.py"
+NO_SNAPSHOTS = N_("no snapshots yet")
+FIRST_RUN = N_("no snapshots yet: the first one appears after the next run of run.py")
 
 
 def _no_snapshots_note(ctx: Ctx, keys: list[str]) -> str:
-    """Заметка карточки, у которой нет ни одного снимка: чего не хватает заданиям её источника (настройки,
-    файла ключей — jobs.blocker), а если всего хватает — что снимок появится после прогона."""
+    """Note of a card without a single snapshot: what the jobs of its source lack (a setting or a key file,
+    jobs.blocker; the reasons are diagnostics and stay English), and if nothing is missing, that a snapshot
+    appears after a run."""
     reasons = list(dict.fromkeys(reason for key in keys
                                  if (job := jobs.find(ctx.config, key)) and (reason := jobs.blocker(job, ctx.config))))
-    return f"{NO_SNAPSHOTS}: {'; '.join(reasons)}" if reasons else f"{NO_SNAPSHOTS} — {FIRST_RUN}"
+    if reasons:
+        return t("no snapshots yet: {reasons}", reasons="; ".join(reasons))
+    return t(FIRST_RUN)
 
 
 def _mark_empty(card, ctx: Ctx, keys: list[str]) -> None:
-    """Карточке без единого снимка (captured_at нет) — заметка _no_snapshots_note; плитку ошибки не трогает."""
+    """A card without a single snapshot (no captured_at) gets the _no_snapshots_note; an error tile is left alone."""
     if isinstance(card, dict) and "error" not in card and not card.get("captured_at"):
-        card.setdefault("notes", []).append(blocks.safe_part(_no_snapshots_note, ctx, keys) or NO_SNAPSHOTS)
+        card.setdefault("notes", []).append(blocks.safe_part(_no_snapshots_note, ctx, keys) or t(NO_SNAPSHOTS))
 
 
 def _platform_cadence(card, ctx: Ctx, platform: str) -> None:
-    """cadence и step_end карточки площадки (blocks.set_cadence) — по плану задания, которое собирает её ряд
-    аудитории: задание с ключом, равным имени площадки (тест сверяет, что оно есть у каждой)."""
+    """cadence and step_end of a platform card (blocks.set_cadence), by the plan of the job that collects its
+    audience series: the job whose key is the platform's name (a test checks every platform has one)."""
     blocks.set_cadence(card, jobs.find(ctx.config, platform).plan, ctx.today)
 
 
 def build(ctx: Ctx) -> dict:
-    """data.json по контракту; файлов не пишет. На странице — только включённые источники:
-    выключенная площадка не попадает в order, cards, posts и charts; site и apify у выключенного
-    источника — null. Свои метрики ([[metrics]]) — карточки "m_<key>" после площадок в order,
-    colors и cards; в posts, overview и charts их нет: с подписчиками их не складывают.
+    """data.json by the contract; writes no files. The page shows only enabled sources: a disabled
+    platform is absent from order, cards, posts and charts; site and apify of a disabled source are
+    null. Custom metrics ([[metrics]]) are "m_<key>" cards after the platforms in order, colors and
+    cards; they are not in posts, overview and charts: they are never added to followers.
 
-    У каждой карточки площадки и метрики (не у плитки ошибки) — cadence и step_end (blocks.set_cadence).
-    cadence — план задания, которое собирает ряд аудитории карточки (у площадки — задание с ключом, равным её
-    имени, у метрики — её plan): "hourly" — снимок каждый час, today и yesterday — прирост за сегодняшние и
-    вчерашние свои сутки, step_end — null; "daily" — снимок раз в сутки, today и yesterday — два последних
-    суточных шага ряда, step_end — день, которым кончается последний шаг (YYYY-MM-DD: сегодня, а пока
-    сегодняшнего снимка нет — вчера; ряд устарел — null)."""
+    Every platform and metric card (not an error tile) has cadence and step_end (blocks.set_cadence).
+    cadence is the plan of the job that collects the card's audience series (for a platform the job whose
+    key is its name, for a metric its plan): "hourly" — a snapshot every hour, today and yesterday are growth
+    over today's and yesterday's local days, step_end is null; "daily" — one snapshot a day, today and
+    yesterday are the last two daily steps of the series, step_end is the day the last step ends on
+    (YYYY-MM-DD: today, or yesterday while today's snapshot is missing; null for a stale series).
+
+    Page texts follow the language set by i18n.set_language (render() sets it from the config); ui carries
+    the language and its catalog for web/app.js."""
     order = ctx.config.platforms()
-    daily_by_platform: dict[str, dict[str, float]] = {}   # дневной ряд аудитории площадки
+    daily_by_platform: dict[str, dict[str, float]] = {}   # daily audience series of a platform
     cards: dict[str, dict] = {}
     posts: dict[str, object] = {}
     for platform in order:
         block = PLATFORM_BLOCKS[platform]
-        # сбой ряда — площадка без ряда: карточка строится из пустого и сама скажет «нет данных»
+        # a failed series leaves the platform without one: the card is built from nothing and says "no data"
         daily = blocks.safe(block.followers_daily, ctx)
         if "error" not in daily:
             daily_by_platform[platform] = daily
@@ -84,7 +91,7 @@ def build(ctx: Ctx) -> dict:
         blocks.safe_part(_platform_cadence, cards[platform], ctx, platform)
         _mark_empty(cards[platform], ctx, [job.key for job in jobs.enabled(ctx.config) if job.source == platform])
         posts[platform] = blocks.safe(block.recent_posts, ctx)
-    # своя метрика — своя плитка ошибки: сбой одной не трогает ни площадки, ни соседние метрики
+    # each custom metric has its own error tile: one failure touches neither platforms nor other metrics
     metric_cards = {}
     for m in ctx.config.metrics:
         metric_cards[metrics.card_id(m)] = blocks.safe(metrics.card, ctx, m)
@@ -92,35 +99,38 @@ def build(ctx: Ctx) -> dict:
         _mark_empty(metric_cards[metrics.card_id(m)], ctx, [jobs.metric_key(m)])
     charts = {name: blocks.safe(getattr(PLATFORM_BLOCKS[platform], fn), ctx)
               for name, (platform, fn) in PLATFORM_CHARTS.items() if platform in order}
-    # Сквозные блоки видят все включённые площадки: без ряда (сбой, LinkedIn на контактах) — пустой
-    # ряд, чтобы площадка попала в skipped/skipped_total, а не пропала из «аудитории всего» молча.
+    # Cross-platform blocks see every enabled platform: one without a series (a failure, LinkedIn on
+    # connections) gets an empty one, so it lands in skipped/skipped_total instead of silently leaving
+    # the total audience.
     audience_daily = {platform: daily_by_platform.get(platform, {}) for platform in order}
     return {
         "generated_at": ctx.now.astimezone(timezone.utc).isoformat(timespec="seconds"),
         "today": ctx.today,
-        # страница ничего не знает о владельце: заголовок, пояс и окна приходят отсюда
-        "ui": {"title": ctx.config.title, "utc_offset_hours": timeutil.utc_offset_hours(),
-               "windows": list(blocks.WINDOWS)},
+        # the page knows nothing about its owner: title, time zone, windows and language come from here;
+        # the default title is page text, a title from the config is the person's own
+        "ui": {"title": t(DEFAULT_TITLE) if ctx.config.title == DEFAULT_TITLE else ctx.config.title,
+               "utc_offset_hours": timeutil.utc_offset_hours(), "windows": list(blocks.WINDOWS),
+               **i18n.ui()},
         "order": [*order, *metric_cards],
         "colors": {**{platform: COLORS[platform] for platform in order}, **metrics.colors(ctx.config.metrics)},
         "cards": {**cards, **metric_cards},
-        "overview": {   # каждая часть через safe: сбой одной — плитка ошибки только в ней
+        "overview": {   # every part through safe: one failure is an error tile in that part only
             "audience": blocks.safe(overview.audience, audience_daily, ctx.today),
             "content_weeks": blocks.safe(overview.content_weeks, ctx),
         },
         "charts": {"followers_daily": blocks.safe(overview.followers_chart, audience_daily, ctx.today),
                    **charts},
         "posts": posts,
-        # сайт (Google Analytics 4) — не площадка: вне order, colors, «аудитории всего» и выхода контента
+        # the site (Google Analytics 4) is not a platform: outside order, colors, total audience and posting activity
         "site": blocks.safe(site.section, ctx) if ctx.enabled("site") else None,
-        # расход Apify — спутник LinkedIn: других платных сборщиков нет
+        # Apify usage goes with LinkedIn: there are no other paid collectors
         "apify": blocks.safe(apify.section, ctx) if ctx.enabled("linkedin") else None,
         "health": blocks.safe(health.rows, ctx),
     }
 
 
 def _sync_web(out_dir: Path) -> None:
-    """web/* в out_dir; файл переписывается, только если содержимое изменилось."""
+    """web/* into out_dir; a file is rewritten only when its content changed."""
     if not WEB.is_dir():
         return
     for src in sorted(WEB.iterdir()):
@@ -133,10 +143,10 @@ def _sync_web(out_dir: Path) -> None:
 
 
 def run(ctx: Ctx, out_dir: Path) -> dict:
-    """build, затем data.json, web/* и health.json в out_dir. Возвращает data.
+    """build, then data.json, web/* and health.json in out_dir. Returns data.
 
-    Если блок здоровья упал, health.json не переписывается: по устаревшему generated_at
-    видно, что дашборд перестал обновляться.
+    If the health block failed, health.json is not rewritten: its old generated_at shows that
+    the dashboard stopped updating.
     """
     data = build(ctx)
     out_dir = Path(out_dir)
@@ -151,18 +161,20 @@ def run(ctx: Ctx, out_dir: Path) -> dict:
 
 
 def render(config: Config, now: datetime | None = None) -> dict:
-    """Страница по конфигу: ставит пояс своих суток на процесс и пишет в config.out_dir."""
+    """The page by the config: sets the local-day time zone and the page language for the process and
+    writes to config.out_dir."""
     timeutil.set_utc_offset(config.utc_offset_hours)
+    i18n.set_language(config.language)
     return run(Ctx.from_config(config, now or datetime.now(timezone.utc)), config.out_dir)
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):   # русский текст в перенаправленный вывод Windows
+    for stream in (sys.stdout, sys.stderr):   # non-ASCII text into redirected output on Windows
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     argv = sys.argv[1:] if argv is None else argv
     if argv and (len(argv) != 2 or argv[0] != "--config"):
-        print("usage: render.py [--config ПУТЬ]", file=sys.stderr)
+        print("usage: render.py [--config PATH]", file=sys.stderr)
         return 2
     try:
         config = load(argv[1] if argv else None)

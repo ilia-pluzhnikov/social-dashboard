@@ -1,54 +1,53 @@
-"""YouTube — сборщик дашборда: свой канал через YouTube Data API v3 и YouTube Analytics API.
+"""YouTube collector: your channel through the YouTube Data API v3 and the YouTube Analytics API.
 
     python collectors/youtube.py --creds secrets/youtube.json
 
-Файл ключей (его пишет scripts/youtube_login.py): JSON с непустыми строками refresh_token,
-client_id, client_secret и token_uri; лишние поля не мешают. Нет поля -> exit 1, в stderr только
-имя поля. Access-токен берётся в памяти: POST token_uri с grant_type=refresh_token (секреты — в теле
-формы, не в URL). Файл ключей сборщик не перезаписывает никогда: свежий токен живёт только в этом
-процессе. Отказ refresh -> exit 1: «token: refresh HTTP <код>: <короткий error>» — только код вида
-invalid_grant, без error_description и тела. Дальше access-токен уходит только заголовком
-`Authorization: Bearer`. Запросы только на чтение: хватает прав youtube.readonly и
-yt-analytics.readonly.
+The key file (written by scripts/youtube_login.py): JSON with non-empty strings refresh_token,
+client_id, client_secret and token_uri; extra fields do no harm. A missing field -> exit 1, stderr
+names only the field. The access token is obtained in memory: POST token_uri with
+grant_type=refresh_token (secrets in the form body, not in the URL). The collector never rewrites the
+key file: the fresh token lives only in this process. A refresh failure -> exit 1:
+"token: refresh HTTP <code>: <short error>", only a code like invalid_grant, without
+error_description or the body. After that the access token goes only in the `Authorization: Bearer`
+header. Requests only read: the youtube.readonly and yt-analytics.readonly scopes are enough.
 
-Части снимка (каждая в своём try: отказ -> errors[часть], остальное отдаётся):
+Snapshot parts (each has its own try: a failure -> errors[part], the rest is still returned):
     channel    channels?part=snippet,statistics,contentDetails&mine=true -> title, custom_url
-               (хендл канала вида @name; у канала без хендла — None, это не ошибка),
+               (the channel handle like @name; a channel without a handle has None, not an error),
                subscribers, views_total
-    videos     uploads-плейлист: playlistItems (50 последних; все моложе VIDEOS_DAYS — листается дальше,
-               до UPLOAD_PAGES страниц, см. upload_ids) + videos?part=snippet,statistics,status
-               пачками по 50 -> только public: [{id, published_at (ISO как отдаёт API), title (≤ 80),
-               views}], без status, описаний и тегов. Под OAuth владельца плейлист отдаёт и private
-               (в том числе запланированные), и unlisted — это не публикации
-    analytics  youtubeAnalytics v2 reports, dimensions=day, ANALYTICS_DAYS суток по сегодня (UTC) ->
-               daily, data_from (первый запрошенный день) и data_through (последний день с данными:
-               Analytics отстаёт на 2–3 дня). data_from нужен блоку, чтобы отличить «дня нет в
-               отчёте — данных за него у Analytics нет» от «день не запрашивали»: сумма по второму
-               была бы числом за меньший срок под подписью большего окна
-Ответ без ожидаемого поля — тоже запись в errors, а не молчаливый None. Exit 1 — если нет
-ключей, не удался refresh или не собралось ни одной части; exit 2 — неверные аргументы.
+    videos     the uploads playlist: playlistItems (the last 50; if all are younger than VIDEOS_DAYS,
+               paging goes on, up to UPLOAD_PAGES pages, see upload_ids) + videos?part=snippet,statistics,status
+               in batches of 50 -> public only: [{id, published_at (ISO as the API gives it), title (≤ 80),
+               views}], without status, descriptions and tags. Under the owner's OAuth the playlist also
+               returns private (scheduled ones included) and unlisted videos: they are not published
+    analytics  youtubeAnalytics v2 reports, dimensions=day, ANALYTICS_DAYS days up to today (UTC) ->
+               daily, data_from (the first requested day) and data_through (the last day with data:
+               Analytics lags 2–3 days). The block needs data_from to tell "the day is not in the
+               report: Analytics has no data for it" from "the day was not requested": a sum over the
+               latter would be a figure for a shorter period under the label of a longer window
+A response without the expected field is an errors entry too, not a silent None. Exit 1: no creds,
+refresh failed or no part was collected; exit 2: bad arguments.
 
-Глубина отчёта: самое длинное окно страницы (WINDOWS) и такое же прошлое окно для «к прошлым
-90 дням» — 2 × 90 суток по data_through, плюс LAG_DAYS на отставание Analytics: 186 суток.
-Отстанет Analytics больше чем на LAG_DAYS — сумма за 90 дней останется, а «к прошлым 90 дням»
-блок покажет «—» с заметкой: прошлое окно отчётом не покрыто, а не досчитано.
-Документация reports.query длину диапазона не ограничивает (startDate и endDate — даты
-YYYY-MM-DD, maxResults необязателен), лимит строк для отчёта канала по дням в ней не указан (он
-есть только у отчётов-топов), а в ответе нет токена следующей страницы: отчёт приходит одним
-ответом, строка на день. Запрос по-прежнему
-один, и бюджет времени, и квота от глубины не зависят. Размер снимка: ≈ 70–80 байт на день
-отчёта — 12–15 КБ на снимок при 186 сутках, data/youtube.jsonl растёт на 4,5–5,5 МБ в год
-(снимок суточный); плюс строки видео — до ≈ 10 КБ на страницу загрузок.
+Report depth: the longest page window (WINDOWS) and the same previous window for "vs previous
+90 days", 2 × 90 days up to data_through, plus LAG_DAYS for the Analytics lag: 186 days.
+If Analytics lags more than LAG_DAYS, the 90-day sum stays, and the block shows "—" with a note
+for "vs previous 90 days": the report does not cover the previous window, it is not partly counted.
+The reports.query docs do not limit the range (startDate and endDate are YYYY-MM-DD dates,
+maxResults is optional), give no row limit for a channel's daily report (only top-N reports have
+one), and the response has no next page token: the report comes in one response, a row per day.
+So there is still one request, and neither the time budget nor the quota depends on the depth.
+Snapshot size: ≈ 70–80 bytes per report day, 12–15 KB per snapshot at 186 days; data/youtube.jsonl
+grows by 4.5–5.5 MB a year (one snapshot a day); plus video rows, up to ≈ 10 KB per uploads page.
 
-Сроки: все запросы идут в бюджете 120 с от старта, timeout запроса — 20 с, но не больше
-остатка бюджета. Скалярный timeout requests задаёт connect и read по отдельности, так что
-зависший запрос идёт до ≈ 2 × 20 с: 120 + 40 укладываются в срок задания (socialdash/jobs.py),
-а запас раннера покрывает старт интерпретатора. Исчерпан -> errors[часть] =
-"нет времени (бюджет 120 с)", снимок всё равно печатается. Порядок — от точечных значений
-(подписчики, просмотры видео сейчас) к истории Analytics, которую следующий прогон доберёт.
+Timing: all requests share a budget of 120 s from the start; a request timeout is 20 s, but no more
+than what is left of the budget. A scalar requests timeout applies to connect and read separately,
+so a hung request runs up to ≈ 2 × 20 s: 120 + 40 fits into the job timeout (socialdash/jobs.py),
+and the runner's margin covers interpreter start-up. Budget spent -> errors[part] =
+"out of time (budget 120 s)", the snapshot is still printed. Order: from point values
+(subscribers, current video views) to the Analytics history, which the next run will fetch.
 
-Тексты ошибок проходят scrub_error, а затем из них вычищаются секреты — по их началу:
-scrub_error обрезает текст до 200 символов, и полного секрета в строке может уже не быть.
+Error texts go through scrub_error, and then secrets are removed from them by their start:
+scrub_error cuts the text at 200 characters, so the whole secret may no longer be in the line.
 """
 import argparse
 import json
@@ -60,42 +59,42 @@ from datetime import date, datetime, timedelta, timezone
 
 DATA_API = "https://www.googleapis.com/youtube/v3"
 ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports"
-TIMEOUT = 20                    # секунд на connect и отдельно на read, не больше остатка бюджета
-BUDGET = 120                    # секунд на все запросы; + 2 × TIMEOUT ≤ сроку задания youtube
-NO_TIME = f"нет времени (бюджет {BUDGET} с)"
+TIMEOUT = 20                    # seconds for connect and again for read, no more than the budget left
+BUDGET = 120                    # seconds for all requests; + 2 × TIMEOUT ≤ the youtube job timeout
+NO_TIME = f"out of time (budget {BUDGET} s)"
 REQUIRED = ("refresh_token", "client_id", "client_secret", "token_uri")
-OAUTH_ERROR = re.compile(r"[a-z_]{1,40}")    # код ошибки OAuth (RFC 6749): invalid_grant, invalid_client…
-# Python окружения из корня репозитория — для подсказок: голого python в macOS и Linux часто нет,
-# а в Windows это глобальный Python без зависимостей
+OAUTH_ERROR = re.compile(r"[a-z_]{1,40}")    # OAuth error code (RFC 6749): invalid_grant, invalid_client…
+# The environment's Python from the repository root, for hints: macOS and Linux often have no bare
+# python, and on Windows it is the global Python without dependencies
 VENV_PYTHON = r".venv\Scripts\python.exe" if os.name == "nt" else ".venv/bin/python"
-RELOGIN = f"токен отозван или истёк — войдите заново: {VENV_PYTHON} scripts/youtube_login.py --client …"
-NO_REQUESTS = ("нет библиотеки requests — запускайте Python из .venv; поставить в него: "
+RELOGIN = f"the token was revoked or has expired — sign in again: {VENV_PYTHON} scripts/youtube_login.py --client …"
+NO_REQUESTS = ("requests is not installed: run Python from .venv; to install it there: "
                f"{VENV_PYTHON} -m pip install -r requirements.txt")
-# Загрузок на странице: та же единица квоты, что и 10, а приватные загрузки не заслоняют
-# публичные видео; videos?id= принимает до 50 id за запрос.
+# Uploads per page: the same quota unit as 10, and private uploads do not hide
+# public videos; videos?id= takes up to 50 ids per request.
 VIDEOS_MAX = 50
 TITLE_MAX = 80
-CHANNEL_TITLE_MAX = 100         # у YouTube название канала не длиннее 100 символов
-# Окна страницы в сутках — те же, что socialdash.blocks.WINDOWS (тест сверяет): сборщик — самодостаточный
-# файл и пакет не импортирует.
+CHANNEL_TITLE_MAX = 100         # a YouTube channel title is at most 100 characters
+# Page windows in days, the same as socialdash.blocks.WINDOWS (a test compares them): the collector is
+# a self-contained file and does not import the package.
 WINDOWS = ("7", "30", "90")
-LAG_DAYS = 6                    # запас на отставание Analytics: обычно 2–3 дня, бывает больше
-# самое длинное окно и такое же прошлое окно перед ним, по data_through, плюс отставание
+LAG_DAYS = 6                    # margin for the Analytics lag: usually 2–3 days, sometimes more
+# the longest window and the same previous window before it, up to data_through, plus the lag
 ANALYTICS_DAYS = 2 * max(int(w) for w in WINDOWS) + LAG_DAYS
-# Загрузки листаются страницами по VIDEOS_MAX, пока не дойдут до видео старше VIDEOS_DAYS: график выхода
-# контента — 13 недель, его первая неделя начинается до 90 суток назад, ещё неделя — запас.
+# Uploads are paged by VIDEOS_MAX until a video older than VIDEOS_DAYS: the posting activity chart
+# covers 13 weeks, its first week starts up to 90 days back, one more week is a margin.
 VIDEOS_DAYS = max(int(w) for w in WINDOWS) + 7
-# Больше 200 загрузок за VIDEOS_DAYS — ранние недели неполные (запись в errors): снимок суточный,
-# каждая страница — ещё два запроса из общего бюджета и ≈ 10 КБ строк видео.
+# Over 200 uploads in VIDEOS_DAYS: the early weeks are incomplete (an errors entry); the snapshot is daily,
+# and every page costs two more requests from the shared budget and ≈ 10 KB of video rows.
 UPLOAD_PAGES = 4
 ANALYTICS_METRICS = "views,estimatedMinutesWatched,subscribersGained,subscribersLost"
-COLUMNS = {"views": "views", "estimatedMinutesWatched": "minutes",      # столбец отчёта -> ключ daily
+COLUMNS = {"views": "views", "estimatedMinutesWatched": "minutes",      # report column -> daily key
            "subscribersGained": "gained", "subscribersLost": "lost"}
 VIDEO_FIELDS = (("publishedAt", "published_at"), ("title", "title"), ("viewCount", "views"))
 
 
 def scrub_error(e) -> str:
-    """Тип + HTTP-код + error.message из JSON-ответа. Никогда str(e): там URL."""
+    """Type + HTTP code + error.message from the JSON response. Never str(e): it holds the URL."""
     resp = getattr(e, "response", None)
     if resp is not None:
         try:
@@ -112,11 +111,11 @@ def emit(source: str, data: dict, errors: dict) -> None:
 
 
 class Reported(Exception):
-    """Наш отказ с безопасным текстом (нет поля, нет времени, код refresh) — его можно печатать."""
+    """Our own failure with a safe text (no field, out of time, refresh code): it may be printed."""
 
 
 class Budget:
-    """Общий срок прогона: check() перед каждым запросом, срок вышел -> Reported(NO_TIME)."""
+    """Time limit of the run: check() before each request; time is up -> Reported(NO_TIME)."""
 
     def __init__(self, seconds: float):
         self.end = time.monotonic() + seconds
@@ -126,22 +125,22 @@ class Budget:
             raise Reported(NO_TIME)
 
     def timeout(self, cap: float) -> float:
-        """Срок на запрос: не больше cap и остатка бюджета, но не меньше секунды.
+        """Timeout of a request: no more than cap and the budget left, but at least a second.
 
-        requests понимает скаляр как отдельные connect и read timeout, поэтому запрос, начатый
-        на последней секунде бюджета, может идти ≈ 2 × cap — это и заложено в запас до срока задания."""
+        requests reads a scalar as separate connect and read timeouts, so a request started in the
+        last second of the budget may run ≈ 2 × cap: the margin up to the job timeout allows for it."""
         return min(cap, max(1.0, self.end - time.monotonic()))
 
 
-SECRET_HEAD = 16                # по стольким первым символам секрета узнаётся его цитата в ошибке
-SECRET_MIN = 4                  # обрывок короче не считается секретом: «EAA» в начале у всех токенов Meta
+SECRET_HEAD = 16                # a quote of the secret in an error is recognized by this many first characters
+SECRET_MIN = 4                  # a shorter piece is not a secret: every Meta token starts with "EAA"
 
 
 def redact(text: str, secret: str) -> str:
-    """text без секрета. scrub_error обрезает строку до 200 символов, а токен бывает длиннее
-    остатка строки: ищется начало секрета — первые SECRET_HEAD символов где угодно (с них до
-    конца строки -> ***) или более короткое, не меньше SECRET_MIN, начало, на котором строка
-    оборвана."""
+    """text without the secret. scrub_error cuts the line at 200 characters, and a token may be longer
+    than the rest of the line: the start of the secret is searched, its first SECRET_HEAD characters
+    anywhere (from there to the end of the line -> ***) or a shorter start, at least SECRET_MIN long,
+    on which the line breaks off."""
     if not secret:
         return text
     head = secret[:SECRET_HEAD]
@@ -155,8 +154,8 @@ def redact(text: str, secret: str) -> str:
 
 
 def error_text(problem, secrets: list[str]) -> str:
-    """Текст для errors и stderr: строка и Reported — как есть, прочее исключение — scrub_error.
-    Секреты (refresh_token, client_secret, access-токен) вычищаются и отсюда (redact)."""
+    """Text for errors and stderr: a string or Reported as is, any other exception through scrub_error.
+    Secrets (refresh_token, client_secret, the access token) are removed here too (redact)."""
     text = str(problem) if isinstance(problem, (str, Reported)) else scrub_error(problem)
     for secret in secrets:
         text = redact(text, secret)
@@ -164,12 +163,12 @@ def error_text(problem, secrets: list[str]) -> str:
 
 
 def _missing(names: list[str], one: str, many: str) -> str:
-    """«нет поля x» / «нет полей: x, y» — текст записи errors."""
-    return f"нет {one} {names[0]}" if len(names) == 1 else f"нет {many}: {', '.join(names)}"
+    """"missing field x" / "missing fields: x, y": the text of an errors entry."""
+    return f"missing {one} {names[0]}" if len(names) == 1 else f"missing {many}: {', '.join(names)}"
 
 
 def _count(value) -> int | None:
-    """Счётчик Data API -> int: API отдаёт его строкой («24»); не число -> None."""
+    """A Data API counter -> int: the API gives it as a string ("24"); not a number -> None."""
     if isinstance(value, int) and not isinstance(value, bool):
         return value
     if isinstance(value, str) and value.isascii() and value.isdecimal():
@@ -178,12 +177,12 @@ def _count(value) -> int | None:
 
 
 def _number(value) -> int | float | None:
-    """Ячейка отчёта Analytics: число как есть; bool, строка, null -> None."""
+    """An Analytics report cell: a number as is; bool, string, null -> None."""
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _text(value, limit: int) -> str | None:
-    """Непустая строка без пробелов по краям, не длиннее limit; иначе None."""
+    """A non-empty string without surrounding spaces, at most limit long; else None."""
     if not isinstance(value, str):
         return None
     return value.strip()[:limit] or None
@@ -197,7 +196,7 @@ def _is_day(value) -> bool:
 
 
 def _moment(value) -> datetime | None:
-    """Метка времени Data API («2026-10-17T09:00:00Z») -> aware datetime; не разобрать -> None."""
+    """A Data API timestamp ("2026-10-17T09:00:00Z") -> aware datetime; unparsable -> None."""
     if not isinstance(value, str):
         return None
     try:
@@ -210,7 +209,7 @@ def _moment(value) -> datetime | None:
 def _items(payload) -> list[dict]:
     items = payload.get("items") if isinstance(payload, dict) else None
     if not isinstance(items, list):
-        raise Reported("нет поля items")
+        raise Reported("missing field items")
     return [item for item in items if isinstance(item, dict)]
 
 
@@ -219,27 +218,28 @@ def _dict(value) -> dict:
 
 
 def load_creds(path: str) -> dict:
-    """Файл ключей -> dict с непустыми строками REQUIRED. Иначе Reported: тип исключения или
-    имена полей — ни значения, ни текста исключения (он мог бы процитировать ключ). Файл читается
-    байтами: json сам узнаёт UTF-8 с BOM и без, UTF-16 и UTF-32 — так пишут Блокнот и PowerShell 5.1."""
+    """Key file -> dict with non-empty REQUIRED strings. Otherwise Reported: the exception type or
+    the field names, neither values nor the exception text (it could quote a key). The file is read as
+    bytes: json itself recognizes UTF-8 with and without BOM, UTF-16 and UTF-32, as Notepad and
+    PowerShell 5.1 write them."""
     try:
         with open(path, "rb") as fh:
             creds = json.load(fh)
     except FileNotFoundError:
-        raise Reported("FileNotFoundError — файл создаёт scripts/youtube_login.py") from None
+        raise Reported("FileNotFoundError — scripts/youtube_login.py creates this file") from None
     except Exception as e:
         raise Reported(type(e).__name__) from None
     if not isinstance(creds, dict):
-        raise Reported("не объект")
+        raise Reported("not a JSON object")
     missing = [field for field in REQUIRED if not isinstance(creds.get(field), str) or not creds[field]]
     if missing:
-        raise Reported(_missing(missing, "поля", "полей"))
+        raise Reported(_missing(missing, "field", "fields"))
     return creds
 
 
 def _oauth_error(resp) -> str:
-    """Короткий код `error` из ответа token-эндпоинта (invalid_grant…); не код — пусто.
-    error_description и само тело не берутся никогда."""
+    """The short `error` code from the token endpoint response (invalid_grant…); not a code -> empty.
+    error_description and the body itself are never taken."""
     try:
         code = resp.json().get("error")
     except Exception:
@@ -248,7 +248,7 @@ def _oauth_error(resp) -> str:
 
 
 def refresh(post, creds: dict) -> str:
-    """Access-токен по refresh_token — только в памяти: файл ключей не трогается."""
+    """Access token from refresh_token, in memory only: the key file is left alone."""
     resp = post(creds["token_uri"], {"grant_type": "refresh_token", "refresh_token": creds["refresh_token"],
                                      "client_id": creds["client_id"], "client_secret": creds["client_secret"]})
     if resp.status_code != 200:
@@ -261,16 +261,16 @@ def refresh(post, creds: dict) -> str:
         payload = None
     token = payload.get("access_token") if isinstance(payload, dict) else None
     if not isinstance(token, str) or not token:
-        raise Reported("нет поля access_token")
+        raise Reported("missing field access_token")
     return token
 
 
 def parse_channel(payload) -> tuple[dict, str | None, list[str]]:
-    """channels mine=true -> ({title, custom_url, subscribers, views_total}, id uploads-плейлиста | None,
-    [нет полей]). customUrl в «нет полей» не идёт: у канала может не быть хендла."""
+    """channels mine=true -> ({title, custom_url, subscribers, views_total}, uploads playlist id | None,
+    [missing fields]). customUrl is not among missing fields: a channel may have no handle."""
     items = _items(payload)
     if not items:
-        raise Reported("нет канала")
+        raise Reported("the account has no channel")
     snippet, stats = _dict(items[0].get("snippet")), _dict(items[0].get("statistics"))
     details = _dict(items[0].get("contentDetails"))
     values = {"title": _text(snippet.get("title"), CHANNEL_TITLE_MAX),
@@ -284,9 +284,9 @@ def parse_channel(payload) -> tuple[dict, str | None, list[str]]:
 
 
 def playlist_page(payload) -> tuple[list[tuple[str, datetime | None]], str | None]:
-    """Страница playlistItems -> ([(id видео, videoPublishedAt | None)] в порядке плейлиста (uploads —
-    новые первыми), nextPageToken | None). Даты нет или не разобрать -> None: по ней только решается,
-    листать ли дальше, а в снимок идёт publishedAt из videos."""
+    """A playlistItems page -> ([(video id, videoPublishedAt | None)] in playlist order (uploads:
+    newest first), nextPageToken | None). No date or unparsable -> None: it only decides whether to
+    page further, and the snapshot gets publishedAt from videos."""
     rows = []
     for item in _items(payload):
         details = _dict(item.get("contentDetails"))
@@ -298,13 +298,13 @@ def playlist_page(payload) -> tuple[list[tuple[str, datetime | None]], str | Non
 
 
 def video_rows(ids: list[str], payload) -> tuple[list[dict], str | None]:
-    """videos?part=snippet,statistics,status -> строки контракта в порядке ids и текст проблемы | None.
+    """videos?part=snippet,statistics,status -> contract rows in ids order and a problem text | None.
 
-    Публикация — только status.privacyStatus == "public": под OAuth владельца uploads-плейлист
-    отдаёт и private (запланированные с publishAt — тоже private), и unlisted — они в снимок не идут.
-    Нет privacyStatus -> видео не берётся, «у k видео нет …».
-    Только id, published_at, title (≤ 80) и views: status, описание, теги и прочее в снимок не идут.
-    Поле без значения -> None и «нет поля …»; видео, которого нет в ответе, -> «нет k из n видео».
+    Published means status.privacyStatus == "public" only: under the owner's OAuth the uploads playlist
+    also returns private (scheduled ones with publishAt are private too) and unlisted videos; they
+    stay out of the snapshot. No privacyStatus -> the video is skipped, "videos without …: k".
+    Only id, published_at, title (≤ 80) and views: status, description, tags and the rest stay out.
+    A field without a value -> None and "missing field …"; a video absent from the response -> "… k of n".
     """
     by_id = {item.get("id"): item for item in _items(payload)}
     rows, missing, absent, unknown = [], set(), 0, 0
@@ -329,32 +329,32 @@ def video_rows(ids: list[str], payload) -> tuple[list[dict], str | None]:
         rows.append(row)
     problems = []
     if missing:
-        problems.append(_missing([name for name, _ in VIDEO_FIELDS if name in missing], "поля", "полей"))
+        problems.append(_missing([name for name, _ in VIDEO_FIELDS if name in missing], "field", "fields"))
     if absent:
-        problems.append(f"нет {absent} из {len(ids)} видео")
+        problems.append(f"videos missing from the response: {absent} of {len(ids)}")
     if unknown:
-        problems.append(f"у {unknown} видео нет status.privacyStatus")
+        problems.append(f"videos without status.privacyStatus: {unknown}")
     return rows, "; ".join(problems) or None
 
 
 def parse_report(resp) -> tuple[dict, str | None]:
-    """Ответ reports (dimensions=day) -> ({день: {views, minutes, gained, lost}}, последний день | None).
+    """reports response (dimensions=day) -> ({day: {views, minutes, gained, lost}}, last day | None).
 
-    День — календарная дата канала, как её отдаёт Analytics: ключ как есть.
-    rows Analytics не присылает, когда за период данных нет -> ({}, None). Строка с неразборчивым
-    днём или короче заголовка пропускается; ячейка не число -> None. Столбцы ищутся по имени.
-    Нет columnHeaders или запрошенного столбца, rows не список -> Reported.
+    A day is the channel's calendar date as Analytics gives it: the key as is.
+    Analytics sends no rows when the period has no data -> ({}, None). A row with an unparsable day
+    or shorter than the header is skipped; a cell that is not a number -> None. Columns are found by
+    name. No columnHeaders or a requested column, or rows not a list -> Reported.
     """
     headers = resp.get("columnHeaders") if isinstance(resp, dict) else None
     if not isinstance(headers, list):
-        raise Reported("нет поля columnHeaders")
+        raise Reported("missing field columnHeaders")
     names = [_dict(header).get("name") for header in headers]
     missing = [name for name in ("day", *COLUMNS) if name not in names]
     if missing:
-        raise Reported(_missing(missing, "столбца", "столбцов"))
+        raise Reported(_missing(missing, "column", "columns"))
     rows = resp.get("rows", [])
     if not isinstance(rows, list):
-        raise Reported("нет поля rows")
+        raise Reported("missing field rows")
     at = {name: names.index(name) for name in ("day", *COLUMNS)}
     daily = {}
     for row in rows:
@@ -365,13 +365,13 @@ def parse_report(resp) -> tuple[dict, str | None]:
 
 
 def upload_ids(get, uploads: str, since: datetime, secrets: list[str]) -> tuple[list[str], list[str]]:
-    """id загрузок для videos и проблемы (тексты уже вычищены).
+    """Upload ids for videos and the problems (texts already scrubbed).
 
-    Первая страница (VIDEOS_MAX последних загрузок) берётся целиком: по ней карточка знает последнее
-    видео, даже давнее. Если и на ней нет загрузки старше since, листается дальше — до UPLOAD_PAGES
-    страниц, и с этих страниц берутся только загрузки не старше since: график выхода контента
-    за 13 недель не должен терять ранние недели. Сбой первой страницы — сбой части; дальше —
-    собранное остаётся, причина идёт в проблемы."""
+    The first page (the last VIDEOS_MAX uploads) is taken whole: from it the card knows the last
+    video, even an old one. If it has no upload older than since, paging goes on, up to UPLOAD_PAGES
+    pages, and those pages give only uploads not older than since: the 13-week posting activity
+    chart must not lose its early weeks. A failure on the first page fails the part; later on,
+    what was collected stays and the reason goes to the problems."""
     ids, problems, token = [], [], None
     for page in range(UPLOAD_PAGES):
         params = {"part": "contentDetails", "playlistId": uploads, "maxResults": VIDEOS_MAX}
@@ -382,21 +382,21 @@ def upload_ids(get, uploads: str, since: datetime, secrets: list[str]) -> tuple[
         except Exception as e:
             if page == 0:
                 raise
-            problems.append(f"загрузки после {len(ids)}-й: {error_text(e, secrets)}")
+            problems.append(f"uploads after the first {len(ids)}: {error_text(e, secrets)}")
             break
         ids += [vid for vid, when in items if page == 0 or when is None or when >= since]
         dates = [when for _, when in items if when is not None]
         if token is None or (dates and min(dates) < since):
             break
     else:
-        problems.append(f"загрузок за {VIDEOS_DAYS} суток больше {UPLOAD_PAGES * VIDEOS_MAX}: "
-                        "ранние недели выхода видео неполные")
+        problems.append(f"over {UPLOAD_PAGES * VIDEOS_MAX} uploads in {VIDEOS_DAYS} days: "
+                        "the early weeks of video posting activity are incomplete")
     return ids, problems
 
 
 def collect(get, secrets: list[str], now: datetime) -> tuple[dict, dict]:
-    """Части снимка и errors (тексты уже вычищены). get(url, params) держит заголовок, timeout и
-    бюджет. Часть отдаёт (значение, проблема|None): проблема при значении — частичный отказ."""
+    """Snapshot parts and errors (texts already scrubbed). get(url, params) adds the header, timeout
+    and budget. A part returns (value, problem|None): a problem with a value is a partial failure."""
     data = {"title": None, "custom_url": None, "subscribers": None, "views_total": None, "videos": None,
             "daily": {}, "data_from": None, "data_through": None}
     errors: dict[str, str] = {}
@@ -414,23 +414,23 @@ def collect(get, secrets: list[str], now: datetime) -> tuple[dict, dict]:
         values, uploads, missing = parse_channel(get(f"{DATA_API}/channels",
                                                      {"part": "snippet,statistics,contentDetails",
                                                       "mine": "true"}))
-        return (values, uploads), (_missing(missing, "поля", "полей") if missing else None)
+        return (values, uploads), (_missing(missing, "field", "fields") if missing else None)
 
     def videos(uploads):
         if uploads is None:
-            raise Reported("нет uploads-плейлиста")
+            raise Reported("missing uploads playlist")
         ids, problems = upload_ids(get, uploads, now - timedelta(days=VIDEOS_DAYS), secrets)
         if not ids:
             return [], "; ".join(problems) or None
         items = []
-        for start in range(0, len(ids), VIDEOS_MAX):            # videos?id= — до 50 id за запрос
+        for start in range(0, len(ids), VIDEOS_MAX):            # videos?id= takes up to 50 ids per request
             try:
                 items += _items(get(f"{DATA_API}/videos", {"part": "snippet,statistics,status",
                                                            "id": ",".join(ids[start:start + VIDEOS_MAX])}))
             except Exception as e:
                 if start == 0:
                     raise
-                # первые пачки уже есть: недошедшие видео video_rows посчитает в «нет k из n видео»
+                # the first batches are here: video_rows counts the videos that did not arrive as missing
                 problems.append(error_text(e, secrets))
                 break
         rows, problem = video_rows(ids, {"items": items})
@@ -455,22 +455,23 @@ def collect(get, secrets: list[str], now: datetime) -> tuple[dict, dict]:
 
 
 def _nothing(data: dict, errors: dict) -> bool:
-    """Не собралось ни одной части: Data API пуст, Analytics упал. Название канала без цифр — не снимок."""
+    """No part was collected: the Data API gave nothing, Analytics failed. A channel title without numbers
+    is no snapshot."""
     return "analytics" in errors and all(data[key] is None for key in ("subscribers", "views_total", "videos"))
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="youtube.py", description="Снимок своего канала YouTube: одна JSON-строка в stdout.")
-    parser.add_argument("--creds", required=True, metavar="ПУТЬ",
-                        help="JSON с refresh_token, client_id, client_secret, token_uri "
-                             "(его пишет scripts/youtube_login.py)")
+        prog="youtube.py", description="Snapshot of your YouTube channel: one JSON line on stdout.")
+    parser.add_argument("--creds", required=True, metavar="PATH",
+                        help="JSON with refresh_token, client_id, client_secret, token_uri "
+                             "(written by scripts/youtube_login.py)")
     return parser.parse_args(argv)
 
 
 def _utf8_output() -> None:
-    """Русский текст в перенаправленный вывод: в Windows без этого кодировка консоли роняет print,
-    когда сборщик запускают руками или из другой программы, а не из раннера."""
+    """Non-ASCII text (video titles) in redirected output: on Windows the console encoding breaks print
+    without this when the collector is run by hand or from another program, not from the runner."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -482,15 +483,15 @@ def main(argv: list[str] | None = None) -> int:
     _utf8_output()
     try:
         args = parse_args(argv)
-    except SystemExit as e:             # argparse: неверные аргументы -> 2 и usage в stderr, --help -> 0
+    except SystemExit as e:             # argparse: bad arguments -> 2 and usage on stderr, --help -> 0
         return e.code if isinstance(e.code, int) else 2
     try:
-        import requests   # здесь, а не наверху: тесты грузят модуль без сети и без requests
+        import requests   # here, not at the top: tests load the module without network and without requests
     except ImportError:
         print(NO_REQUESTS, file=sys.stderr)
         return 1
 
-    name = os.path.basename(args.creds) or "creds"     # путь целиком мог бы показать имя пользователя
+    name = os.path.basename(args.creds) or "creds"     # the full path could show the user name
     try:
         creds = load_creds(args.creds)
     except Reported as e:

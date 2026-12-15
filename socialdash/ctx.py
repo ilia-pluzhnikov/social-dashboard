@@ -1,4 +1,4 @@
-"""Ctx — папка снимков, «сейчас» и конфиг для блоков рендера."""
+"""Ctx: the snapshot folder, "now" and the config for the render blocks."""
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -22,24 +22,24 @@ class Ctx:
 
     @property
     def today(self) -> str:
-        """Сегодняшняя дата своих суток (timeutil.set_utc_offset)."""
+        """Today's date in the local day (timeutil.set_utc_offset)."""
         return local_date(self.now)
 
     def enabled(self, name: str) -> bool:
         return self.config.enabled(name)
 
     def settings(self, name: str) -> dict:
-        """Настройки источника из конфига; выключен или не описан -> {}."""
+        """The source settings from the config; disabled or not described -> {}."""
         return self.config.source(name)
 
     def snapshots(self, key: str) -> list[dict]:
-        """Все снимки data_dir/<key>.jsonl; файл читается один раз на экземпляр."""
+        """All snapshots of data_dir/<key>.jsonl; the file is read once per instance."""
         if key not in self._snapshots:
             self._snapshots[key] = read_jsonl(self.data_dir / f"{key}.jsonl")
         return self._snapshots[key]
 
     def latest(self, key: str) -> dict | None:
-        """Последний снимок, у которого data — объект; нет такого -> None."""
+        """The last snapshot whose data is an object; none -> None."""
         for snap in reversed(self.snapshots(key)):
             if isinstance(snap.get("data"), dict):
                 return snap

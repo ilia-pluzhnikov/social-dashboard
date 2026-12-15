@@ -1,21 +1,22 @@
-"""Apify: сколько потрачено из месячного лимита аккаунта — сборщик дашборда.
+"""Apify: how much of the account's monthly limit is spent; dashboard collector.
 
     python collectors/apify.py --creds secrets/apify.json
 
-Один GET /v2/users/me/limits: акторы не запускает и денег не тратит. Файл --creds — тот же
-JSON {"api_token": "<токен Apify>"}, что у linkedin.py. Токен уходит только заголовком
-`Authorization: Bearer`, никогда параметром URL.
+One GET /v2/users/me/limits: it starts no actors and spends no money. The --creds file is the same
+JSON {"api_token": "<Apify token>"} as for linkedin.py. The token goes only in the
+`Authorization: Bearer` header, never as a URL parameter.
 
-Отдельное задание, а не часть linkedin.py: когда деньги на аккаунте кончились, скрейп падает
-с 402 и снимка LinkedIn нет, а цифра расхода нужна как раз тогда.
+A separate job, not part of linkedin.py: when the account runs out of money, the scrape fails
+with 402 and there is no LinkedIn snapshot, and that is exactly when the usage figure is needed.
 
     -> source "apify", data = {"main": {"used_usd", "limit_usd", "cycle_start", "cycle_end"}}:
-    потрачено и лимит за цикл биллинга, границы цикла (ISO UTC, как отдаёт Apify; цикл идёт
-    не по календарному месяцу). Остальное из ответа отбрасывается.
+    spent and the limit for the billing cycle, the cycle bounds (ISO UTC, as Apify returns them; the
+    cycle is not a calendar month). The rest of the response is dropped.
 
-Нет кредов, отказ запроса или ответ без суммы и лимита -> exit 1, причина в stderr (scrub_error,
-токен вычищен): снимка без единственной части нет. Нет границы цикла — запись errors["cycle"],
-снимок годен. Таймаут requests (10, 20) с запасом укладывается в срок задания (socialdash/jobs.py).
+No creds, a failed request or a response without the amount and the limit -> exit 1, the reason on
+stderr (scrub_error, token cleaned out): no snapshot without its only part. No cycle bound ->
+errors["cycle"], the snapshot is valid. The requests timeout (10, 20) fits the job's limit with room
+to spare (socialdash/jobs.py).
 """
 import argparse
 import json
@@ -25,18 +26,18 @@ from datetime import datetime, timezone
 
 URL = "https://api.apify.com/v2/users/me/limits"
 TIMEOUT = (10, 20)              # connect, read
-PART = "main"                   # ключ data: формат снимка оставляет место для второго аккаунта
-USD_FIELDS = (("current", "monthlyUsageUsd", "used_usd"), ("limits", "maxMonthlyUsageUsd", "limit_usd"))   # часть, поле -> ключ
+PART = "main"                   # data key: the snapshot format leaves room for a second account
+USD_FIELDS = (("current", "monthlyUsageUsd", "used_usd"), ("limits", "maxMonthlyUsageUsd", "limit_usd"))   # part, field -> key
 CYCLE_FIELDS = (("startAt", "cycle_start"), ("endAt", "cycle_end"))
-# Python окружения из корня репозитория — для подсказок: голого python в macOS и Linux часто нет,
-# а в Windows это глобальный Python без зависимостей
+# Python of the environment in the repository root, for hints: macOS and Linux often have no bare
+# python, and on Windows it is the global Python without the dependencies
 VENV_PYTHON = r".venv\Scripts\python.exe" if os.name == "nt" else ".venv/bin/python"
-NO_REQUESTS = ("нет библиотеки requests — запускайте Python из .venv; поставить в него: "
+NO_REQUESTS = ("requests is not installed: run Python from .venv; to install it there: "
                f"{VENV_PYTHON} -m pip install -r requirements.txt")
 
 
 def scrub_error(e) -> str:
-    """Тип + HTTP-код + error.message из JSON-ответа. Никогда str(e): там URL."""
+    """Type + HTTP code + error.message from the JSON response. Never str(e): it holds the URL."""
     resp = getattr(e, "response", None)
     if resp is not None:
         try:
@@ -53,18 +54,18 @@ def emit(source: str, data: dict, errors: dict) -> None:
 
 
 class Reported(Exception):
-    """Наш отказ с безопасным текстом (нет поля, нет кредов) — его можно печатать."""
+    """Our own failure with a safe text (missing field, no creds): it may be printed."""
 
 
-SECRET_HEAD = 16                # по стольким первым символам секрета узнаётся его цитата в ошибке
-SECRET_MIN = 4                  # обрывок короче не считается секретом: «EAA» в начале у всех токенов Meta
+SECRET_HEAD = 16                # a quote of the secret in an error is recognized by this many first characters
+SECRET_MIN = 4                  # a shorter piece is not a secret: every Meta token starts with "EAA"
 
 
 def redact(text: str, secret: str) -> str:
-    """text без секрета. scrub_error обрезает строку до 200 символов, а токен бывает длиннее
-    остатка строки: ищется начало секрета — первые SECRET_HEAD символов где угодно (с них до
-    конца строки -> ***) или более короткое, не меньше SECRET_MIN, начало, на котором строка
-    оборвана."""
+    """text without the secret. scrub_error cuts the line at 200 characters, and a token may be longer
+    than the rest of the line: the start of the secret is searched, its first SECRET_HEAD characters
+    anywhere (from there to the end of the line -> ***) or a shorter start, at least SECRET_MIN long,
+    on which the line breaks off."""
     if not secret:
         return text
     head = secret[:SECRET_HEAD]
@@ -78,14 +79,14 @@ def redact(text: str, secret: str) -> str:
 
 
 def error_text(problem, secret: str | None) -> str:
-    """Текст для stderr: Reported — как есть, прочее исключение — scrub_error; токен вычищается."""
+    """Text for stderr: Reported as is, any other exception through scrub_error; the token is cleaned out."""
     text = str(problem) if isinstance(problem, Reported) else scrub_error(problem)
     return redact(text, secret or "")
 
 
 def _missing(names: list[str]) -> str:
-    """«нет поля x» / «нет полей: x, y» — текст записи errors."""
-    return f"нет поля {names[0]}" if len(names) == 1 else f"нет полей: {', '.join(names)}"
+    """"missing field x" / "missing fields: x, y": the text of an errors entry."""
+    return f"missing field {names[0]}" if len(names) == 1 else f"missing fields: {', '.join(names)}"
 
 
 def _dict(value) -> dict:
@@ -93,15 +94,15 @@ def _dict(value) -> dict:
 
 
 def _usd(value) -> int | float | None:
-    """Сумма ответа: число как есть; bool, строка, null -> None."""
+    """An amount of the response: a number as is; bool, string, null -> None."""
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def load_field(path: str, field: str) -> str:
-    """Строка field из JSON-файла path без пробелов по краям; нет или пустая -> Reported с именем
-    файла и поля или типом исключения — ни значения, ни текста исключения (он мог бы процитировать кред).
-    Файл читается байтами: json сам узнаёт UTF-8 с BOM и без, UTF-16 и UTF-32 — так пишут Блокнот
-    и PowerShell 5.1."""
+    """The string field of the JSON file path, stripped; missing or empty -> Reported with the file and
+    field names or the exception type: never the value or the exception text (it could quote the cred).
+    The file is read as bytes: json itself detects UTF-8 with and without BOM, UTF-16 and UTF-32, as
+    Notepad and PowerShell 5.1 write them."""
     name = os.path.basename(path)
     try:
         with open(path, "rb") as fh:
@@ -109,16 +110,16 @@ def load_field(path: str, field: str) -> str:
     except Exception as e:
         raise Reported(f"{name}: {type(e).__name__}") from None
     if not isinstance(creds, dict):
-        raise Reported(f"{name}: не объект")
+        raise Reported(f"{name}: not a JSON object")
     value = creds.get(field)
     value = value.strip() if isinstance(value, str) else ""
     if not value:
-        raise Reported(f"{name}: нет поля {field}")
+        raise Reported(f"{name}: missing field {field}")
     return value
 
 
 def collect(payload) -> tuple[dict, str | None]:
-    """Ответ /users/me/limits -> (часть снимка, текст про границы цикла или None); нет суммы или лимита -> Reported."""
+    """/users/me/limits response -> (snapshot part, text about the cycle bounds or None); no amount or limit -> Reported."""
     body = _dict(_dict(payload).get("data"))
     data = {key: _usd(_dict(body.get(part)).get(field)) for part, field, key in USD_FIELDS}
     no_usd = [field for _, field, key in USD_FIELDS if data[key] is None]
@@ -133,15 +134,15 @@ def collect(payload) -> tuple[dict, str | None]:
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    """Аргументы запуска; неверные -> SystemExit(2) с подсказкой usage (argparse)."""
-    parser = argparse.ArgumentParser(prog="apify.py", description="Apify: потрачено из месячного лимита.")
-    parser.add_argument("--creds", required=True, help='JSON-файл {"api_token": "<токен Apify>"}')
+    """Run arguments; wrong ones -> SystemExit(2) with the usage hint (argparse)."""
+    parser = argparse.ArgumentParser(prog="apify.py", description="Apify: how much of the monthly limit is spent.")
+    parser.add_argument("--creds", required=True, help='JSON file {"api_token": "<Apify token>"}')
     return parser.parse_args(argv)
 
 
 def _requests():
-    """requests — здесь, а не наверху: тесты грузят модуль без сети и без него, а человек без
-    установленных зависимостей получает подсказку вместо трейсбека."""
+    """requests is imported here, not at the top: tests load the module without network and without it,
+    and a person without the dependencies installed gets a hint instead of a traceback."""
     try:
         import requests
     except ImportError:
@@ -152,7 +153,7 @@ def _requests():
 def main(argv: list[str] | None = None) -> int:
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
-    except SystemExit as e:          # argparse: неверные аргументы — 2, --help — 0
+    except SystemExit as e:          # argparse: wrong arguments -> 2, --help -> 0
         return e.code if isinstance(e.code, int) else 2
     token = None
     try:

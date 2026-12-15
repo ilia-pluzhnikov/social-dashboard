@@ -1,15 +1,15 @@
-"""Сквозные блоки: аудитория всего, выход контента по неделям, общий график подписчиков.
+"""Cross-platform blocks: total audience, posting activity by week, the shared followers chart.
 
-Аудитория складывается только из подписчиков (дневные ряды followers_daily площадок).
-Площадка без ряда — LinkedIn при фолбэке на контакты, упавший сборщик — в сумму не входит
-и перечислена в skipped_total: контакты с подписчиками не складываются, это разные величины.
-Дельта окна — сумма дельт площадок, у которых она известна; остальные — в skipped[окно].
+The audience adds up followers only (the followers_daily series of the platforms). A platform
+without a series (LinkedIn falling back to connections, a failed collector) is left out of the sum
+and listed in skipped_total: connections and followers are different things and are not added up.
+A window's delta is the sum of the platforms' deltas that are known; the rest go to skipped[window].
 
-Выход контента — публикации по ISO-неделям своих суток. Источник площадки неизвестен (нет файла
-или снимка, сбой разбора) — у её ряда None на каждую неделю, а не 0: «не знаем» ≠ «не постил».
-LinkedIn — копилка постов скрейпа (linkedin.posts_by_week): недели до начала сплошной истории — None.
-Instagram — последние публикации снимка, их сборщик берёт не больше MEDIA_LIMIT: список такой длины обрезан,
-и неделя самой старой публикации и раньше — None (instagram.posts_since).
+Posting activity is publications by ISO week of the local day. A platform whose source is unknown (no
+file or snapshot, a parse failure) has None in every week of its row, not 0: "unknown" is not "no posts".
+LinkedIn is the pile of scraped posts (linkedin.posts_by_week): weeks before the continuous history are None.
+Instagram is the snapshot's latest publications, at most MEDIA_LIMIT of them: a list that long is cut,
+and the week of the oldest publication and earlier are None (instagram.posts_since).
 """
 from collections import Counter
 from datetime import datetime, timedelta
@@ -19,12 +19,12 @@ from ..ctx import Ctx
 from ..timeutil import iso_week
 from . import SPARK_DAYS, WINDOWS, habr, instagram, linkedin, num, safe_part, telegram, threads, youtube
 
-# недель выхода контента: покрыть самое длинное окно страницы (90 суток -> 13) — то же правило, что у
-# threads.WEEKS, поэтому недели графика Threads и выхода контента не расходятся
+# weeks of posting activity: cover the longest window of the page (90 days -> 13), the same rule as
+# threads.WEEKS, so the weeks of the Threads chart and of posting activity stay in step
 CONTENT_WEEKS = -(-SPARK_DAYS // 7)
 
-# ряды выхода контента: площадка -> функция ctx -> время её публикаций (None — неизвестно).
-# post_times берётся из модуля при вызове, а не при импорте: подмена блока доходит до ряда.
+# posting activity rows: platform -> function ctx -> times of its publications (None: unknown).
+# post_times is looked up in the module at call time, not at import, so a patched block reaches the row.
 CONTENT = {
     "threads": lambda ctx: threads.post_times(ctx),
     "instagram": lambda ctx: instagram.post_times(ctx),
@@ -35,8 +35,8 @@ CONTENT = {
 
 
 def audience(daily_by_platform: dict[str, dict[str, float]], today: str) -> dict:
-    """Audience: total — сумма последних значений площадок с рядом; delta[w] — сумма известных
-    дельт; skipped[w] — площадки без дельты окна, skipped_total — без ряда (вне total)."""
+    """Audience: total, the sum of the latest values of the platforms with a series; delta[w], the sum of
+    the known deltas; skipped[w], platforms without the window's delta; skipped_total, without a series."""
     current = {p: series.value_on_or_before(daily, today) for p, daily in daily_by_platform.items()}
     out = {"total": sum(v for v in current.values() if v is not None),
            "delta": {}, "skipped": {},
@@ -50,12 +50,12 @@ def audience(daily_by_platform: dict[str, dict[str, float]], today: str) -> dict
 
 
 def _weeks(now: datetime, n: int) -> list[str]:
-    """n последних ISO-недель своих суток по неделю now включительно, по возрастанию."""
+    """The last n ISO weeks of the local day up to and including the week of now, ascending."""
     return [iso_week(now - timedelta(weeks=i)) for i in range(n - 1, -1, -1)]
 
 
 def _per_week(stamps: list[datetime] | None, weeks: list[str]) -> list[int | None]:
-    """Число меток в каждой неделе; меток нет (источник неизвестен) -> None на каждую неделю."""
+    """The number of timestamps in each week; no timestamps (the source is unknown) -> None in every week."""
     if stamps is None:
         return [None] * len(weeks)
     counts = Counter(iso_week(ts) for ts in stamps)
@@ -63,32 +63,32 @@ def _per_week(stamps: list[datetime] | None, weeks: list[str]) -> list[int | Non
 
 
 def _ig_stories(ctx: Ctx, weeks: list[str]) -> list[int | None]:
-    """Сторис по неделям; неделя раньше первого снимка со сторис (instagram.stories_since) — None."""
+    """Stories by week; a week before the first snapshot with stories (instagram.stories_since) is None."""
     since = instagram.stories_since(ctx)
     by_week = instagram.stories_by_week(ctx)
     return [None if since is None or week < since else by_week.get(week, 0) for week in weeks]
 
 
 def _ig_cut(ctx: Ctx, row: list[int | None], weeks: list[str]) -> list[int | None]:
-    """Ряд публикаций Instagram с границей обрезанного списка: в снимке не больше MEDIA_LIMIT последних
-    публикаций, и если список полон (instagram.posts_since), неделя самой старой из них и раньше — None, а не 0:
-    там публикаций могло быть больше. Список короче — он полный, ряд как есть."""
+    """The Instagram publication row with the edge of the cut list: a snapshot holds at most MEDIA_LIMIT latest
+    publications, and if the list is full (instagram.posts_since), the week of the oldest one and earlier are
+    None, not 0: there may have been more. A shorter list is complete, and the row stays as is."""
     since = instagram.posts_since(ctx)
     return [None if since is not None and week <= since else count for week, count in zip(weeks, row)]
 
 
 def content_weeks(ctx: Ctx, n: int = CONTENT_WEEKS) -> dict:
-    """ContentWeeks: публикации за n последних ISO-недель по включённым площадкам, сторис
-    Instagram и ориентир Threads (настройка posts_per_week_target; не задана -> None, линии нет).
-    Сбой одного ряда — None в этом ряду, остальные строятся."""
+    """ContentWeeks: publications over the last n ISO weeks of the enabled platforms, Instagram
+    stories and the Threads target (the posts_per_week_target setting; not set -> None, no line).
+    One failed row is None in that row; the others are built."""
     weeks = _weeks(ctx.now, n)
     on = ctx.config.platforms()
     rows = {p: _per_week(safe_part(post_times, ctx), weeks) for p, post_times in CONTENT.items() if p in on}
     if "instagram" in rows:
-        # список публикаций сборщик обрезает: неделя его начала и раньше неизвестны; границу не узнать — весь ряд
+        # the collector cuts the list: its first week and earlier are unknown; no edge known: the whole row
         rows["instagram"] = safe_part(_ig_cut, ctx, rows["instagram"], weeks) or [None] * n
     if "linkedin" in on:
-        # LinkedIn — по неделям сразу: ему нужна граница сплошной истории, голых меток мало
+        # LinkedIn by week at once: it needs the edge of its continuous history, bare timestamps are not enough
         rows["linkedin"] = safe_part(lambda c: linkedin.posts_by_week(c, weeks), ctx) or [None] * n
     return {
         "weeks": weeks,
@@ -99,7 +99,7 @@ def content_weeks(ctx: Ctx, n: int = CONTENT_WEEKS) -> dict:
 
 
 def followers_chart(daily_by_platform: dict[str, dict[str, float]], today: str, n: int = SPARK_DAYS) -> dict:
-    """charts.followers_daily: на каждую площадку [[дата, подписчики | None]] по общему ряду
-    из n дат по today включительно."""
+    """charts.followers_daily: for every platform [[date, followers | None]] over a shared row
+    of n dates up to and including today."""
     dates = series.date_range(today, n)
     return {p: [[d, daily.get(d)] for d in dates] for p, daily in daily_by_platform.items()}

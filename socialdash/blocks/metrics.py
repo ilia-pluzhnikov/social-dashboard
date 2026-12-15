@@ -1,20 +1,21 @@
-"""Свои метрики: карточка на каждую таблицу [[metrics]] конфига.
+"""Custom metrics: a card for every [[metrics]] table of the config.
 
-Снимки — data/metric-<key>.jsonl (collectors/metric.py), data = {"value": число}. Идентификатор
-карточки в data.json — "m_" + key: в order, colors и cards метрики идут после площадок, в порядке
-конфига. Это другие величины, чем подписчики (выручка, звёзды, участники чата), поэтому в «аудиторию
-всего», в графики подписчиков, в выход контента и в посты метрика не входит.
+Snapshots are data/metric-<key>.jsonl (collectors/metric.py), data = {"value": number}. The card's id
+in data.json is "m_" + key: in order, colors and cards the metrics come after the platforms, in config
+order. These are other quantities than followers (revenue, stars, chat members), so a metric goes
+into neither the "total audience", the follower charts, posting activity nor the posts.
 
-Карточка — card_base, как у площадок: значение на закрытие своих суток (series.daily_close), прирост
-по окнам WINDOWS, линия на SPARK_DAYS суток. Сервис человека отдаёт только «сейчас», истории в нём
-нет: ряд копится своими снимками с первого прогона. Поэтому прирост за окно появляется, когда история
-его покроет — за 7 дней через 7 суток после подключения, за 90 — через 90; до того он None (на
-странице «—»), а заметка карточки говорит, с какого дня идут снимки. Прирост — ровно за сутки окна
-(series.delta): нет снимка на первый день окна (машина в тот день не собирала) или ряд устарел — тоже
-None, и подсказка у прироста называет причину (blocks.delta_gap). Ничего не достраивается.
+The card is card_base, as for platforms: the value at the close of each local day
+(series.daily_close), growth per window of WINDOWS, a line of SPARK_DAYS days. Your service returns
+only "now", it has no history: the series grows with your own snapshots from the first run. So the
+growth for a window appears once the history covers it: for 7 days, 7 days after the metric is
+added, for 90, after 90; until then it is None ("—" on the page), and the card note says since which
+day there are snapshots. Growth is for exactly the window's days (series.delta): no snapshot on the window's
+first day (the machine did not collect that day) or a stale series is None too, and the hint at the
+growth names the reason (blocks.delta_gap). Nothing is filled in.
 
-Модуль назван metrics, а не metric: подмодуль socialdash.blocks.metric затёр бы при импорте функцию
-blocks.metric, которую блоки площадок берут через `from . import metric`.
+The module is named metrics, not metric: a submodule socialdash.blocks.metric would overwrite on
+import the function blocks.metric, which the platform blocks take with `from . import metric`.
 """
 import math
 from collections.abc import Sequence
@@ -22,14 +23,15 @@ from collections.abc import Sequence
 from .. import series
 from ..config import Metric
 from ..ctx import Ctx
+from ..i18n import N_, day_full, day_list, t
 from ..jobs import metric_key
-from . import WINDOWS, captured_at, card_base, delta_gap, metric, num, parse_time, plural
+from . import WINDOWS, captured_at, card_base, delta_gap, metric, num, parse_time
 
-KIND = "metric"                 # отличает карточку метрики от карточки площадки на странице
+KIND = "metric"                 # tells a metric card from a platform card on the page
 ID_PREFIX = "m_"
-DEFAULT_LABEL = "значение"
-GROWTH = "прирост"
-# запасные цвета по номеру метрики в конфиге: далеко от цветов площадок в render.COLORS
+DEFAULT_LABEL = N_("value")
+GROWTH = N_("growth")
+# fallback colors by the metric's number in the config: far from the platform colors in render.COLORS
 PALETTE = ("#7dd3fc", "#34d399", "#f0abfc", "#fcd34d", "#94a3b8", "#5eead4")
 
 
@@ -38,14 +40,15 @@ def card_id(m: Metric) -> str:
 
 
 def colors(metrics: Sequence[Metric]) -> dict[str, str]:
-    """Цвет карточки: свой из конфига, иначе PALETTE по номеру метрики в конфиге — цвет одной метрики
-    не сдвигается, когда другой задали свой."""
+    """The card color: its own from the config, else PALETTE by the metric's number in the config, so one
+    metric's color does not shift when another gets its own."""
     return {card_id(m): m.color or PALETTE[i % len(PALETTE)] for i, m in enumerate(metrics)}
 
 
 def _value(raw) -> int | float | None:
-    """Число снимка; не число, NaN, бесконечность и целое больше 1e308 -> None: в data.json им не место
-    (страница прочла бы такое целое как Infinity), а math.isfinite на нём бросает OverflowError."""
+    """The snapshot's number; not a number, NaN, infinity and an integer over 1e308 -> None: they do not
+    belong in data.json (the page would read such an integer as Infinity), and math.isfinite raises
+    OverflowError on it."""
     value = num(raw)
     if value is None:
         return None
@@ -56,8 +59,8 @@ def _value(raw) -> int | float | None:
 
 
 def daily(ctx: Ctx, m: Metric) -> dict[str, float]:
-    """Значение на закрытие своих суток. Снимок без числа или с кривой меткой пропускается: один
-    испорченный прогон — дыра в ряду, а не плитка ошибки."""
+    """The value at the close of each local day. A snapshot without a number or with a broken timestamp
+    is skipped: one bad run is a hole in the series, not an error tile."""
     points = [(ts, value) for snap in ctx.snapshots(metric_key(m))
               if isinstance(snap.get("data"), dict)
               and (ts := parse_time(snap.get("captured_at"))) is not None
@@ -65,17 +68,14 @@ def daily(ctx: Ctx, m: Metric) -> dict[str, float]:
     return series.daily_close(points)
 
 
-def _dmy(day: str) -> str:
-    return f"{day[8:10]}.{day[5:7]}.{day[:4]}"
-
-
 def history_note(d: dict[str, float], today: str) -> str | None:
-    """Заметка, когда история короче каких-то окон: прирост там None не потому, что роста нет, а потому
-    что снимков столько суток ещё нет. Короче — по последнему дню окон (series.delta_end: сегодня, а пока
-    сегодняшнего снимка нет — вчера), как считает сам прирост: иначе до сегодняшнего снимка окно, которому
-    не хватает одного дня, осталось бы «—» без объяснения. Истории нет вовсе — None: это видно по пустой
-    карточке и здоровью. Ряд устарел (ни сегодняшней, ни вчерашней точки) — тоже None: причина «—» не
-    в короткой истории, её называет подсказка у прироста (blocks.delta_gap)."""
+    """A note when the history is shorter than some windows: growth there is None not because there is
+    no growth, but because there are not that many days of snapshots yet. Shorter is counted from the
+    last day of the windows (series.delta_end: today, or yesterday until today's snapshot), as growth
+    itself is: otherwise, before today's snapshot, a window one day short would stay "—" unexplained.
+    No history at all -> None: the empty card and health show that. A stale series (neither today's nor
+    yesterday's point) -> None too: "—" is not about short history then, the hint at the growth names
+    the reason (blocks.delta_gap)."""
     if not d:
         return None
     end = series.delta_end(d, today)
@@ -85,24 +85,23 @@ def history_note(d: dict[str, float], today: str) -> str | None:
     short = [w for w in WINDOWS if first > series.date_add(end, -int(w))]
     if not short:
         return None
-    days = short[0] if len(short) == 1 else f"{', '.join(short[:-1])} и {short[-1]}"
-    word = plural(int(short[-1]), "день", "дня", "дней")
-    return f"снимки идут с {_dmy(first)}: прирост за {days} {word} появится, когда история покроет окно"
+    return t("snapshots since {day}: growth over {days} appears once the history covers the window",
+             day=day_full(first), days=day_list(short))
 
 
 def card(ctx: Ctx, m: Metric) -> dict:
-    """Карточка метрики: card_base плюс kind, audience_label (подпись числа), link, прирост по окнам
-    в period и captured_at последнего снимка. Прироста за окно нет не из-за короткой истории (о ней —
-    заметка history_note) — у него подсказка blocks.delta_gap: «нет снимка за ДД.ММ» или «последний
-    снимок — ДД.ММ»."""
+    """The metric card: card_base plus kind, audience_label (the number's caption), link, growth per
+    window in period and captured_at of the latest snapshot. Growth missing for a window for a reason
+    other than short history (history_note tells about that) has the blocks.delta_gap hint:
+    "no snapshot on {day}" or "last snapshot: {day}"."""
     d = daily(ctx, m)
     c = card_base(m.title, "", d, ctx.today)
     c["kind"] = KIND
-    c["audience_label"] = m.label or DEFAULT_LABEL
-    # конфиг уже проверил https; повтор — на случай Config, собранного в коде
+    c["audience_label"] = m.label or t(DEFAULT_LABEL)
+    # the config has already checked https; the repeat is for a Config built in code
     c["link"] = m.link if isinstance(m.link, str) and m.link.startswith("https://") else None
-    # у известного прироста delta_gap подсказки не даёт
-    c["period"] = {w: [metric(GROWTH, c["delta"][w], delta_gap(d, ctx.today, int(w)))] for w in WINDOWS}
+    # delta_gap gives no hint for a known growth
+    c["period"] = {w: [metric(t(GROWTH), c["delta"][w], delta_gap(d, ctx.today, int(w)))] for w in WINDOWS}
     c["captured_at"] = captured_at(ctx, metric_key(m))
     note = history_note(d, ctx.today)
     if note:

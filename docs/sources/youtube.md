@@ -1,152 +1,162 @@
 # YouTube
 
-> **Состояние.** Сбор перенесён из работающего личного дашборда автора, но в этом репозитории на живых
-> ключах не запускался. **Новые и вживую не проверены:** вход `scripts/youtube_login.py` и окно 90 дней
-> (отчёт Analytics за 186 суток, листание загрузок на 97 суток назад). Вход проверен только тестами с
-> подменой Google и локальным сервером на 127.0.0.1.
+> **Status.** Collection comes from the author's working personal dashboard, but in this repository it has
+> not been run with live keys. **New and not tested live:** the sign-in `scripts/youtube_login.py` and the
+> 90-day window (a 186-day Analytics report, paging uploads 97 days back). The sign-in is covered only by
+> tests with a fake Google and a local server on 127.0.0.1.
 
-Команды ниже — для macOS и Linux, из корня репозитория. В Windows вместо `.venv/bin/python` пишите `.venv\Scripts\python.exe`, остальное в команде то же.
+The commands below are for macOS and Linux, from the repository root. On Windows, write `.venv\Scripts\python.exe` instead of `.venv/bin/python`; the rest of the command stays the same.
 
-## Что появится на странице
+## What appears on the page
 
-Карточка «YouTube» с хендлом канала `@name`:
+A "YouTube" card with the channel handle `@name`:
 
-- подписчики и их изменение за 7, 30 и 90 дней (копится своими снимками, см. ниже);
-- режим «просмотры» (по умолчанию): просмотры за окно, изменение к прошлому такому же окну и линия по дням;
-- «за период»: «подписки − отписки (Analytics)» — сколько подписались минус сколько отписались по YouTube
-  Analytics, с подсказкой «данные по ДД.ММ»; просмотры, минуты просмотра. Это не изменение подписчиков
-  вверху карточки: то считается по своим снимкам счётчика до сегодня, а Analytics — по последний день с
-  данными, поэтому два числа «за 7 дней» могут не совпадать;
-- просмотры за 7 дней, 🔥 и «дней без поста»;
-- последние публичные видео с просмотрами.
+- subscribers and their change over 7, 30 and 90 days (it builds up from your own snapshots, see below);
+- the "views" mode (the default): views over the window, the change against the same previous window and
+  a line by day;
+- the period block: "subscribers gained − lost (Analytics)", how many subscribed minus how many
+  unsubscribed according to YouTube Analytics, with the hint "data through {day}"; views, minutes watched.
+  This is not the subscriber change on top of the card: that one comes from your snapshots of the counter
+  up to today, while Analytics runs to its last day with data, so two "last 7 days" figures may differ;
+- views over 7 days, 🔥 and "days without a post";
+- the latest public videos with views.
 
-YouTube Analytics отстаёт на 2–3 дня, поэтому окна кончаются на последнем дне с данными, и карточка
-пишет «данные по <дата>». Видео входят в «Выход контента по неделям».
+YouTube Analytics lags 2–3 days, so the windows end on the last day with data, and the card says "data
+through {day}". Videos count towards "Posting activity by week".
 
-## Что нужно
+## What you need
 
-- Аккаунт Google, которому принадлежит канал (или бренд-аккаунт канала).
-- Проект в Google Cloud Console с включёнными **YouTube Data API v3** и **YouTube Analytics API**.
-- OAuth-клиент типа **Desktop app**.
-- Браузер на той же машине, где запускается вход: Google возвращает браузер на `127.0.0.1`. На сервере
-  без браузера войдите на ноутбуке и скопируйте получившийся `secrets/youtube.json` на сервер.
+- The Google account that owns the channel (or the channel's brand account).
+- A Google Cloud Console project with **YouTube Data API v3** and **YouTube Analytics API** enabled.
+- An OAuth client of the **Desktop app** type.
+- A browser on the same machine where you run the sign-in: Google sends the browser back to `127.0.0.1`.
+  On a server without a browser, sign in on your laptop and copy the resulting `secrets/youtube.json` to
+  the server.
 
-Права — только чтение: `youtube.readonly` и `yt-analytics.readonly`. Квота Data API — около 3 единиц на
-прогон из 10 000 в сутки по умолчанию; платить не нужно.
+Read-only scopes: `youtube.readonly` and `yt-analytics.readonly`. The Data API quota use is about 3 units
+per run (up to 9 when uploads are paged) out of 10,000 a day by default; nothing to pay.
 
-## Ключи по шагам
+## Keys step by step
 
-Названия пунктов — как в интерфейсе Google на момент переноса, **могли измениться**; вживую не сверены.
+Menu names are as in Google's interface at the time the collector moved here; **they may have changed**
+and have not been checked live.
 
-1. https://console.cloud.google.com — создайте проект (любое имя).
-2. APIs & Services → Library: включите «YouTube Data API v3» и «YouTube Analytics API». Без второго не
-   будет просмотров, минут и подписок − отписок по дням: в здоровье появится частичный отказ `analytics` с
+1. https://console.cloud.google.com: create a project (any name).
+2. APIs & Services → Library: enable "YouTube Data API v3" and "YouTube Analytics API". Without the second
+   there are no daily views, minutes or gained − lost: health shows the partial failure `analytics` with
    HTTP 403.
-3. Google Auth Platform (бывший OAuth consent screen) → Get started: имя приложения, e-mail поддержки,
-   Audience — External, контактный e-mail.
-4. Пока приложение в статусе Testing: Audience → Test users → добавьте свой адрес Google. Иначе при входе
-   будет `access_denied`.
-5. Clients → Create client → Application type «Desktop app» → Create → Download JSON. Положите файл в
-   `secrets/` (например, `secrets/client_secret.json`) — папка в `.gitignore`, а файлы `client_secret*.json`
-   `.gitignore` закрывает и в любой другой папке. Клиент «Web application» не подойдёт: скрипт входа скажет,
-   что нужен «Desktop app». Файл, пересохранённый в редакторе с BOM или в UTF-16, скрипт читает.
-6. **Важно:** Audience → Publish app → статус In production. У приложения в статусе Testing refresh-токен,
-   по документации Google, живёт 7 дней — через неделю сбор упадёт с `invalid_grant`. Для личного
-   использования проверка Google не нужна: при входе будет экран «Google hasn't verified this app» →
-   Advanced → Go to … (unsafe).
+3. Google Auth Platform (formerly OAuth consent screen) → Get started: app name, support e-mail,
+   Audience: External, contact e-mail.
+4. While the app is in Testing: Audience → Test users → add your Google address. Otherwise sign-in ends
+   with `access_denied`.
+5. Clients → Create client → Application type "Desktop app" → Create → Download JSON. Put the file into
+   `secrets/` (for example, `secrets/client_secret.json`): the folder is in `.gitignore`, and `.gitignore`
+   also covers `client_secret*.json` files in any other folder. A "Web application" client will not do: the
+   sign-in script says it needs a "Desktop app" one. The script reads the file even if an editor re-saved
+   it with a BOM or as UTF-16.
+6. **Important:** Audience → Publish app → status In production. According to Google's documentation, an
+   app in Testing gets a refresh token that lives 7 days: collection fails with `invalid_grant` after a
+   week. For personal use Google's verification is not needed: sign-in shows the screen "Google hasn't
+   verified this app" → Advanced → Go to … (unsafe).
 
-## Вход (один раз)
+## Sign-in (once)
 
 ```bash
 .venv/bin/python scripts/youtube_login.py --client secrets/client_secret.json
 ```
 
-(в Windows: `.venv\Scripts\python.exe scripts\youtube_login.py --client secrets\client_secret.json`).
+(on Windows: `.venv\Scripts\python.exe scripts\youtube_login.py --client secrets\client_secret.json`).
 
-Скрипт печатает ссылку и открывает браузер. Выберите аккаунт, которому принадлежит канал, отметьте
-**оба** пункта доступа, на странице «Готово» закройте вкладку. В терминале: «Готово: ключи записаны в
-…/secrets/youtube.json» и команда проверки — «Проверка: .venv/bin/python collectors/youtube.py --creds
-"<файл>"» (в Windows — `.venv\Scripts\python.exe`).
+The script prints a link and opens the browser. Choose the account that owns the channel, tick **both**
+access boxes, and close the tab on the "Done" page. The terminal shows "Done: keys written to
+…/secrets/youtube.json" and the check command, "Check: .venv/bin/python collectors/youtube.py --creds
+"<file>"" (on Windows, `.venv\Scripts\python.exe`).
 
-- `--no-browser` — только напечатать ссылку (откройте её на этом же компьютере).
-- `--out ПУТЬ` — куда записать ключи; по умолчанию `secrets/youtube.json` в корне репозитория. Если в
-  `[paths]` конфига папка секретов другая, укажите `--out <папка секретов>/youtube.json`.
-- Скрипту нужен только Python 3.11+, сторонних библиотек нет.
-- Повторный вход перезаписывает файл — так меняют отозванный или истёкший токен.
+- `--no-browser`: only print the link (open it on this same computer).
+- `--out PATH`: where to write the keys; by default `secrets/youtube.json` in the repository root. If
+  `[paths]` in the config names another secrets folder, pass `--out <secrets folder>/youtube.json`.
+- The script needs only Python 3.11+, no third-party libraries.
+- Signing in again overwrites the file: that is how a revoked or expired token is replaced.
 
-## Файл ключей
+## Key file
 
-`secrets/youtube.json` пишет скрипт входа, руками его не правят. Формат (значения выдуманы):
+`secrets/youtube.json` is written by the sign-in script; it is not edited by hand. The format (the values
+are made up):
 
 ```json
-{"refresh_token": "<refresh-токен>", "client_id": "<id клиента>.apps.googleusercontent.com",
- "client_secret": "<секрет клиента>", "token_uri": "https://oauth2.googleapis.com/token"}
+{"refresh_token": "<refresh token>", "client_id": "<client id>.apps.googleusercontent.com",
+ "client_secret": "<client secret>", "token_uri": "https://oauth2.googleapis.com/token"}
 ```
 
-Файл JSON клиента (`client_secret.json`) после входа сборщику не нужен; держите его в `secrets/` или
-удалите.
+The collector does not need the client JSON (`client_secret.json`) after sign-in; keep it in `secrets/` or
+delete it.
 
-## Настройки в config.toml
+## Settings in config.toml
 
 ```toml
 [sources.youtube]
 enabled = true
-# handle = "@example_channel"   # необязательно: имя на карточке, если YouTube его не отдал
+# handle = "@example_channel"   # optional: the name on the card if YouTube did not return it
 ```
 
-Задание одно — `youtube`, план `daily`.
+There is one job, `youtube`, plan `daily`.
 
-## Проверка
+## Check
 
 ```bash
-.venv/bin/python run.py check          # youtube без «не хватает»
-.venv/bin/python run.py one youtube    # «youtube: ok»
+.venv/bin/python run.py check          # youtube without "missing"
+.venv/bin/python run.py one youtube    # "youtube: ok"
 .venv/bin/python render.py
 ```
 
-Успех — `youtube: ok`, в `out/health.json` у строки `youtube` `"partial": null`. Название канала на
-карточке — ваше: значит, при входе выбран нужный аккаунт.
+Success means `youtube: ok` and `"partial": null` on the `youtube` row of `out/health.json`. The channel
+title on the card is yours: so the right account was chosen at sign-in.
 
-## Окно 90 дней
+## The 90-day window
 
-**Сразу, с первого суточного снимка** (Analytics отдаёт 186 суток одним отчётом): подписки минус отписки
-по Analytics, просмотры и минуты за 90 дней; режим «просмотры» за 90 дней, изменение к прошлым 90 и линия
-по дням; видео за 97 суток (до 200 загрузок) для «Выхода контента».
+**At once, from the first daily snapshot** (Analytics returns 186 days in one report): gained − lost from
+Analytics, views and minutes over 90 days; the "views" mode over 90 days, the change against the previous
+90 days and the daily line; videos of 97 days (up to 200 uploads) for posting activity.
 
-**Копится:** изменение числа подписчиков за окно и их линия — Data API отдаёт только текущее число,
-поэтому за 7, 30 и 90 дней оно появится через 7, 30 и 90 суток после первого снимка (до того «—» и
-заметка «изменение подписчиков за 90 дней неизвестно: история копится с ДД.ММ»). Изменение за окно — разница двух своих снимков ровно за 7, 30 или 90 суток. Если на первый
-день окна снимка нет (сбор в тот день не прошёл) или ряд устарел (нет ни сегодняшнего, ни вчерашнего
-снимка), вверху «—», а в заметках карточки причина: «изменение подписчиков за 7 дней неизвестно: нет снимка
-за ДД.ММ» или «изменение подписчиков за 7, 30 и 90 дней неизвестно: последний снимок — ДД.ММ».
+**Builds up:** the subscriber change over a window and the subscriber line: the Data API gives only the
+current count, so the change over 7, 30 and 90 days appears 7, 30 and 90 days after the first snapshot
+(until then "—" and the note "subscriber change over 90 days is unknown (history starts {day})"). The
+change over a window is the difference of two of your snapshots exactly 7, 30 or 90 days apart. If there
+is no snapshot on the window's first day (collection failed that day) or the series is stale (no snapshot
+today or yesterday), the top shows "—", and the card's notes give the reason: "subscriber change over 7
+days is unknown (no snapshot on {day})" or "subscriber change over 7, 30 and 90 days is unknown (last
+snapshot: {day})".
 
-**Не будет вовсе:** подписчиков до первого снимка — из прироста Analytics ряд назад не восстанавливается:
-публичный счётчик округлён и с ним не сходится. Если Analytics отстанет больше чем на 6 дней, сравнения
-с прошлыми 90 днями не будет («к прошлым 90 дням не с чем сравнить: …»).
+**Never:** subscribers before the first snapshot; the series is not rebuilt backwards from Analytics
+growth: the public counter is rounded and does not match it. If Analytics lags more than 6 days, there is
+no comparison with the previous 90 days ("nothing to compare with the previous 90 days: …").
 
-## Ограничения и частые ошибки
+## Limits and common errors
 
-- `нет файлов в папке секретов: youtube.json` — вход не выполнен или файл в другой папке.
-- `token: refresh HTTP 400: invalid_grant (токен отозван или истёк — войдите заново: .venv/bin/python
-  scripts/youtube_login.py --client …)` (в Windows — `.venv\Scripts\python.exe`) — приложение в статусе
-  Testing (токен на 7 дней), доступ отозван в аккаунте Google или пароль сменён. Переведите приложение в
-  In production и войдите заново.
-- `channel: нет канала` — при входе выбран аккаунт без канала.
-- Частичный отказ `analytics` с HTTP 403 — не включён YouTube Analytics API или не выдан доступ к
-  Analytics: страница покажет подписчиков и видео, но не просмотры по дням.
-- Ошибки входа: `Google вернул ошибку access_denied` (добавьте себя в Test users); `нужен JSON клиента
-  типа «Desktop app»`; `выдан не весь доступ, нет: … — войдите снова` (отметьте оба пункта);
-  `за 300 с браузер не вернулся — запустите вход ещё раз`.
-- В постах — только публичные видео: private, запланированные и unlisted отсеиваются.
-- Даты отчёта Analytics — как их отдаёт YouTube, не по `utc_offset_hours`.
-- Число подписчиков Data API округляет (у каналов больше 1000 — до трёх значащих цифр): линия больших
-  каналов ступенчатая.
+- `missing in the secrets folder: youtube.json`: the sign-in was not done, or the file is in another
+  folder.
+- `token: refresh HTTP 400: invalid_grant (the token was revoked or has expired — sign in again:
+  .venv/bin/python scripts/youtube_login.py --client …)` (on Windows, `.venv\Scripts\python.exe`): the app
+  is in Testing (a 7-day token), access was revoked in the Google account, or the password was changed.
+  Switch the app to In production and sign in again.
+- `channel: the account has no channel`: the account chosen at sign-in has no channel.
+- The partial failure `analytics` with HTTP 403: YouTube Analytics API is not enabled or access to
+  Analytics was not granted: the page shows subscribers and videos, but no daily views.
+- Sign-in errors: `Google returned error access_denied` (add yourself to Test users); `you need the JSON
+  of a "Desktop app" client`; `not all access was granted, missing: … — sign in again` (tick both boxes);
+  `the browser did not come back within 300 s — run the sign-in again`.
+- Posts show only public videos: private, scheduled and unlisted ones are dropped.
+- Analytics report dates are as YouTube gives them, not by `utc_offset_hours`.
+- The Data API rounds the subscriber count (above 1,000, to three significant digits): the line of a big
+  channel goes in steps.
 
-## Что не проверено вживую
+## Not tested live
 
-- Весь вход: возврат на `127.0.0.1`, PKCE, выдача `refresh_token`, отказ при снятой галочке Analytics.
-- Срок жизни токена в статусе Testing и In production — по документации Google.
-- Отчёт Analytics за 186 суток одним ответом; есть ли в нём строки с нулями за дни без просмотров (если
-  нет, изменение к прошлому окну у тихого канала будет «—»).
-- Скрытое число подписчиков: вероятно, будет ежедневный частичный отказ `channel`.
-- Машины, где политика или антивирус не дают слушать `127.0.0.1`: вход там не сработает.
+- The whole sign-in: the return to `127.0.0.1`, PKCE, getting a `refresh_token`, the refusal when the
+  Analytics box is unticked.
+- The token lifetime in Testing and In production: from Google's documentation.
+- The 186-day Analytics report in one response; whether it has zero rows for days without views (if not,
+  the change against the previous window of a quiet channel will be "—").
+- A hidden subscriber count: probably a daily partial failure `channel`.
+- Machines where a policy or an antivirus does not let a program listen on `127.0.0.1`: sign-in will not
+  work there.

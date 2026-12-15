@@ -1,45 +1,46 @@
-"""Хабр — сборщик дашборда: открытый JSON сайта, без ключей и входа.
+"""Habr collector for the dashboard: the site's open JSON, no keys and no login.
 
-Самодостаточный файл: соседей не импортирует и несёт дословную копию scrub_error/emit из
-common_snippet.md. Секрета нет, поэтому redact не нужен. Источник — неофициальный API, которым
-ходит фронт самого Хабра (/kek/v2): формат меняли и могут поменять снова, поэтому каждое
-ожидаемое поле проверяется, а пропажа идёт в errors, а не молчаливым None.
+A self-contained file: it imports none of its neighbours and carries a verbatim copy of scrub_error/emit
+from common_snippet.md. There is no secret, so redact is not needed. The source is the unofficial API that
+Habr's own front end uses (/kek/v2): its format has changed before and may change again, so every
+expected field is checked, and a missing one goes to errors instead of a silent None.
 
-    python collectors/habr.py --login ЛОГИН     логин из адреса профиля habr.com/ru/users/ЛОГИН/
+    python collectors/habr.py --login LOGIN     the login from the profile address habr.com/ru/users/LOGIN/
 
-Части снимка (каждая в своём try: отказ -> errors[часть], остальное отдаётся):
-    profile       users/<логин>/card -> followers, karma, karma_votes, rating, rating_pos, counts
-                  (articles, posts, news — публикации; comments — написанные автором комментарии)
-    publications  articles/?queryType=users&user=<логин> -> [{id, published_at, title, views, comments,
-                  favorites, score}] — все публикации автора одним списком; без заголовка title из превью
-    lists_at      время перед запросом списка: граница «вышла после снимка» для блока (captured_at ставится
-                  уже после всех запросов — пост, вышедший во время прогона, иначе терял бы первые сутки)
+Snapshot parts (each in its own try: a failure -> errors[part], the rest is still emitted):
+    profile       users/<login>/card -> followers, karma, karma_votes, rating, rating_pos, counts
+                  (articles, posts, news — publications; comments — comments the author wrote)
+    publications  articles/?queryType=users&user=<login> -> [{id, published_at, title, views, comments,
+                  favorites, score}] — all the author's publications in one list; no title -> the preview
+    lists_at      the time before the list request: the "published after the snapshot" boundary for the block
+                  (captured_at is set after all requests, so a post published during the run would lose its first day)
 
-Глубина истории. Прошлых дней этот JSON не отдаёт: readingCount и commentsCount публикации — накопленные
-итоги, поля профиля — значения на момент запроса, параметров периода нет. Поэтому окон у сборщика нет:
-дневные ряды (подписчики, карма, просмотры и комментарии за сутки) блок строит из своих суточных снимков,
-и окно в N суток наполняется за N суток. Список же — все публикации автора без ограничения по дате, так что
-число публикаций за любое окно страницы верно с первого снимка: запрашивать глубже нечего.
+History depth. This JSON gives no past days: a publication's readingCount and commentsCount are running
+totals, the profile fields are values at request time, there are no period parameters. So the collector has
+no windows: the block builds daily series (followers, karma, views and comments per day) from its own daily
+snapshots, and an N-day window fills up in N days. The list holds every publication of the author with no
+date limit, so the number of publications in any page window is right from the first snapshot.
 
-Список один: Хабр перевёл посты и новости в статьи (в карточке postCount и newsCount — 0,
-/ru/posts/<id>/ отдаёт 301 на /ru/articles/<id>/), список автора без queryType=users отвечает 400
-«Bad Request Url», а фильтры posts=true / news=true не применяет.
-Упавший список — ключа нет в data (а не []): «не знаем» ≠ «публикаций нет»; блок считает просмотры за
-сутки только по снимкам со списком. Смена формата не должна давать «0 просмотров»: публикация без
-цифрового id, без ref, с чужим автором (API перестал фильтровать по user) или без числового readingCount —
-отказ всего списка. Список, разошедшийся по длине с суммой счётчиков профиля (статьи + посты + новости),
-отдаётся, но расхождение пишется в errors["publications"] — строка здоровья покажет частичный отказ.
+One list: Habr turned posts and news into articles (postCount and newsCount on the card are 0,
+/ru/posts/<id>/ answers 301 to /ru/articles/<id>/), the author's list without queryType=users answers 400
+"Bad Request Url", and the posts=true / news=true filters are ignored.
+A failed list has no key in data (not []): "unknown" ≠ "no publications"; the block counts views per day
+only from snapshots with the list. A format change must not give "0 views": a publication without a
+numeric id, without a ref, by another author (the API stopped filtering by user) or without a numeric
+readingCount fails the whole list. A list whose length differs from the sum of the profile counters
+(articles + posts + news) is emitted, with the mismatch in errors["publications"]: the health row shows a
+partial failure.
 
-Сроки: бюджет 60 с на все запросы, timeout запроса 15 с, но не больше остатка бюджета. Скалярный timeout
-requests задаёт connect и read по отдельности: худший случай — запрос, начатый на 45-й секунде, идёт
-до ≈ 75 с, что с запасом укладывается в срок задания habr (socialdash/jobs.py). Исчерпан ->
-errors[часть] = «нет времени (бюджет 60 с)».
+Timing: a 60 s budget for all requests, a 15 s timeout per request, but no more than what is left of the
+budget. A scalar requests timeout covers connect and read separately: in the worst case a request started at
+second 45 runs until ≈ 75 s, well within the habr job limit (socialdash/jobs.py). Out of budget ->
+errors[part] = "out of time (budget 60 s)".
 
-HTTP 403 — защита сайта от ботов временно не пускает запросы с этого адреса (например, после нескольких
-прогонов подряд); тело ответа пустое, поэтому в errors и stderr идёт своё пояснение BLOCKED.
+HTTP 403: the site's bot protection temporarily blocks requests from this address (for example, after a
+few runs in a row); the response body is empty, so errors and stderr get our own explanation, BLOCKED.
 
-Выход: 0 — снимок напечатан (возможно, с частичными отказами в errors); 1 — не собралось ни одной
-части, причина последней строкой stderr; 2 — неверные аргументы.
+Exit: 0 — the snapshot is printed (maybe with partial failures in errors); 1 — no part was collected, the
+reason is the last line of stderr; 2 — bad arguments.
 """
 import argparse
 import html
@@ -50,25 +51,25 @@ import time
 from datetime import datetime, timezone
 
 API = "https://habr.com/kek/v2"
-LANG = {"fl": "ru", "hl": "ru"}   # как у сайта; на список автора fl не влияет
-HEADERS = {"User-Agent": "social-dashboard/0.1", "Accept": "application/json"}   # нейтральное имя клиента
-TIMEOUT = 15                    # секунд на connect и отдельно на read, не больше остатка бюджета
-BUDGET = 60                     # секунд на все запросы; BUDGET + 2 × TIMEOUT — с запасом меньше срока задания
-NO_TIME = f"нет времени (бюджет {BUDGET} с)"
+LANG = {"fl": "ru", "hl": "ru"}   # as the site sends them; fl does not filter the author's list
+HEADERS = {"User-Agent": "social-dashboard/0.1", "Accept": "application/json"}   # a neutral client name
+TIMEOUT = 15                    # seconds for connect and separately for read, no more than the budget left
+BUDGET = 60                     # seconds for all requests; BUDGET + 2 × TIMEOUT is well under the job limit
+NO_TIME = f"out of time (budget {BUDGET} s)"
 PER_PAGE = 100
-PAGES_MAX = 5                   # больше — отказ списка, а не обрезанная лента: просмотры за сутки врали бы
-TOO_MANY = (f"больше {PAGES_MAX * PER_PAGE} публикаций ({PAGES_MAX} страниц) — список не собирается, "
-            "поднимите PAGES_MAX в collectors/habr.py")
-# 403 у открытого JSON — защита сайта от ботов: тело пустое, и scrub_error дал бы голое «HTTPError HTTP 403: »
-BLOCKED = ("HTTP 403: Хабр временно ограничил запросы с этого адреса (защита от ботов) — "
-           "повторите через несколько часов")
+PAGES_MAX = 5                   # more fails the list instead of cutting it: views per day would lie
+TOO_MANY = (f"more than {PAGES_MAX * PER_PAGE} publications ({PAGES_MAX} pages): the list is not collected; "
+            "raise PAGES_MAX in collectors/habr.py")
+# 403 on the open JSON is bot protection with an empty body: scrub_error alone gives "HTTPError HTTP 403: "
+BLOCKED = ("HTTP 403: Habr is temporarily limiting requests from this address (bot protection) — "
+           "try again in a few hours")
 TITLE_MAX = 80
 LOGIN_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 PUB_ID = re.compile(r"\d{1,12}")
 LIST = "publications"
-LIST_QUERY = {"queryType": "users"}   # как у сайта; без него — 400 «Bad Request Url»
-KINDS = ("articles", "posts", "news")   # счётчики профиля, сумма которых — длина списка
-# поле снимка -> путь в карточке профиля; followers и karma обязательны, остальное — как придёт
+LIST_QUERY = {"queryType": "users"}   # as the site sends it; without it — 400 "Bad Request Url"
+KINDS = ("articles", "posts", "news")   # profile counters whose sum is the length of the list
+# snapshot field -> path in the profile card; followers and karma are required, the rest as it comes
 PROFILE = (("followers", ("followStats", "followersCount")), ("karma", ("scoreStats", "score")),
            ("karma_votes", ("scoreStats", "votesCount")), ("rating", ("rating",)), ("rating_pos", ("ratingPos",)))
 REQUIRED = ("followers", "karma")
@@ -80,7 +81,7 @@ STATS = (("views", "readingCount"), ("comments", "commentsCount"), ("favorites",
 
 
 def scrub_error(e) -> str:
-    """Тип + HTTP-код + error.message из JSON-ответа. Никогда str(e): там URL."""
+    """Type + HTTP code + error.message from the JSON response. Never str(e): it holds the URL."""
     resp = getattr(e, "response", None)
     if resp is not None:
         try:
@@ -97,11 +98,11 @@ def emit(source: str, data: dict, errors: dict) -> None:
 
 
 class Reported(Exception):
-    """Наш отказ с безопасным текстом (нет поля, нет времени, чужой автор) — его можно печатать."""
+    """Our own failure with a safe text (missing field, out of time, another author): it may be printed."""
 
 
 class Budget:
-    """Общий срок прогона: check() перед каждым запросом, срок вышел -> Reported(NO_TIME)."""
+    """The run's overall deadline: check() before each request, deadline passed -> Reported(NO_TIME)."""
 
     def __init__(self, seconds: float):
         self.end = time.monotonic() + seconds
@@ -111,13 +112,13 @@ class Budget:
             raise Reported(NO_TIME)
 
     def timeout(self, cap: float) -> float:
-        """Срок на запрос: не больше cap и остатка бюджета, но не меньше секунды."""
+        """Timeout of a request: no more than cap and what is left of the budget, but at least a second."""
         return min(cap, max(1.0, self.end - time.monotonic()))
 
 
 def error_text(problem) -> str:
-    """Текст для errors и stderr: строка и Reported — как есть, HTTP 403 — своё пояснение (BLOCKED), прочее
-    исключение — scrub_error."""
+    """Text for errors and stderr: a string and Reported as they are, HTTP 403 — our explanation (BLOCKED),
+    any other exception — scrub_error."""
     if isinstance(problem, (str, Reported)):
         return str(problem)
     if getattr(getattr(problem, "response", None), "status_code", None) == 403:
@@ -126,7 +127,7 @@ def error_text(problem) -> str:
 
 
 def _number(value) -> int | float | None:
-    """Число как есть; bool, строка, null -> None."""
+    """A number as is; bool, string, null -> None."""
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
@@ -137,7 +138,7 @@ def _dig(payload, path: tuple[str, ...]):
 
 
 def _text(value) -> str:
-    """HTML заголовка или превью -> обычный текст ≤ TITLE_MAX: без тегов и сущностей, пробелы схлопнуты."""
+    """HTML of a title or preview -> plain text ≤ TITLE_MAX: no tags or entities, spaces collapsed."""
     if not isinstance(value, str):
         return ""
     plain = html.unescape(re.sub(r"<[^>]+>", " ", value))
@@ -145,9 +146,9 @@ def _text(value) -> str:
 
 
 def parse_card(payload) -> tuple[dict, list[str]]:
-    """Карточка профиля -> (поля снимка, имена пропавших обязательных полей). Не объект -> Reported."""
+    """Profile card -> (snapshot fields, names of missing required fields). Not an object -> Reported."""
     if not isinstance(payload, dict):
-        raise Reported("карточка профиля не объект")
+        raise Reported("profile card is not an object")
     values = {key: _number(_dig(payload, path)) for key, path in PROFILE}
     values["counts"] = {key: _number(_dig(payload, path)) for key, path in COUNTS}
     missing = [".".join(path) for key, path in PROFILE if key in REQUIRED and values[key] is None]
@@ -155,26 +156,26 @@ def parse_card(payload) -> tuple[dict, list[str]]:
 
 
 def parse_page(payload, login: str) -> tuple[list[dict], int]:
-    """Страница списка -> (публикации, pagesCount). Публикация: id (только цифры), published_at (как
-    отдаёт API), title (заголовок, у бывшего поста — превью), views, comments, favorites, score. Без
-    publicationIds/publicationRefs/pagesCount, с публикацией без цифрового id или ref, с чужим автором или
-    без числового readingCount -> Reported: смена формата — отказ списка, а не молчаливый ноль."""
+    """A list page -> (publications, pagesCount). A publication: id (digits only), published_at (as the API
+    gives it), title (the title, for a former post the preview), views, comments, favorites, score. No
+    publicationIds/publicationRefs/pagesCount, a publication without a numeric id or a ref, by another author
+    or without a numeric readingCount -> Reported: a format change fails the list instead of a silent zero."""
     if not isinstance(payload, dict):
-        raise Reported("список не объект")
+        raise Reported("list is not an object")
     ids, refs, pages = payload.get("publicationIds"), payload.get("publicationRefs"), payload.get("pagesCount")
     if not isinstance(ids, list) or not isinstance(refs, dict) or _number(pages) is None:
-        raise Reported("нет полей publicationIds/publicationRefs/pagesCount")
+        raise Reported("missing fields publicationIds/publicationRefs/pagesCount")
     rows = []
     for pid in ids:
         ref = refs.get(pid) if isinstance(pid, str) else None
         if not isinstance(ref, dict) or not PUB_ID.fullmatch(pid):
-            raise Reported("публикация без цифрового id или без publicationRefs")
+            raise Reported("publication without a numeric id or without publicationRefs")
         author = _dig(ref, ("author", "alias"))
         if not isinstance(author, str) or author.lower() != login.lower():
-            raise Reported("в списке чужая публикация")
+            raise Reported("the list has a publication by another author")
         stats = ref.get("statistics")
         if _number(_dig(stats, ("readingCount",))) is None:
-            raise Reported("нет поля statistics.readingCount")
+            raise Reported("missing field statistics.readingCount")
         rows.append({"id": pid,
                      "published_at": ref.get("timePublished") if isinstance(ref.get("timePublished"), str) else None,
                      "title": _text(ref.get("titleHtml")) or _text(ref.get("previewHtml")),
@@ -183,7 +184,7 @@ def parse_page(payload, login: str) -> tuple[list[dict], int]:
 
 
 def collect(get, login: str) -> tuple[dict, dict]:
-    """Части снимка и errors. get(url, params) держит заголовки, timeout и бюджет."""
+    """Snapshot parts and errors. get(url, params) holds the headers, the timeout and the budget."""
     data = {"login": login, **{key: None for key, _ in PROFILE}, "counts": {}}
     errors: dict[str, str] = {}
 
@@ -191,10 +192,10 @@ def collect(get, login: str) -> tuple[dict, dict]:
         values, missing = parse_card(get(f"{API}/users/{login}/card", dict(LANG)))
         data.update(values)
         if missing:
-            errors["profile"] = (f"нет поля {missing[0]}" if len(missing) == 1
-                                 else f"нет полей: {', '.join(missing)}")
+            errors["profile"] = (f"missing field {missing[0]}" if len(missing) == 1
+                                 else f"missing fields: {', '.join(missing)}")
     except Exception as e:
-        errors["profile"] = f"HTTP 404: нет пользователя {login}" if _no_such_user(e) else error_text(e)
+        errors["profile"] = f"HTTP 404: no such user {login}" if _no_such_user(e) else error_text(e)
 
     data["lists_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
@@ -204,7 +205,7 @@ def collect(get, login: str) -> tuple[dict, dict]:
             found, pages = parse_page(get(f"{API}/articles/", {**LIST_QUERY, "user": login, "perPage": PER_PAGE,
                                                                "page": page, **LANG}), login)
             for row in found:
-                rows.setdefault(row["id"], row)   # сдвиг ленты между страницами не даёт дублей
+                rows.setdefault(row["id"], row)   # a feed shift between pages gives no duplicates
             if pages > PAGES_MAX:
                 raise Reported(TOO_MANY)
             if page >= pages:
@@ -216,13 +217,13 @@ def collect(get, login: str) -> tuple[dict, dict]:
         return data, errors
     known = [n for kind in KINDS if (n := data["counts"].get(kind)) is not None]
     if known and sum(known) != len(data[LIST]):
-        errors[LIST] = f"в списке {len(data[LIST])} из {sum(known):g} по профилю"
+        errors[LIST] = f"the list has {len(data[LIST])} publications, the profile counts {sum(known):g}"
     return data, errors
 
 
 def _no_such_user(e) -> bool:
-    """404 карточки с errorCode NOT_FOUND — Хабр не знает логина (опечатка или сменился ник). Другой 404
-    (переехал /kek/v2) — обычная ошибка: подсказка «нет пользователя» вела бы к ложному диагнозу."""
+    """A 404 of the card with errorCode NOT_FOUND: Habr does not know the login (a typo or a changed name).
+    Any other 404 (/kek/v2 moved) is an ordinary error: "no such user" would lead to a false diagnosis."""
     resp = getattr(e, "response", None)
     if getattr(resp, "status_code", None) != 404:
         return False
@@ -234,27 +235,28 @@ def _no_such_user(e) -> bool:
 
 
 def _nothing(errors: dict) -> bool:
-    """Не собралось ни одной части."""
+    """No part was collected."""
     return all(part in errors for part in ("profile", LIST))
 
 
 def _login(value: str) -> str:
-    """Логин из адреса профиля; ведущая @ допустима — так логин пишут в тексте."""
+    """The login from the profile address; a leading @ is fine: that is how a login is written in text."""
     login = value.strip().removeprefix("@")
     if not LOGIN_RE.fullmatch(login):
-        raise argparse.ArgumentTypeError("нужен логин из адреса профиля habr.com/ru/users/ЛОГИН/: "
-                                         "латиница, цифры, _ и -")
+        raise argparse.ArgumentTypeError("expected the login from the profile address "
+                                         "habr.com/ru/users/LOGIN/: Latin letters, digits, _ and -")
     return login
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="habr.py", description="Снимок профиля и публикаций автора Хабра.")
-    parser.add_argument("--login", required=True, type=_login, help="логин автора: habr.com/ru/users/ЛОГИН/")
+    parser = argparse.ArgumentParser(prog="habr.py",
+                                     description="Snapshot of a Habr author's profile and publications.")
+    parser.add_argument("--login", required=True, type=_login, help="the author's login: habr.com/ru/users/LOGIN/")
     return parser.parse_args(argv)
 
 
 def _utf8_output() -> None:
-    """Заголовки публикаций — кириллица: в перенаправленный вывод Windows без этого print падает."""
+    """Publication titles are mostly Cyrillic: without this, print fails on redirected Windows output."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -264,9 +266,9 @@ def main(argv: list[str] | None = None) -> int:
     _utf8_output()
     try:
         args = parse_args(argv)
-    except SystemExit as e:   # argparse: --help -> 0, неверные аргументы -> 2 (usage уже в stderr)
+    except SystemExit as e:   # argparse: --help -> 0, bad arguments -> 2 (usage is already on stderr)
         return e.code if isinstance(e.code, int) else 2
-    import requests   # здесь, а не наверху: тесты грузят модуль без сети и без requests
+    import requests   # here, not at the top: tests load the module without a network and without requests
 
     budget = Budget(BUDGET)
 

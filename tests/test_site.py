@@ -1,4 +1,4 @@
-# tests/test_site.py — раздел «Сайт» (Google Analytics 4): блок socialdash/blocks/site.py
+# tests/test_site.py — the "Site" section (Google Analytics 4): the socialdash/blocks/site.py block
 import ast
 import copy
 import dataclasses
@@ -17,33 +17,37 @@ from socialdash.ctx import Ctx
 SITE_FIXTURE = FIXTURES / "site" / "ga4.jsonl"
 EVENT = "sign_up"
 KPI_KEYS = ["users", "new_users", "sessions", "engagement", "page_views", f"event:{EVENT}"]
-KPI_LABELS = ["посетители", "новые", "сессии", "вовлечённость", "просмотры страниц", EVENT]
-OLD_90_NOTE = ("за 90 дней данных пока нет: снимок ga4 снят прежней версией сборщика, без этого окна — оно придёт "
-               "со следующим снимком")
-# окно, которое само начато раньше first_day: подсказка плиток и заметка
-CUT_HINT = "данные в GA4 с {} — окно длиннее"
-CUT_NOTE = "{parts} за {days} дней — нет: данные в GA4 начинаются {first}, {tail}"
-ALL_PARTS = "итоги, источники и страницы"
+KPI_LABELS = ["visitors", "new visitors", "sessions", "engagement", "page views", EVENT]
+OLD_90_NOTE = ("no data for 90 days yet: the ga4 snapshot was taken by an older collector, without this window; "
+               "it comes with the next snapshot")
+# the "not collected" note when the latest snapshot has no pages part
+PAGES_NOTE = ("not collected in the latest snapshot: pages; where possible, the previous snapshot is used "
+              "(at most 48 h old)")
+# a window that itself starts before first_day: the tiles' hint and the note
+CUT_HINT = "GA4 data starts {}, the window is longer"
+CUT_NOTE = "no {parts} for {days} days: GA4 data starts {first}, {tail}"
+ALL_PARTS = "totals, sources and pages"
 
 
 def _cut_note(days: str, first: str, parts: str = ALL_PARTS) -> str:
-    return CUT_NOTE.format(parts=parts, days=days, first=first, tail="окна длиннее" if " и " in days else "окно длиннее")
+    tail = "the windows are longer" if " and " in days else "the window is longer"
+    return CUT_NOTE.format(parts=parts, days=days, first=first, tail=tail)
 
 
 @pytest.fixture
 def ctx_site(tmp_path):
-    """Снимки ga4 — копия tests/fixtures/site (числа выдуманы; тест может дописать или переписать):
-    суточные 17.10 и 18.10 (00:46 своих суток следующего дня), во втором уточнено 17.10 и нет части pages
-    (errors.pages) — на NOW первому снимку 42,7 ч, он ещё годен для фолбэка. Окна 7, 30 и 90, ряд по дням —
-    95 суток, данные в GA4 с 25.03 (first_day): все прошлые окна полные. Настройки сайта — из
-    conftest: url https://example.com, ни подписей событий, ни пояса."""
+    """ga4 snapshots, a copy of tests/fixtures/site (invented numbers; a test may append or rewrite them):
+    daily ones for 17 and 18 Oct (00:46 local time of the next day); the second refines 17 Oct and has no pages
+    part (errors.pages); at NOW the first snapshot is 42.7 h old, still good for the fallback. Windows 7, 30
+    and 90, the daily series 95 days, GA4 data from 25 Mar (first_day): every previous window is full. Site
+    settings come from conftest: url https://example.com, no event labels, no time zone."""
     (tmp_path / "data").mkdir()
     shutil.copyfile(SITE_FIXTURE, tmp_path / "data" / "ga4.jsonl")
     return make_ctx(tmp_path / "data")
 
 
 def _with_site(ctx: Ctx, **settings) -> Ctx:
-    """Тот же data_dir и «сейчас», другие настройки [sources.site]; новый Ctx — снимки читаются заново."""
+    """The same data_dir and "now", other [sources.site] settings; a new Ctx reads the snapshots again."""
     return make_ctx(ctx.data_dir, now=ctx.now, sources={**copy.deepcopy(SOURCES), "site": settings})
 
 
@@ -52,7 +56,7 @@ def _snaps() -> list[dict]:
 
 
 def _rewrite(ctx: Ctx, snaps: list[dict]) -> Ctx:
-    """Переписать ga4.jsonl снимками snaps; новый Ctx — у старого файл уже прочитан и закэширован."""
+    """Rewrite ga4.jsonl with snaps; a new Ctx, because the old one has read and cached the file."""
     (ctx.data_dir / "ga4.jsonl").write_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in snaps),
                                             encoding="utf-8")
     return dataclasses.replace(ctx)
@@ -62,21 +66,21 @@ def _kpi(block: dict, w: str) -> dict:
     return {k["key"]: k for k in block["kpi"][w]}
 
 
-# --- контракт ---
+# --- contract ---
 
 def test_section_on_fixture_matches_contract(ctx_site):
     block = site.section(ctx_site)
     assert list(block) == ["title", "host", "url", "end", "kpi", "series", "sources", "pages", "captured_at", "notes"]
-    assert (block["title"], block["host"], block["url"]) == ("Сайт", "example.com", "https://example.com/")
+    assert (block["title"], block["host"], block["url"]) == ("Site", "example.com", "https://example.com/")
     assert block["end"] == "2026-10-18" and block["captured_at"] == "2026-10-18T17:46:00+00:00"
     for key in ("kpi", "sources", "pages"):
-        assert list(block[key]) == list(WINDOWS), key                     # по окнам — ровно окна страницы
+        assert list(block[key]) == list(WINDOWS), key                     # per window: exactly the page windows
     for w in WINDOWS:
         assert [k["key"] for k in block["kpi"][w]] == KPI_KEYS
         assert [k["label"] for k in block["kpi"][w]] == KPI_LABELS
         assert all(set(k) == {"key", "label", "unit", "value", "prev", "change", "hint"} for k in block["kpi"][w])
     assert [k["unit"] for k in block["kpi"]["7"]] == ["count", "count", "count", "share", "count", "count"]
-    json.dumps(block, allow_nan=False)                     # сериализуется в строгий JSON
+    json.dumps(block, allow_nan=False)                     # serializes to strict JSON
 
 
 def test_count_change_and_share_change(ctx_site):
@@ -84,26 +88,27 @@ def test_count_change_and_share_change(ctx_site):
     assert (kpi["users"]["value"], kpi["users"]["prev"], kpi["users"]["change"]) == (120, 100, 0.2)
     assert kpi["new_users"]["change"] == 0.125 and kpi["page_views"]["change"] == 0.25
     eng = kpi["engagement"]
-    # доля: 108 / 180 = 0,6 против 75 / 150 = 0,5 — изменение в долях, +10 п.п., а не +20 %
+    # a share: 108 / 180 = 0.6 vs 75 / 150 = 0.5, the change in shares is +10 pp, not +20%
     assert (eng["value"], eng["prev"], eng["change"]) == (0.6, 0.5, 0.1)
-    assert eng["hint"] == "108 из 180 сессий"
+    assert eng["hint"] == "108 of 180 sessions"
     assert all(k["hint"] is None for key, k in kpi.items() if key != "engagement")
 
 
 def test_prev_zero_or_unknown_gives_no_change(ctx_site):
     block = site.section(ctx_site)
     ev = _kpi(block, "7")[f"event:{EVENT}"]
-    assert (ev["value"], ev["prev"], ev["change"]) == (12, 0, None)              # к нулю — не процент
-    k30 = _kpi(block, "30")                                                      # прошлых 30 суток нет: все нули
+    assert (ev["value"], ev["prev"], ev["change"]) == (12, 0, None)              # vs zero: no percentage
+    k30 = _kpi(block, "30")                                                      # no previous 30 days: all zeros
     assert all(k30[key]["change"] is None for key in KPI_KEYS)
-    assert (k30["engagement"]["value"], k30["engagement"]["prev"]) == (0.55, None)   # 0 сессий — доли нет
-    assert k30["engagement"]["hint"] == "352 из 640 сессий"
+    assert (k30["engagement"]["value"], k30["engagement"]["prev"]) == (0.55, None)   # 0 sessions: no share
+    assert k30["engagement"]["hint"] == "352 of 640 sessions"
 
 
 def test_share_hint_plural():
     cur = {"engaged_sessions": 1, "sessions": 21}
-    assert site._engagement_k(cur, {})["hint"] == "1 из 21 сессии"
-    assert site._engagement_k({"engaged_sessions": 1200, "sessions": 2000}, {})["hint"] == "1 200 из 2 000 сессий"
+    assert site._engagement_k(cur, {})["hint"] == "1 of 21 sessions"
+    assert site._engagement_k({"engaged_sessions": 1, "sessions": 1}, {})["hint"] == "1 of 1 session"
+    assert site._engagement_k({"engaged_sessions": 1200, "sessions": 2000}, {})["hint"] == "1,200 of 2,000 sessions"
     assert site._engagement_k({"engaged_sessions": 0, "sessions": 0}, {})["hint"] is None
 
 
@@ -111,13 +116,13 @@ def test_daily_series_glued_later_snapshot_wins(ctx_site):
     s1, s2 = _snaps()
     block = site.section(ctx_site)
     users, sessions = block["series"]["users"], block["series"]["sessions"]
-    # самое длинное окно страницы (90 суток) по end — страница режет ряд по выбранному окну
+    # the page's longest window (90 days) up to end: the page cuts the series to the chosen window
     assert len(users) == len(sessions) == SPARK_DAYS and users[0][0] == "2026-07-21" and users[-1][0] == "2026-10-18"
-    assert all(isinstance(v, int) for _, v in users)              # 95 суток снимка покрывают все 90
+    assert all(isinstance(v, int) for _, v in users)              # 95 days of the snapshot cover all 90
     assert s1["data"]["daily"]["2026-10-17"]["users"] != s2["data"]["daily"]["2026-10-17"]["users"]
-    assert dict(users)["2026-10-17"] == s2["data"]["daily"]["2026-10-17"]["users"]     # поздний перекрывает
+    assert dict(users)["2026-10-17"] == s2["data"]["daily"]["2026-10-17"]["users"]     # the later one wins
     assert dict(sessions)["2026-10-18"] == s2["data"]["daily"]["2026-10-18"]["sessions"]
-    # у позднего нет daily (часть упала) — дни берутся из раннего, последний день неизвестен, а не 0
+    # the later one has no daily (the part failed): days come from the earlier one, the last day is unknown, not 0
     del s2["data"]["daily"]
     users = dict(site.section(_rewrite(ctx_site, [s1, s2]))["series"]["users"])
     assert users["2026-10-17"] == s1["data"]["daily"]["2026-10-17"]["users"] and users["2026-10-18"] is None
@@ -125,20 +130,20 @@ def test_daily_series_glued_later_snapshot_wins(ctx_site):
 
 def test_parts_fall_back_to_snapshot_not_older_than_48h(ctx_site):
     block = site.section(ctx_site)
-    # pages во втором снимке нет — из первого (42,7 ч до NOW), с ним и его ссылки
+    # the second snapshot has no pages: they come from the first (42.7 h before NOW), with its links
     assert [p["path"] for p in block["pages"]["7"]][:2] == ["/", "/pricing"]
     assert block["pages"]["7"][0] == {"path": "/", "url": "https://example.com/", "views": 200, "users": 90}
-    assert block["sources"]["7"][0]["label"] == "(direct) / (none)"            # свои — из второго
-    later = site.section(dataclasses.replace(ctx_site, now=NOW + timedelta(hours=6)))   # первому 48,7 ч
+    assert block["sources"]["7"][0]["label"] == "(direct) / (none)"            # its own, from the second
+    later = site.section(dataclasses.replace(ctx_site, now=NOW + timedelta(hours=6)))   # the first is 48.7 h old
     assert later["pages"] == {w: None for w in WINDOWS}
-    assert later["sources"]["7"][0]["sessions"] == 70                           # последний — любой давности
+    assert later["sources"]["7"][0]["sessions"] == 70                           # the latest, at any age
 
 
-# --- окно 90 ---
+# --- 90-day window ---
 
 def test_window_90_has_real_numbers_from_first_snapshot(ctx_site):
-    """Окно 90 — свои числа снимка: итоги и прошлое окно, топ источников и страниц за 90 суток, а не числа
-    окна 30 и не досчёт по дням."""
+    """The 90-day window has the snapshot's own numbers: totals and the previous window, top sources and pages
+    over 90 days, not the numbers of the 30-day window and not a sum of days."""
     block = site.section(ctx_site)
     k = _kpi(block, "90")
     assert (k["users"]["value"], k["users"]["prev"], k["users"]["change"]) == (610, 500, 0.22)
@@ -148,12 +153,11 @@ def test_window_90_has_real_numbers_from_first_snapshot(ctx_site):
     src = block["sources"]["90"]
     assert len(src) == 7 and src[0] == {"label": "(direct) / (none)", "sessions": 360, "share": 0.4}
     assert block["pages"]["90"][0] == {"path": "/", "url": "https://example.com/", "views": 1900, "users": 700}
-    assert block["notes"] == ["в последнем снимке не собрались: страницы — где можно, взят прошлый снимок "
-                              "(не старше 48 ч)"]
+    assert block["notes"] == [PAGES_NOTE]
 
 
 def _old(snap: dict, *windows: str) -> dict:
-    """Снимок прежней версии сборщика: без окон windows во всех частях по окнам, без first_day, ряд — 35 суток."""
+    """A snapshot of an older collector: no windows in every per-window part, no first_day, a 35-day series."""
     data = snap["data"]
     for part in ("windows", "sources", "pages"):
         for w in windows:
@@ -164,17 +168,18 @@ def _old(snap: dict, *windows: str) -> dict:
 
 
 def test_old_snapshot_without_window_90_is_none_not_error(ctx_site):
-    """Оба снимка сняты до окна 90: на окне 90 — None (страница пишет «нет данных»), заметка, что окно придёт
-    со следующим снимком; окна 7 и 30 — как есть. Ряд по дням короче 90 суток — дни без данных None, не 0."""
+    """Both snapshots predate the 90-day window: None on window 90 (the page writes "no data"), a note that the
+    window comes with the next snapshot; windows 7 and 30 as they are. The daily series is shorter than 90
+    days: days without data are None, not 0."""
     s1, s2 = (_old(s, "90") for s in _snaps())
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     assert "error" not in block
     assert block["kpi"]["90"] is None and block["sources"]["90"] is None and block["pages"]["90"] is None
     assert _kpi(block, "7")["users"]["value"] == 120 and _kpi(block, "30")["users"]["value"] == 420
     assert block["sources"]["30"][0]["sessions"] == 260 and block["pages"]["7"][0]["views"] == 200
-    assert block["notes"] == ["в последнем снимке не собрались: страницы — где можно, взят прошлый снимок "
-                              "(не старше 48 ч)", OLD_90_NOTE]
-    # ряд — 90 суток по end, но в старых снимках дни только с 13.09 (35 суток первого): раньше — разрыв
+    assert block["notes"] == [PAGES_NOTE, OLD_90_NOTE]
+    # the series is 90 days up to end, but the old snapshots have days only from 13 Sep (35 days of the first):
+    # before that, a gap
     users = block["series"]["users"]
     assert len(users) == SPARK_DAYS and users[0][0] == "2026-07-21"
     assert all((v is None) == (d < "2026-09-13") for d, v in users)
@@ -182,36 +187,36 @@ def test_old_snapshot_without_window_90_is_none_not_error(ctx_site):
 
 
 def test_new_snapshot_after_old_brings_window_90(ctx_site):
-    """Снимок новой версии после старого: окно 90 — из него, заметки о прежней версии больше нет; ряд по дням
-    склеен из обоих (новый перекрывает)."""
+    """A snapshot of the current collector after an old one: window 90 comes from it, no note about the older
+    version any more; the daily series is glued from both (the new one wins)."""
     s1, s2 = _snaps()
     _old(s1, "90")
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     assert _kpi(block, "90")["users"]["value"] == 610 and block["sources"]["90"][0]["sessions"] == 360
-    # pages нет в новом снимке — из старого, а в нём окна 90 нет: только эта часть пустая, с заметкой
+    # no pages in the new snapshot: they come from the old one without window 90: only this part is empty, with a note
     assert block["pages"]["90"] is None and block["pages"]["7"][0]["views"] == 200
     assert OLD_90_NOTE in block["notes"]
 
 
 def test_old_snapshot_with_only_one_window_names_both_missing(ctx_site):
-    """Окон не хватает двух — заметка во множественном числе, по порядку окон страницы."""
+    """Two windows are missing: the note is in the plural, in the order of the page windows."""
     s1, s2 = (_old(s, "30", "90") for s in _snaps())
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     assert block["kpi"]["30"] is None and block["kpi"]["90"] is None and _kpi(block, "7")["users"]["value"] == 120
-    assert block["notes"][-1] == ("за 30 и 90 дней данных пока нет: снимок ga4 снят прежней версией сборщика, "
-                                  "без этих окон — они придут со следующим снимком")
+    assert block["notes"][-1] == ("no data for 30 and 90 days yet: the ga4 snapshot was taken by an older collector, "
+                                  "without these windows; they come with the next snapshot")
 
 
 @pytest.mark.parametrize("first, short, note", [
     ("2026-03-25", [], None),
-    ("2026-04-22", [], None),                                   # ровно с начала prev90 [22.04, 20.07]
-    ("2026-06-20", ["90"], "изменение за 90 дней — нет: данные в GA4 начинаются 20.06, прошлое окно неполное"),
-    ("2026-07-19", ["90"], "изменение за 90 дней — нет: данные в GA4 начинаются 19.07, прошлое окно неполное"),
+    ("2026-04-22", [], None),                                   # exactly from the start of prev90 [22 Apr, 20 Jul]
+    ("2026-06-20", ["90"], "no change for 90 days: GA4 data starts 20 Jun, the previous window is incomplete"),
+    ("2026-07-19", ["90"], "no change for 90 days: GA4 data starts 19 Jul, the previous window is incomplete"),
 ])
 def test_prev_window_before_first_day_has_no_change(ctx_site, first, short, note):
-    """Прошлое окно начато раньше first_day — в GA4 за его первые дни данных нет: prev и change окна — None,
-    заметка с днём начала данных; само окно полное — его число (value) как есть. Окно, которое само начато
-    раньше first_day, — в test_window_started_before_first_day_is_none_with_hint."""
+    """The previous window starts before first_day, GA4 has no data for its first days: prev and change of the
+    window are None, with a note naming the first day of data; the window itself is full, its number (value)
+    stays. A window that itself starts before first_day: test_window_started_before_first_day_is_none_with_hint."""
     s1, s2 = _snaps()
     s2["errors"] = {}
     for s in (s1, s2):
@@ -225,11 +230,11 @@ def test_prev_window_before_first_day_has_no_change(ctx_site, first, short, note
 
 
 def test_first_day_missing_or_broken_means_no_check(ctx_site):
-    """first_day нет (снимок прежней версии, упала часть daily) или не дата — проверить неполное окно нечем:
-    изменение как есть, заметки нет. В более раннем снимке (≤ 48 ч) он есть — берётся оттуда."""
+    """No first_day (an older snapshot, the daily part failed) or not a date: nothing to check an incomplete
+    window with, the change stays, no note. An earlier snapshot (≤ 48 h) has it: it is taken from there."""
     s1, s2 = _snaps()
     s2["errors"] = {}
-    for s in (s1, s2):                       # ряд как у ресурса с тегом с 29.09: до него сборщик положил нули
+    for s in (s1, s2):                       # a series of a property tagged on 29 Sep: zeros from the collector before
         for day, row in s["data"]["daily"].items():
             if day < "2026-09-29":
                 row.update(users=0, sessions=0)
@@ -238,60 +243,62 @@ def test_first_day_missing_or_broken_means_no_check(ctx_site):
             s["data"]["first_day"] = value
         block = site.section(_rewrite(ctx_site, [s1, s2]))
         assert _kpi(block, "90")["users"]["change"] == 0.22 and block["notes"] == [], value
-        # без first_day не угадывается и сам ресурс: итог окна 90, его источники и нули ряда — как в снимке
+        # without first_day nothing about the property is guessed: window 90, its sources, the zeros as in the snapshot
         assert _kpi(block, "90")["users"]["value"] == 610 and block["sources"]["90"], value
         assert dict(block["series"]["users"])["2026-07-21"] == 0, value
     del s2["data"]["first_day"]
     s1["data"]["first_day"] = "2026-06-20"
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     assert (_kpi(block, "90")["users"]["prev"], _kpi(block, "90")["users"]["change"]) == (None, None)
-    assert _kpi(block, "30")["users"]["prev"] == 0 and _kpi(block, "7")["users"]["change"] == 0.2   # эти — полные
-    assert block["notes"] == ["изменение за 90 дней — нет: данные в GA4 начинаются 20.06, прошлое окно неполное"]
+    assert _kpi(block, "30")["users"]["prev"] == 0 and _kpi(block, "7")["users"]["change"] == 0.2   # these are full
+    assert block["notes"] == ["no change for 90 days: GA4 data starts 20 Jun, the previous window is incomplete"]
 
 
 def test_short_prev_note_skips_windows_missing_in_old_snapshot(ctx_site):
-    """Окна 90 нет в снимке с окнами (прежняя версия), а first_day из нового говорит, что прошлое окно 90
-    неполное: заметка только о прежней версии — о плитках, которых нет, второй заметки не нужно."""
+    """The snapshot with windows has no window 90 (an older version), and first_day from the new one says the
+    previous 90-day window is incomplete: only the note about the older version, no second note about tiles
+    that are not there."""
     s1, s2 = _snaps()
     s2["errors"] = {}
     _old(s2, "90")
     s2["data"]["first_day"] = "2026-06-20"
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     assert block["kpi"]["90"] is None and block["notes"] == [OLD_90_NOTE]
-    # то же с окном, которое само начато раньше first_day: заметка о нём — только про окно 30, что есть в снимке
+    # the same with a window that itself starts before first_day: its note covers only window 30, in the snapshot
     s2["data"]["first_day"] = "2026-09-29"
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     assert block["kpi"]["90"] is None and block["pages"]["90"] is None
     assert all(k["value"] is None for k in block["kpi"]["30"])
-    assert block["notes"] == [OLD_90_NOTE, _cut_note("30", "29.09")]
+    assert block["notes"] == [OLD_90_NOTE, _cut_note("30", "29 Sep")]
 
 
 def test_window_started_before_first_day_is_none_with_hint(ctx_site):
-    """Ресурсу GA4 20 суток (first_day 29.09, end 18.10): окна 30 и 90 сами начаты раньше данных — итог за 20
-    дней под подписью «за 90 дней» был бы подменой. У всех плиток этих окон, события тоже, value, prev и change —
-    None (на странице «—») и подсказка, с какого дня данные; источники и страницы этих окон — None: их сессии и
-    просмотры — тоже за 20 дней. Заметка одна на все такие окна. Окно 7 целиком после 29.09 — как есть."""
+    """The GA4 property is 20 days old (first_day 29 Sep, end 18 Oct): windows 30 and 90 start before the data,
+    a 20-day total under a 90-day label would be a substitution. Every tile of these windows, events too, has
+    value, prev and change None (the page shows "—") and a hint naming the first day of data; the sources and
+    pages of these windows are None: their sessions and views cover 20 days too. One note covers all such
+    windows. Window 7 lies after 29 Sep whole: as it is."""
     s1, s2 = _snaps()
     s2["errors"] = {}
     for s in (s1, s2):
         s["data"]["first_day"] = "2026-09-29"
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     for w in ("30", "90"):
-        assert [k["key"] for k in block["kpi"][w]] == KPI_KEYS, w             # плитки те же — со своими «—»
+        assert [k["key"] for k in block["kpi"][w]] == KPI_KEYS, w             # the same tiles, with their "—"
         assert all((k["value"], k["prev"], k["change"]) == (None, None, None) for k in block["kpi"][w]), w
-        assert {k["hint"] for k in block["kpi"][w]} == {CUT_HINT.format("29.09")}, w
+        assert {k["hint"] for k in block["kpi"][w]} == {CUT_HINT.format("29 Sep")}, w
         assert block["sources"][w] is None and block["pages"][w] is None, w
     k7 = _kpi(block, "7")
     assert (k7["users"]["value"], k7["users"]["prev"], k7["users"]["change"]) == (120, 100, 0.2)
-    assert k7["engagement"]["hint"] == "108 из 180 сессий" and block["sources"]["7"] and block["pages"]["7"]
-    assert block["notes"] == [_cut_note("30 и 90", "29.09")]
+    assert k7["engagement"]["hint"] == "108 of 180 sessions" and block["sources"]["7"] and block["pages"]["7"]
+    assert block["notes"] == [_cut_note("30 and 90", "29 Sep")]
     json.dumps(block, allow_nan=False)
 
 
 def test_series_days_before_first_day_are_gaps_not_zeros(ctx_site):
-    """Сборщик кладёт нули в каждый день без строки GA4, в том числе до установки тега. Дни раньше first_day —
-    None в обоих рядах и из обоих снимков склейки: на линии пропуск, а страница пишет «данные за 20 из 90
-    дней», а не 70 измеренных нулей. С first_day и дальше — числа снимков."""
+    """The collector puts zeros in every day without a GA4 row, including days before the tag. Days before
+    first_day are None in both series and from both glued snapshots: a gap on the line, and the page says
+    "data for 20 of 90 days", not 70 measured zeros. From first_day on, the snapshots' numbers."""
     s1, s2 = _snaps()
     for s in (s1, s2):
         s["data"]["first_day"] = "2026-09-29"
@@ -308,16 +315,16 @@ def test_series_days_before_first_day_are_gaps_not_zeros(ctx_site):
 
 
 @pytest.mark.parametrize("first, cut", [
-    ("2026-07-21", []),                         # ровно с начала окна 90 [21.07, 18.10] — все окна полные
+    ("2026-07-21", []),                         # exactly from the start of window 90 [21 Jul, 18 Oct]: all full
     ("2026-07-22", ["90"]),
-    ("2026-09-19", ["90"]),                     # ровно с начала окна 30 [19.09, 18.10]
+    ("2026-09-19", ["90"]),                     # exactly from the start of window 30 [19 Sep, 18 Oct]
     ("2026-09-20", ["30", "90"]),
-    ("2026-10-12", ["30", "90"]),               # ровно с начала окна 7 [12.10, 18.10]
+    ("2026-10-12", ["30", "90"]),               # exactly from the start of window 7 [12 Oct, 18 Oct]
     ("2026-10-13", ["7", "30", "90"]),
 ])
 def test_window_is_cut_only_when_it_starts_before_first_day(ctx_site, first, cut):
-    """Граница: окно, начатое ровно в first_day, — полное (число есть); на сутки раньше — уже «—». Все части —
-    из последнего снимка (end 18.10)."""
+    """The edge: a window that starts exactly on first_day is full (the number is there); a day earlier it is
+    already "—". Every part comes from the latest snapshot (end 18 Oct)."""
     s1, s2 = _snaps()
     s2["data"]["pages"], s2["errors"] = copy.deepcopy(s1["data"]["pages"]), {}
     for s in (s1, s2):
@@ -330,11 +337,12 @@ def test_window_is_cut_only_when_it_starts_before_first_day(ctx_site, first, cut
 
 
 def test_part_from_older_snapshot_is_cut_by_its_own_end(ctx_site):
-    """Страницы — из прошлого снимка (end 17.10): их окно 30 [18.09, 17.10] начато раньше first_day 19.09, а
-    окно 30 плиток и источников [19.09, 18.10] — полное. Каждая часть проверяется по end своего снимка: у
-    страниц окна 30 — None и своя заметка, а не страницы за 29 дней под подписью «за 30 дней»; плитки и
-    источники окна 30 — как есть (у плиток изменения нет: прошлое окно 30 неполное), без подсказки об окне."""
-    s1, s2 = _snaps()                                     # pages в последнем снимке нет (errors.pages)
+    """Pages come from the previous snapshot (end 17 Oct): their window 30 [18 Sep, 17 Oct] starts before
+    first_day 19 Sep, while window 30 of the tiles and sources [19 Sep, 18 Oct] is full. Each part is checked
+    against the end of its own snapshot: pages of window 30 are None with their own note, not 29 days of pages
+    under a 30-day label; tiles and sources of window 30 stay (the tiles have no change: the previous 30-day
+    window is incomplete), with no window hint."""
+    s1, s2 = _snaps()                                     # the latest snapshot has no pages (errors.pages)
     for s in (s1, s2):
         s["data"]["first_day"] = "2026-09-19"
     block = site.section(_rewrite(ctx_site, [s1, s2]))
@@ -342,23 +350,23 @@ def test_part_from_older_snapshot_is_cut_by_its_own_end(ctx_site):
     k30 = _kpi(block, "30")["users"]
     assert (k30["value"], k30["prev"], k30["change"], k30["hint"]) == (420, None, None, None)
     assert block["sources"]["30"][0]["sessions"] == 260
-    assert all(k["value"] is None and k["hint"] == CUT_HINT.format("19.09") for k in block["kpi"]["90"])
+    assert all(k["value"] is None and k["hint"] == CUT_HINT.format("19 Sep") for k in block["kpi"]["90"])
     assert block["sources"]["90"] is None and block["pages"]["90"] is None
-    assert block["notes"] == ["в последнем снимке не собрались: страницы — где можно, взят прошлый снимок "
-                              "(не старше 48 ч)", _cut_note("30", "19.09", "страницы"), _cut_note("90", "19.09"),
-                              "изменение за 30 дней — нет: данные в GA4 начинаются 19.09, прошлое окно неполное"]
-    # страницы снова в последнем снимке — их окно 30 тоже [19.09, 18.10], полное
+    assert block["notes"] == [PAGES_NOTE, _cut_note("30", "19 Sep", "pages"), _cut_note("90", "19 Sep"),
+                              "no change for 30 days: GA4 data starts 19 Sep, the previous window is incomplete"]
+    # pages are in the latest snapshot again: their window 30 is [19 Sep, 18 Oct] too, full
     s2["data"]["pages"], s2["errors"] = copy.deepcopy(s1["data"]["pages"]), {}
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     assert block["pages"]["30"] and block["sources"]["30"] and _kpi(block, "30")["users"]["value"] == 420
-    assert block["notes"] == [_cut_note("90", "19.09"),
-                              "изменение за 30 дней — нет: данные в GA4 начинаются 19.09, прошлое окно неполное"]
+    assert block["notes"] == [_cut_note("90", "19 Sep"),
+                              "no change for 30 days: GA4 data starts 19 Sep, the previous window is incomplete"]
 
 
 def test_tiles_from_older_snapshot_are_cut_while_newer_lists_are_not(ctx_site):
-    """Обратный случай: окна — из прошлого снимка (end 17.10, в последнем часть windows упала), источники — из
-    последнего (end 18.10). first_day 19.09: окно 30 плиток [18.09, 17.10] — «—» с подсказкой, а источники
-    окна 30 [19.09, 18.10] — полные и есть. Заметка называет только итоги."""
+    """The reverse case: windows come from the previous snapshot (end 17 Oct, the latest lost its windows part),
+    sources from the latest one (end 18 Oct). first_day 19 Sep: window 30 of the tiles [18 Sep, 17 Oct] is "—"
+    with a hint, while the sources of window 30 [19 Sep, 18 Oct] are full and present. The note names only the
+    totals."""
     s1, s2 = _snaps()
     s2["data"]["pages"] = copy.deepcopy(s1["data"]["pages"])
     del s2["data"]["windows"]
@@ -367,20 +375,21 @@ def test_tiles_from_older_snapshot_are_cut_while_newer_lists_are_not(ctx_site):
         s["data"]["first_day"] = "2026-09-19"
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     assert block["end"] == "2026-10-17"
-    assert all(k["value"] is None and k["hint"] == CUT_HINT.format("19.09") for k in block["kpi"]["30"])
+    assert all(k["value"] is None and k["hint"] == CUT_HINT.format("19 Sep") for k in block["kpi"]["30"])
     assert block["sources"]["30"][0]["sessions"] == 260 and block["pages"]["30"]
-    assert block["notes"] == ["в последнем снимке не собрались: итоги за 7, 30 и 90 дней — где можно, взят прошлый "
-                              "снимок (не старше 48 ч)", _cut_note("30", "19.09", "итоги"), _cut_note("90", "19.09")]
+    assert block["notes"] == ["not collected in the latest snapshot: totals for 7, 30 and 90 days; where possible, the "
+                              "previous snapshot is used (at most 48 h old)", _cut_note("30", "19 Sep", "totals"),
+                              _cut_note("90", "19 Sep")]
 
 
 def test_windows_fallback_and_end_from_same_snapshot(ctx_site):
     s1, s2 = _snaps()
     del s2["data"]["windows"]
     block = site.section(_rewrite(ctx_site, [s1, s2]))
-    assert block["end"] == "2026-10-17"                                         # end — снимка, откуда окна
+    assert block["end"] == "2026-10-17"                                         # end of the snapshot with the windows
     assert _kpi(block, "7")["users"]["value"] == 110
     assert block["series"]["users"][-1][0] == "2026-10-17"
-    # окон нет нигде за 48 ч — плитки те же, числа неизвестны; end — последнего снимка
+    # no windows anywhere within 48 h: the same tiles, unknown numbers; end of the latest snapshot
     block = site.section(_rewrite(ctx_site, [s2]))
     assert block["end"] == "2026-10-18" and [k["key"] for k in block["kpi"]["7"]] == KPI_KEYS
     assert all(k["value"] is None and k["change"] is None for k in block["kpi"]["7"])
@@ -389,21 +398,21 @@ def test_windows_fallback_and_end_from_same_snapshot(ctx_site):
 def test_sources_top7_label_and_share(ctx_site):
     block = site.section(ctx_site)
     src = block["sources"]["7"]
-    assert len(src) == 7 and [s["sessions"] for s in src] == [70, 40, 30, 15, 10, 8, 4]   # 9 строк -> топ-7
+    assert len(src) == 7 and [s["sessions"] for s in src] == [70, 40, 30, 15, 10, 8, 4]   # 9 rows -> top 7
     assert src[3] == {"label": "example.org / referral", "sessions": 15, "share": round(15 / 180, 4)}
     assert src[0]["share"] == round(70 / 180, 4) and block["sources"]["30"][0]["share"] == round(260 / 640, 4)
 
 
 def test_source_share_only_from_windows_with_same_end(ctx_site):
-    """В снимке источников окна не собрались: доля — от окон плиток, только если у них тот же end. Окно на
-    сутки старше — сессии других дней, доля вышла бы вплоть до > 100 %; тогда она неизвестна."""
+    """The snapshot with sources has no windows: the share comes from the tiles' windows, only with the same
+    end. A window a day older has sessions of other days, the share could go above 100%; then it is unknown."""
     s1, s2 = _snaps()
     del s2["data"]["windows"]
     block = site.section(_rewrite(ctx_site, [s1, s2]))
-    assert block["end"] == "2026-10-17"                                         # окна плиток — из s1
+    assert block["end"] == "2026-10-17"                                         # the tiles' windows come from s1
     assert block["sources"]["7"][0]["sessions"] == 70
     assert all(s["share"] is None for w in WINDOWS for s in block["sources"][w])
-    s2["data"]["end"] = s1["data"]["end"]                                       # повторный прогон тех же суток
+    s2["data"]["end"] = s1["data"]["end"]                                       # a rerun on the same day
     block = site.section(_rewrite(ctx_site, [s1, s2]))
     assert block["sources"]["7"][0]["share"] == round(70 / 170, 4)
 
@@ -411,7 +420,7 @@ def test_source_share_only_from_windows_with_same_end(ctx_site):
 @pytest.mark.parametrize("path, url", [
     ("/", "https://example.com/"),
     ("/blog/post-1/", "https://example.com/blog/post-1/"),
-    ("/blog/%D0%BF%D0%BE%D1%81%D1%82", "https://example.com/blog/%D0%BF%D0%BE%D1%81%D1%82"),
+    ("/blog/caf%C3%A9", "https://example.com/blog/caf%C3%A9"),
     ("javascript:alert(1)", None),
     ("//evil.example/x", None),
     ("/a b", None),
@@ -419,7 +428,7 @@ def test_source_share_only_from_windows_with_same_end(ctx_site):
     ("/x\u0007y", None),
     ("/x\n", None),
     ("/\\evil.example", None),
-    ("/пост", None),
+    ("/café", None),
     ("/x%zz", None),
     ("(not set)", None),
     ("", None),
@@ -428,7 +437,7 @@ def test_source_share_only_from_windows_with_same_end(ctx_site):
 ])
 def test_page_url_only_for_safe_path(path, url):
     assert site.page_url("https://example.com", path) == url
-    assert site.page_url(None, path) is None                    # адреса сайта нет — ссылок нет
+    assert site.page_url(None, path) is None                    # no site address, no links
 
 
 def test_unsafe_pages_keep_text_without_link(ctx_site):
@@ -436,17 +445,17 @@ def test_unsafe_pages_keep_text_without_link(ctx_site):
     assert pages["//evil.example/x"] is None and pages["/a b"] is None and pages["/about"] == "https://example.com/about"
 
 
-# --- настройки сайта ---
+# --- site settings ---
 
 @pytest.mark.parametrize("url, expected", [
     ("https://example.com", ("example.com", "https://example.com/", "https://example.com")),
-    ("example.com", ("example.com", "https://example.com/", "https://example.com")),          # без схемы — https
+    ("example.com", ("example.com", "https://example.com/", "https://example.com")),          # no scheme: https
     ("  https://Example.COM/blog/?utm=x#top ", ("example.com", "https://example.com/blog/", "https://example.com")),
     ("https://user:pass@example.com:8443/", ("example.com:8443", "https://example.com:8443/",
                                              "https://example.com:8443")),
-    ("пример.рф", ("пример.рф", "https://xn--e1afmkfd.xn--p1ai/", "https://xn--e1afmkfd.xn--p1ai")),
+    ("bücher.example", ("bücher.example", "https://xn--bcher-kva.example/", "https://xn--bcher-kva.example")),
     ("https://example.com/a b", ("example.com", "https://example.com/", "https://example.com")),
-    ("http://example.com", ("example.com", None, None)),        # хост есть, ссылок нет: страница открывает только https
+    ("http://example.com", ("example.com", None, None)),        # a host, no links: the page opens only https
     ("javascript:alert(1)", (None, None, None)),
     ("ftp://example.com", (None, None, None)),
     ("https://", (None, None, None)),
@@ -461,7 +470,7 @@ def test_site_address_from_url_setting(url, expected):
 
 
 def test_section_without_url_has_no_host_and_no_links(ctx_site):
-    """url не задан — раздел строится, но без хоста и ссылок (ни в шапке, ни у страниц)."""
+    """No url: the section is built, but without a host and links (neither in the header nor for pages)."""
     block = site.section(_with_site(ctx_site, property="123456789"))
     assert "error" not in block and (block["host"], block["url"]) == (None, None)
     assert block["pages"]["7"] and all(p["url"] is None for p in block["pages"]["7"])
@@ -476,10 +485,10 @@ def test_url_setting_drives_header_and_page_links(ctx_site):
 
 
 def test_event_labels_setting(ctx_site):
-    """Подпись события — из event_labels; пустая, не строка или таблица не того вида — само имя события."""
-    block = site.section(_with_site(ctx_site, url="https://example.com", event_labels={EVENT: " регистрации "}))
-    assert _kpi(block, "7")[f"event:{EVENT}"]["label"] == "регистрации"
-    for labels in ({EVENT: ""}, {EVENT: 5}, {"other": "чужое"}, ["регистрации"], "регистрации"):
+    """The event label comes from event_labels; empty, not a string or a table of the wrong shape: the event name."""
+    block = site.section(_with_site(ctx_site, url="https://example.com", event_labels={EVENT: " sign-ups "}))
+    assert _kpi(block, "7")[f"event:{EVENT}"]["label"] == "sign-ups"
+    for labels in ({EVENT: ""}, {EVENT: 5}, {"other": "someone else's"}, ["sign-ups"], "sign-ups"):
         block = site.section(_with_site(ctx_site, url="https://example.com", event_labels=labels))
         assert _kpi(block, "7")[f"event:{EVENT}"]["label"] == EVENT, labels
 
@@ -487,18 +496,18 @@ def test_event_labels_setting(ctx_site):
 def test_no_snapshot_is_error_tile(tmp_path):
     (tmp_path / "data").mkdir()
     ctx = make_ctx(tmp_path / "data")
-    assert site.section(ctx) == {"error": "нет снимка ga4"}
-    (ctx.data_dir / "ga4.jsonl").write_text('мусор {\n[1, 2]\n{"v": 1, "data": "oops"}\n', encoding="utf-8")
-    assert site.section(dataclasses.replace(ctx)) == {"error": "нет снимка ga4"}
+    assert site.section(ctx) == {"error": "no ga4 snapshot"}
+    (ctx.data_dir / "ga4.jsonl").write_text('garbage {\n[1, 2]\n{"v": 1, "data": "oops"}\n', encoding="utf-8")
+    assert site.section(dataclasses.replace(ctx)) == {"error": "no ga4 snapshot"}
 
 
 def test_broken_snapshot_rows_are_skipped_not_fatal(ctx_site):
     s1, s2 = _snaps()
     d = s2["data"]
-    d["daily"]["2026-10-16"] = "oops"                                   # строка дня не объект
-    d["daily"]["2026-10-15"] = {"users": "5", "sessions": True}         # числа не числа
-    d["daily"]["вчера"] = {"users": 1, "sessions": 1}                   # ключ не дата
-    d["windows"]["7"]["cur"]["new_users"] = "много"
+    d["daily"]["2026-10-16"] = "oops"                                   # a day row is not an object
+    d["daily"]["2026-10-15"] = {"users": "5", "sessions": True}         # numbers that are not numbers
+    d["daily"]["yesterday"] = {"users": 1, "sessions": 1}               # a key that is not a date
+    d["windows"]["7"]["cur"]["new_users"] = "many"
     d["windows"]["7"]["prev"] = [1, 2]
     d["windows"]["30"] = "oops"
     d["events"] = [EVENT, 5, EVENT, "<b>x</b>", "a" * 41]
@@ -508,21 +517,21 @@ def test_broken_snapshot_rows_are_skipped_not_fatal(ctx_site):
     d["pages"] = {"7": [{"path": None, "views": 5}, {"path": "/x", "views": None}, {"path": "/ok", "views": 3}],
                   "30": None, "90": "oops"}
     d["windows"]["90"]["cur"] = None
-    d["first_day"] = ["2026-03-25"]                                     # не дата — мимо, берётся из раннего снимка
-    lines = ["мусорная строка {", "[1, 2]", json.dumps({"v": 1, "source": "ga4", "data": None})]
+    d["first_day"] = ["2026-03-25"]                                     # not a date: taken from the earlier snapshot
+    lines = ["garbage line {", "[1, 2]", json.dumps({"v": 1, "source": "ga4", "data": None})]
     path = ctx_site.data_dir / "ga4.jsonl"
     path.write_text("\n".join([json.dumps(s1, ensure_ascii=False), *lines, json.dumps(s2, ensure_ascii=False)]) + "\n",
                     encoding="utf-8")
     block = site.section(dataclasses.replace(ctx_site))
     assert "error" not in block
     users = dict(block["series"]["users"])
-    assert users["2026-10-16"] == s1["data"]["daily"]["2026-10-16"]["users"]    # битый день — остаётся ранний
+    assert users["2026-10-16"] == s1["data"]["daily"]["2026-10-16"]["users"]    # a broken day keeps the earlier one
     assert users["2026-10-15"] == s1["data"]["daily"]["2026-10-15"]["users"]
     kpi = _kpi(block, "7")
-    assert [k["key"] for k in block["kpi"]["7"]] == KPI_KEYS                    # чужие имена событий — мимо
+    assert [k["key"] for k in block["kpi"]["7"]] == KPI_KEYS                    # bad event names are skipped
     assert kpi["new_users"]["value"] is None and kpi["users"]["value"] == 120 and kpi["users"]["prev"] is None
     assert all(k["value"] is None for k in block["kpi"]["30"])
-    # битые строки источников — мимо; знаменатель доли — окно 7 суток того же снимка (180 сессий)
+    # broken source rows are skipped; the share denominator is the 7-day window of the same snapshot (180 sessions)
     assert block["sources"]["7"] == [{"label": "(direct) / (none)", "sessions": 70, "share": round(70 / 180, 4)},
                                      {"label": "news.example.org / referral", "sessions": 40,
                                       "share": round(40 / 180, 4)},
@@ -530,11 +539,10 @@ def test_broken_snapshot_rows_are_skipped_not_fatal(ctx_site):
     assert block["sources"]["30"] is None
     assert block["pages"] == {"7": [{"path": "/ok", "url": "https://example.com/ok", "views": 3, "users": None}],
                               "30": None, "90": None}
-    # cur окна 90 — мусор: числа окна неизвестны, прошлое окно — как есть
+    # cur of window 90 is garbage: the window's numbers are unknown, the previous window stays
     k90 = _kpi(block, "90")
     assert (k90["users"]["value"], k90["users"]["prev"], k90["users"]["change"]) == (None, 500, None)
-    assert block["notes"] == ["в последнем снимке не собрались: страницы — где можно, взят прошлый снимок "
-                              "(не старше 48 ч)"]
+    assert block["notes"] == [PAGES_NOTE]
     json.dumps(block, allow_nan=False)
 
 
@@ -550,8 +558,8 @@ def test_nan_and_infinity_never_reach_data_json(ctx_site):
 
 
 def test_tiny_denominators_never_give_infinity(ctx_site):
-    """Конечное, но субнормальное число (1e-320) в знаменателе даёт при делении inf: изменение, доля
-    вовлечённости и доля источника тогда неизвестны (None), а data.json остаётся строгим JSON."""
+    """A finite but subnormal number (1e-320) as a denominator gives inf: the change, the engagement share and
+    the source share are then unknown (None), and data.json stays strict JSON."""
     s1, s2 = _snaps()
     windows = s2["data"]["windows"]
     windows["7"]["prev"].update(users=1e-320, sessions=1e-320)
@@ -566,19 +574,18 @@ def test_tiny_denominators_never_give_infinity(ctx_site):
 
 
 def test_time_zone_is_checked_only_when_configured(ctx_site):
-    """Пояс ресурса GA4 сверяется, только если в настройках задан timezone: без него — ни проверки, ни
-    заметки, какой бы пояс ни пришёл в снимке."""
-    assert site.section(ctx_site)["notes"] == [
-        "в последнем снимке не собрались: страницы — где можно, взят прошлый снимок (не старше 48 ч)"]
+    """The GA4 property time zone is checked only if the settings have timezone: without it, no check and no
+    note, whatever zone the snapshot has."""
+    assert site.section(ctx_site)["notes"] == [PAGES_NOTE]
     s1, s2 = _snaps()
     s2["errors"] = {}
     s2["data"]["time_zone"] = "America/Los_Angeles"
     assert site.section(_rewrite(ctx_site, [s1, s2]))["notes"] == []
-    for tz, note in (("America/Los_Angeles", "часовой пояс ресурса GA4 — America/Los_Angeles, а ожидался "
-                                             "Asia/Jakarta (настройка timezone): сутки отчёта не совпадают "
-                                             "с сутками дашборда"),
-                     ("<script>", "часовой пояс ресурса GA4 — другой, а ожидался Asia/Jakarta (настройка timezone): "
-                                  "сутки отчёта не совпадают с сутками дашборда"),
+    for tz, note in (("America/Los_Angeles", "the GA4 property time zone is America/Los_Angeles, but the timezone "
+                                             "setting expects Asia/Jakarta: GA4 report days do not match the "
+                                             "dashboard's days"),
+                     ("<script>", "the GA4 property time zone differs from Asia/Jakarta in the timezone setting: "
+                                  "GA4 report days do not match the dashboard's days"),
                      ("Asia/Jakarta", None), (None, None)):
         s2["data"]["time_zone"] = tz
         _rewrite(ctx_site, [s1, s2])
@@ -600,8 +607,8 @@ def test_failed_parts_note_has_no_error_text(ctx_site):
     s2["errors"] = {"sources": "HTTPError HTTP 403: token ya29.secret", "events_daily": "Timeout", "x y": "z",
                     "custom_part": "boom", "daily": ""}
     notes = site.section(_rewrite(ctx_site, [s1, s2]))["notes"]
-    assert notes == ["в последнем снимке не собрались: источники, события по дням, custom_part — где можно, "
-                     "взят прошлый снимок (не старше 48 ч)"]
+    assert notes == ["not collected in the latest snapshot: sources, events by day, custom_part; where possible, "
+                     "the previous snapshot is used (at most 48 h old)"]
     assert "HTTP" not in json.dumps(notes, ensure_ascii=False)
 
 
@@ -624,7 +631,7 @@ def test_unknown_event_label_is_its_name(ctx_site):
 
 
 def test_snapshot_without_events_has_no_event_tiles(ctx_site):
-    """Снимок без --events: список событий пуст, у окон events = {} — плиток событий нет."""
+    """A snapshot without --events: the event list is empty, windows have events = {}: no event tiles."""
     s1, s2 = _snaps()
     for snap in (s1, s2):
         snap["data"]["events"] = []
@@ -636,7 +643,7 @@ def test_snapshot_without_events_has_no_event_tiles(ctx_site):
 
 
 def test_events_part_failed_gives_unknown_event_values(ctx_site):
-    """events_windows упала — у M нет ключа events: плитка события есть, число неизвестно, а не 0."""
+    """events_windows failed, M has no events key: the event tile is there, its number unknown, not 0."""
     s1, s2 = _snaps()
     for side in ("cur", "prev"):
         del s2["data"]["windows"]["7"][side]["events"]
@@ -644,7 +651,7 @@ def test_events_part_failed_gives_unknown_event_values(ctx_site):
     assert (k["value"], k["prev"], k["change"]) == (None, None, None)
 
 
-# --- сборка и здоровье ---
+# --- build and health ---
 
 def test_render_wires_site_but_not_as_platform(ctx_all):
     data = render.build(ctx_all)
@@ -652,8 +659,8 @@ def test_render_wires_site_but_not_as_platform(ctx_all):
     assert "error" not in block and block["end"] == "2026-10-18"
     assert block["captured_at"] == "2026-10-18T17:46:05+00:00"
     assert _kpi(block, "7")["users"]["value"] == 126
-    # снимки ga4 общей фикстуры — нынешнего сборщика: все окна, 90 тоже, и first_day раньше прошлого окна 90 —
-    # изменение к прошлому окну есть, заметок нет
+    # the ga4 snapshots of the shared fixture are from the current collector: every window, 90 too, and
+    # first_day before the previous 90-day window: the change vs the previous window is there, no notes
     for key in ("kpi", "sources", "pages"):
         assert list(block[key]) == list(WINDOWS) and block[key]["90"], key
     users = _kpi(block, "90")["users"]
@@ -666,7 +673,7 @@ def test_render_wires_site_but_not_as_platform(ctx_all):
 
 
 def test_disabled_site_is_null_in_data_json(tmp_path):
-    """Источник site выключен — раздела нет (null), даже если снимки ga4 лежат в папке."""
+    """The site source is off: no section (null), even if ga4 snapshots lie in the folder."""
     (tmp_path / "data").mkdir()
     shutil.copyfile(SITE_FIXTURE, tmp_path / "data" / "ga4.jsonl")
     sources = {name: table for name, table in copy.deepcopy(SOURCES).items() if name != "site"}
@@ -676,9 +683,9 @@ def test_disabled_site_is_null_in_data_json(tmp_path):
 
 
 def test_crashing_site_block_is_error_tile_only_there(ctx_all, monkeypatch):
-    """Сбой раздела «Сайт» — плитка ошибки только у него: всё остальное в data.json такое же, как без сбоя
-    (сравнение со сборкой без сбоя, а не «ни одной плитки ошибки»: у площадки без снимка постов плитка
-    {"error"} — норма)."""
+    """A failure of the "Site" section is an error tile only there: the rest of data.json is the same as without
+    the failure (compared with a build without it, not "no error tiles at all": a platform without a posts
+    snapshot has an {"error"} tile, and that is normal)."""
     normal = render.build(ctx_all)
     monkeypatch.setattr(site, "section", lambda c: 1 / 0)
     data = render.build(ctx_all)
@@ -692,7 +699,7 @@ def test_health_row_for_ga4_right_after_habr(ctx_all):
     keys = [r["key"] for r in rows]
     assert keys[keys.index("habr") + 1] == "ga4" and keys[-1] == "ga4"
     row = rows[keys.index("ga4")]
-    assert (row["title"], row["threshold_h"], row["status"]) == ("Сайт — Google Analytics", 26, "ok")
+    assert (row["title"], row["threshold_h"], row["status"]) == ("Site — Google Analytics", 26, "ok")
     assert row["captured_at"] == "2026-10-18T17:46:05+00:00" and row["token_days_left"] is None
 
 
@@ -705,14 +712,14 @@ def test_health_row_ga4_partial_and_missing(ctx_site, tmp_path):
 
 
 def test_site_files_parse_as_python_311():
-    """Минимальная версия — Python 3.11: в блоке и сборщике нет синтаксиса новее."""
+    """The minimum version is Python 3.11: the block and the collector have no newer syntax."""
     for rel in ("socialdash/blocks/site.py", "collectors/ga4.py"):
         ast.parse((ROOT / rel).read_text(encoding="utf-8"), feature_version=(3, 11))
 
 
 def test_appended_snapshot_becomes_latest(ctx_site):
-    """Снимок, дописанный как у остальных площадок (append_snapshot), становится последним: окна, end,
-    свежесть и заметки — от него (errors у него пусты — заметки об упавшей части нет)."""
+    """A snapshot appended as for the other platforms (append_snapshot) becomes the latest: windows, end,
+    freshness and notes come from it (its errors are empty: no note about a failed part)."""
     s2 = _snaps()[1]["data"]
     append_snapshot(ctx_site, "ga4", "2026-10-19T12:00:00+00:00", dict(s2, end="2026-10-19"))
     block = site.section(dataclasses.replace(ctx_site))

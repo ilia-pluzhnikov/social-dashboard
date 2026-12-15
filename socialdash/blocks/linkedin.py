@@ -1,36 +1,37 @@
-"""LinkedIn: свои снимки `linkedin` (профиль, раз в сутки) и `linkedin-posts` (посты) — скрейп Apify.
+"""LinkedIn: your own snapshots `linkedin` (profile, once a day) and `linkedin-posts` (posts), scraped via Apify.
 
-- linkedin — data.followers и data.connections на момент снимка: истории нет, ряд копится
-  своими снимками;
-- linkedin-posts — последние свои посты (date, text ≤ 80, reactions, comments): обычно 10,
-  разовая затравка — больше; собирается раз в сутки (socialdash/jobs.py).
+- linkedin: data.followers and data.connections at snapshot time; no history, the series grows
+  with your own snapshots;
+- linkedin-posts: your latest posts (date, text ≤ 80, reactions, comments): usually 10, a one-off
+  seed has more; collected once a day (socialdash/jobs.py).
 
-Настройки — таблица [sources.linkedin] конфига: profile_url (адрес своего профиля) и
-необязательная handle — подпись под названием карточки; без неё подпись — in/<slug> из адреса.
+Settings are the config's [sources.linkedin] table: profile_url (your profile's address) and an
+optional handle, the caption under the card title; without it the caption is in/<slug> from the URL.
 
-Аудитория — подписчики. Если их нет ни в одном снимке (скрейп не отдаёт), весь ряд аудитории
-карточки — число, дельты, сегодня/вчера, спарклайн — строится по контактам, с пометкой; в
-«аудиторию всего» контакты не идут: followers_daily без подписчиков пуст.
-Снимок отдаёт лишь последние посты (10 — это неделя-другая), поэтому посты копятся по всем
-снимкам linkedin-posts: один пост на метку времени, поздний снимок перекрывает текст и счётчики
-(но не известное — неизвестным). Пропуск снимков дольше их охвата — дыра в истории: у счёта
-постов окна, куда она заходит, подсказка «не меньше».
-Копилка открыта, только пока есть свежий список: последний снимок любой давности, а если в нём
-списка нет — более ранний, но не старше 48 ч (blocks.latest_part); иначе посты неизвестны.
-Строка с неразборчивой меткой времени пропускается, а не роняет блок; ни одного датированного
-поста — счётчики неизвестны (None).
-Скрейп может сломаться в любой момент — пометка всегда.
+The audience is followers. If no snapshot has them (the scrape does not return them), the card's
+whole audience row (the number, deltas, today/yesterday, the sparkline) is built from connections,
+with a note; connections do not go into the "total audience": followers_daily without followers is empty.
+A snapshot holds only the latest posts (10 is a week or two), so posts accumulate across all
+linkedin-posts snapshots: one post per timestamp, a later snapshot overrides the text and counters
+(but never a known value with an unknown one). Snapshots missing for longer than they cover leave a
+hole in the history: the post count of a window the hole reaches has the hint "at least".
+The accumulated posts count only while there is a fresh list: the latest snapshot of any age, and if
+it has no list, an earlier one but not older than 48 h (blocks.latest_part); otherwise posts are unknown.
+A row with an unparsable timestamp is skipped instead of taking the block down; no dated post at
+all -> the counters are unknown (None).
+The scrape may break at any moment, so the note is always there.
 
-Окна «за период» — blocks.WINDOWS. Истории в API нет, поэтому окно, которое начинается раньше
-накопленной истории, числа не получает: прирост — None, пока ряд аудитории не дотянется до начала
-окна (series.delta), посты, реакции и комментарии — None, пока до него не дотянется самый ранний
-снимок постов. У такого окна подсказка «история копится с ДД.ММ — окно длиннее»: счёт за меньший
-срок под подписью «90 дней» был бы подменой. Прирост — ровно за w суток: нет снимка на первый день
-окна или ряд устарел — тоже None, с подсказкой «нет снимка за ДД.ММ» или «последний снимок — ДД.ММ»
-(blocks.delta_gap). Дыра внутри уже накопленной истории постов — другое дело: посты по обе её
-стороны известны, и счёт остаётся нижней границей с подсказкой «не меньше».
-Окно 90 наполняется само: через 90 суток суточных снимков профиля — прирост, а посты — как только
-снимок (или затравка `--max-posts`, см. collectors/linkedin.py) накроет 90 суток.
+The period windows are blocks.WINDOWS. The API has no history, so a window that starts before the
+accumulated history gets no number: growth is None until the audience series reaches the window
+start (series.delta), posts, reactions and comments are None until the earliest posts snapshot
+reaches it. Such a window has the hint "history starts {day}, the window is longer": a count for a
+shorter span under the label "90 days" would be a fake. Growth is for exactly w days: no snapshot on
+the window's first day, or a stale series, is None too, with the hint "no snapshot on {day}" or
+"last snapshot: {day}" (blocks.delta_gap). A hole inside the already accumulated post history is a
+different case: posts on both sides of it are known, and the count stays a lower bound with the hint
+"at least".
+The 90-day window fills up by itself: growth after 90 days of daily profile snapshots, posts as soon
+as a snapshot (or a seed with `--max-posts`, see collectors/linkedin.py) covers 90 days.
 """
 from collections import Counter
 from datetime import datetime, timezone
@@ -39,6 +40,7 @@ from urllib.parse import unquote, urlsplit
 
 from .. import series
 from ..ctx import Ctx
+from ..i18n import N_, day_short, t
 from ..timeutil import iso_week, local_date, tz
 from . import (WINDOWS, captured_at, card_base, days_since_post, delta_gap, is_day, post_streak, latest_part, metric,
                no_posts, num, parse_time, posts_in_window, safe_part)
@@ -46,28 +48,28 @@ from . import (WINDOWS, captured_at, card_base, days_since_post, delta_gap, is_d
 SOURCE, TITLE = "linkedin", "LinkedIn"
 PROFILE, POSTS_KEY = "linkedin", "linkedin-posts"
 FOLLOWERS, CONNECTIONS = "followers", "connections"
-SCRAPE_NOTE = "скрейп Apify — может сломаться"
-CONTACTS_NOTE = "подписчиков скрейп не отдаёт — показаны контакты"
-GROWTH, POSTS, REACTIONS, COMMENTS = "прирост", "постов", "реакции", "комментарии"
-PULSE = "реакции, 7 дней"
-BLANK_POST = "пост без текста"
+SCRAPE_NOTE = N_("scraped via Apify: may break")
+CONTACTS_NOTE = N_("the scrape returns no followers: showing connections")
+GROWTH, POSTS, REACTIONS, COMMENTS = N_("growth"), N_("posts"), N_("reactions"), N_("comments")
+PULSE = N_("reactions, 7 days")
+BLANK_POST = N_("post without text")
 TEXT_MAX = 80
-POSTS_MAX = 10                  # = MAX_POSTS сборщика: max_posts снимка, где поля нет
-POSTS_HINT = "не меньше: история постов неполная"
-SHORT_HINT = "история копится с {} — окно длиннее"      # окно начинается раньше накопленной истории
-ALL_HISTORY = datetime.min.replace(tzinfo=timezone.utc)   # начало отрезка необрезанного снимка: он видит всё
+POSTS_MAX = 10                  # = the collector's MAX_POSTS: max_posts of a snapshot without the field
+POSTS_HINT = N_("at least: the post history has gaps")
+SHORT_HINT = N_("history starts {day}, the window is longer")   # the window starts before the history
+ALL_HISTORY = datetime.min.replace(tzinfo=timezone.utc)   # span start of an untruncated snapshot: it sees all
 
 
 class History(NamedTuple):
-    """Копилка постов и её покрытие (_history)."""
-    posts: list[tuple[datetime, dict]]   # посты всех снимков, по одному на метку, новые первыми
-    since: datetime | None               # с какого момента покрытие сплошное до самого свежего снимка
-    first: datetime | None               # самый ранний момент, который видел хоть один снимок
+    """Accumulated posts and their coverage (_history)."""
+    posts: list[tuple[datetime, dict]]   # posts of all snapshots, one per timestamp, newest first
+    since: datetime | None               # from when the coverage is continuous up to the newest snapshot
+    first: datetime | None               # the earliest moment any snapshot has seen
 
 
 def _slug(profile_url) -> str | None:
-    """Публичный идентификатор из адреса профиля (…/in/<slug>/; схема и хост не обязательны),
-    %-коды раскрыты; не строка или сегмента in нет -> None."""
+    """The public identifier from the profile URL (…/in/<slug>/; scheme and host optional), %-codes
+    decoded; not a string or no in segment -> None."""
     if not isinstance(profile_url, str):
         return None
     parts = [part for part in (unquote(p).strip() for p in urlsplit(profile_url.strip()).path.split("/")) if part]
@@ -76,7 +78,7 @@ def _slug(profile_url) -> str | None:
 
 
 def handle(ctx: Ctx) -> str:
-    """Подпись карточки: настройка handle, иначе in/<slug> из profile_url, иначе пусто (страница её не рисует)."""
+    """The card caption: the handle setting, else in/<slug> from profile_url, else empty (the page draws none)."""
     settings = ctx.settings(SOURCE)
     own = settings.get("handle")
     if isinstance(own, str) and own.strip():
@@ -86,7 +88,7 @@ def handle(ctx: Ctx) -> str:
 
 
 def _daily(ctx: Ctx, field: str) -> dict[str, float]:
-    """Счётчик профиля (followers | connections) на закрытие своих суток — снимки linkedin."""
+    """A profile counter (followers | connections) at the close of each local day, from linkedin snapshots."""
     points = []
     for snap in ctx.snapshots(PROFILE):
         data = snap.get("data")
@@ -98,7 +100,7 @@ def _daily(ctx: Ctx, field: str) -> dict[str, float]:
 
 
 def followers_daily(ctx: Ctx) -> dict[str, float]:
-    """Подписчики по дням; скрейп не отдал их ни разу -> {}."""
+    """Followers by day; the scrape never returned them -> {}."""
     return _daily(ctx, FOLLOWERS)
 
 
@@ -107,14 +109,14 @@ def _post_list(data: dict) -> list | None:
 
 
 def _merge(old: dict | None, new: dict) -> dict:
-    """Поля позднего снимка перекрывают ранние, но известное значение неизвестным (None) — нет."""
+    """Fields of a later snapshot override earlier ones, but never a known value with an unknown one (None)."""
     return {**(old or {}), **{key: value for key, value in new.items() if value is not None}}
 
 
 def _continuous_since(spans: list[tuple[datetime, datetime]]) -> datetime | None:
-    """С какого момента покрытие (отрезки снимков) сплошное вплоть до самого свежего снимка;
-    отрезков нет -> None. Сшивка назад от позднего конца: отрезок, не дотянувшийся до уже
-    сшитого начала, — дыра, раньше неё сплошного покрытия нет."""
+    """From when the coverage (snapshot spans) is continuous up to the newest snapshot; no spans ->
+    None. Stitched backwards from the latest end: a span that does not reach the start stitched so
+    far is a hole, and there is no continuous coverage before it."""
     since = None
     for start, end in sorted(spans, key=lambda span: span[1], reverse=True):
         if since is not None and end < since:
@@ -124,23 +126,24 @@ def _continuous_since(spans: list[tuple[datetime, datetime]]) -> datetime | None
 
 
 def _history(ctx: Ctx) -> History | None:
-    """History: копилка постов, начало сплошной истории и самое раннее покрытие; свежего списка
-    нет (blocks.latest_part) -> None.
+    """History: the accumulated posts, the start of the continuous history and the earliest coverage;
+    no fresh list (blocks.latest_part) -> None.
 
-    Копилка — посты всех снимков с разобранной датой, по одному на метку (_merge), новые
-    первыми. В свежем списке посты есть, но ни один не датирован -> None: счётчики неизвестны,
-    а не 0, и датированные посты прошлых снимков этого не отменяют. Пустые списки — «постов
-    нет», накопленное ими не стирается.
+    The accumulated posts are those of all snapshots with a parsed date, one per timestamp (_merge),
+    newest first. The fresh list has posts, but none is dated -> None: the counters are unknown, not
+    0, and dated posts of earlier snapshots do not change that. Empty lists mean "no posts"; they do
+    not erase what has accumulated.
 
-    Покрытие. Снимок видит все посты от своего самого старого до момента съёмки; необрезанный
-    (data.truncated false; поля нет — постов меньше его max_posts) отдал всё, что было, и видит
-    всю историю. Обрезанный без датированных постов видит лишь момент съёмки, пустой — ничего:
-    у профиля с постами пустой ответ — скорее сбой скрейпа. Отрезки сшиваются (_continuous_since): пропуск
-    снимков дольше их охвата (скрейп лежал, кончились кредиты Apify) — дыра, и история сплошная
-    лишь после неё; отрезков нет — None. Самый свежий снимок пустой, а раньше посты были —
-    не покрыт уже правый край: история сплошная лишь с этого снимка, подсказка у всех окон.
-    first — начало самого раннего отрезка: раньше него постов не видел ни один снимок, и окно,
-    которое начинается раньше, счёта не получает (_period); отрезков нет — None."""
+    Coverage. A snapshot sees all posts from its oldest one to the capture time; an untruncated one
+    (data.truncated false; without the field, fewer posts than its max_posts) returned everything
+    there was and sees the whole history. A truncated one without dated posts sees only the capture
+    time, an empty one nothing: for a profile with posts an empty response is more likely a scrape
+    failure. Spans are stitched (_continuous_since): snapshots missing for longer than they cover
+    (the scrape was down, Apify credits ran out) leave a hole, and the history is continuous only
+    after it; no spans -> None. The newest snapshot is empty while earlier ones had posts -> the
+    right edge is not covered: the history is continuous only from that snapshot, every window gets
+    the hint. first is the start of the earliest span: no snapshot saw posts before it, and a window
+    that starts earlier gets no count (_period); no spans -> None."""
     fresh = latest_part(ctx, POSTS_KEY, _post_list)
     if fresh is None:
         return None
@@ -148,7 +151,7 @@ def _history(ctx: Ctx) -> History | None:
     if rows and not any(parse_time(post.get("date")) for post in rows):
         return None
     by_time, spans, last_at = {}, [], None
-    for snap in ctx.snapshots(POSTS_KEY):            # по порядку файла: поздний снимок — последним
+    for snap in ctx.snapshots(POSTS_KEY):            # in file order: the later snapshot comes last
         data = snap.get("data")
         posts = _post_list(data) if isinstance(data, dict) else None
         if posts is None:
@@ -176,138 +179,133 @@ def _history(ctx: Ctx) -> History | None:
 
 
 def _posts(ctx: Ctx) -> list[tuple[datetime, dict]] | None:
-    """Копилка постов _history без границ покрытия."""
+    """The accumulated posts of _history without the coverage bounds."""
     history = _history(ctx)
     return None if history is None else history.posts
 
 
 def post_times(ctx: Ctx) -> list[datetime] | None:
-    """Время публикаций копилки, новые первыми; копилки нет -> None (неизвестно, а не «не постил»).
-    Голые метки не знают, где кончается сплошная история, поэтому «выход контента» берёт
-    у LinkedIn posts_by_week."""
+    """Times of the accumulated posts, newest first; nothing accumulated -> None (unknown, not "did not
+    post"). Bare timestamps do not know where the continuous history ends, so "posting activity" uses
+    posts_by_week for LinkedIn."""
     posts = _posts(ctx)
     return None if posts is None else [ts for ts, _ in posts]
 
 
 def posts_by_week(ctx: Ctx, weeks: list[str]) -> list[int | None]:
-    """Посты копилки по ISO-неделям своих суток (выход контента). Неделя, в которой или раньше которой началась
-    сплошная история (_history: since), — None: постов в ней могло быть больше, а «не знаем» ≠ 0.
-    Копилки нет или покрытие неизвестно (since None) — None на каждую неделю."""
+    """Accumulated posts by ISO week of local days (posting activity). The week in or before which the
+    continuous history starts (_history: since) is None: it may have had more posts, and "unknown" ≠ 0.
+    Nothing accumulated or unknown coverage (since None) -> None for every week."""
     history = _history(ctx)
     if history is None or history.since is None:
         return [None] * len(weeks)
-    first = None if history.since == ALL_HISTORY else iso_week(history.since)   # ALL_HISTORY — снимок отдал все посты
+    first = None if history.since == ALL_HISTORY else iso_week(history.since)   # ALL_HISTORY: all posts seen
     counts = Counter(iso_week(ts) for ts, _ in history.posts)
     return [counts[week] if first is None or week > first else None for week in weeks]
 
 
 def _sum(window: list[dict] | None, field: str) -> int | float | None:
-    """Сумма счётчика по постам окна: постов в окне нет -> 0; у постов окна счётчик неизвестен -> None."""
+    """Sum of a counter over the window's posts: no posts in the window -> 0; the counter unknown for them -> None."""
     if window is None:
         return None
     known = [value for post in window if (value := num(post.get(field))) is not None]
     return None if window and not known else sum(known)
 
 
-def _ddmm(day: str) -> str:
-    """"2026-10-18" -> "18.10" — как подписи дней на странице."""
-    return f"{day[8:10]}.{day[5:7]}"
-
-
 def _growth(daily: dict[str, float], delta, today: str, w: str) -> dict:
-    """Метрика «прирост» окна w: дельта карточки (series.delta — ровно w суток по последний день окон).
-    Дельта неизвестна — подсказка с причиной:
-    - ряд аудитории начинается позже первого дня окна — история ещё копится: подсказка с её началом.
-      Первый день считается от последнего дня окон (series.delta_end): пока сегодняшнего снимка нет,
-      окна кончаются вчера, и сравнение с today − w оставило бы «—» без объяснения;
-    - иначе — blocks.delta_gap: ряд устарел («последний снимок — ДД.ММ») или на первый день окна
-      снимка нет («нет снимка за ДД.ММ»).
-    Ряда нет вовсе (снимков профиля нет, проверка упала) — без подсказки: объяснять нечем."""
+    """The "growth" metric of window w: the card's delta (series.delta, exactly w days up to the last day
+    of the windows). Delta unknown -> a hint with the reason:
+    - the audience series starts after the window's first day, the history is still growing: a hint
+      with its start. The first day counts from the last day of the windows (series.delta_end): until
+      today's snapshot the windows end yesterday, and comparing with today − w would leave "—" unexplained;
+    - otherwise blocks.delta_gap: a stale series ("last snapshot: {day}") or no snapshot on the
+      window's first day ("no snapshot on {day}").
+    No series at all (no profile snapshots, the check failed) -> no hint: nothing to explain it with."""
     if delta is not None:
-        return metric(GROWTH, delta)
+        return metric(t(GROWTH), delta)
     days = [day for day in daily if is_day(day)]
     end = series.delta_end(daily, today)
     if days and end is not None and min(days) > series.date_add(end, -int(w)):
-        return metric(GROWTH, None, SHORT_HINT.format(_ddmm(min(days))))
-    return metric(GROWTH, None, delta_gap(daily, today, int(w)))
+        return metric(t(GROWTH), None, t(SHORT_HINT, day=day_short(min(days))))
+    return metric(t(GROWTH), None, delta_gap(daily, today, int(w)))
 
 
 def _period(history: History | None, growth: dict, today: str, w: str) -> list[dict]:
-    """«За период» w суток: прирост аудитории (готовая метрика _growth), посты с датой своих суток
-    в окне, их реакции и комментарии.
-    - Окно начинается раньше самого раннего покрытия (History.first): посты до него не видел ни
-      один снимок, и сумма была бы числом за меньший срок — посты, реакции и комментарии None,
-      у счёта подсказка с началом истории.
-    - Окно начинается раньше сплошной истории (дыра между снимками или непокрытый правый край) —
-      постов могло быть больше: счёт — нижняя граница, подсказка у счёта.
-    Покрытия нет вовсе (одни пустые снимки) — постов нет, без подсказки."""
+    """The period of w days: audience growth (the ready _growth metric), posts whose local date is in
+    the window, their reactions and comments.
+    - The window starts before the earliest coverage (History.first): no snapshot saw posts before
+      it, and the sum would be a number for a shorter span, so posts, reactions and comments are
+      None, and the count has a hint with the history start.
+    - The window starts before the continuous history (a hole between snapshots or an uncovered
+      right edge): there may have been more posts, so the count is a lower bound, with a hint.
+    No coverage at all (only empty snapshots) -> no posts, no hint."""
     posts, since, first = history if history is not None else (None, None, None)
     start = datetime.fromisoformat(series.date_range(today, int(w))[0]).replace(tzinfo=tz())
     if posts is not None and first is not None and first > start:
-        return [growth, metric(POSTS, None, SHORT_HINT.format(_ddmm(local_date(first)))),
-                metric(REACTIONS, None), metric(COMMENTS, None)]
+        return [growth, metric(t(POSTS), None, t(SHORT_HINT, day=day_short(local_date(first)))),
+                metric(t(REACTIONS), None), metric(t(COMMENTS), None)]
     window = None if posts is None else posts_in_window(posts, today, int(w))
     short = window is not None and since is not None and since > start
     return [growth,
-            metric(POSTS, None if window is None else len(window), POSTS_HINT if short else None),
-            metric(REACTIONS, _sum(window, "reactions")),
-            metric(COMMENTS, _sum(window, "comments"))]
+            metric(t(POSTS), None if window is None else len(window), t(POSTS_HINT) if short else None),
+            metric(t(REACTIONS), _sum(window, "reactions")),
+            metric(t(COMMENTS), _sum(window, "comments"))]
 
 
 def _empty_period(growth: dict) -> list[dict]:
-    return [growth, metric(POSTS, None), metric(REACTIONS, None), metric(COMMENTS, None)]
+    return [growth, metric(t(POSTS), None), metric(t(REACTIONS), None), metric(t(COMMENTS), None)]
 
 
 def _pulse(posts: list[tuple[datetime, dict]] | None, today: str) -> dict:
-    """Реакции на посты с датой в последних 7 сутках."""
-    return metric(PULSE, _sum(None if posts is None else posts_in_window(posts, today, 7), "reactions"))
+    """Reactions to posts dated within the last 7 days."""
+    return metric(t(PULSE), _sum(None if posts is None else posts_in_window(posts, today, 7), "reactions"))
 
 
 def _text(post: dict) -> str:
     text = post.get("text")
-    return (text.strip() if isinstance(text, str) else "")[:TEXT_MAX] or BLANK_POST
+    return (text.strip() if isinstance(text, str) else "")[:TEXT_MAX] or t(BLANK_POST)
 
 
 def recent_posts(ctx: Ctx, n: int = 5) -> list[dict] | dict:
-    """Последние n постов (Post): свой текст ≤ 80, реакции, комментарии. Ссылки нет: в снимке её
-    не хранят. Постов нет ни в одном снимке (или ни один не датирован) -> плитка no_posts():
-    неизвестно, а не «постов нет»."""
+    """The latest n posts (Post): your own text ≤ 80, reactions, comments. No link: the snapshot does
+    not keep one. No posts in any snapshot (or none dated) -> the no_posts() tile: unknown, not
+    "no posts"."""
     posts = _posts(ctx)
     if posts is None:
         return no_posts()
-    return [{"date": ts.isoformat(timespec="seconds"),       # Z -> +00:00: Safari не разбирает иное
+    return [{"date": ts.isoformat(timespec="seconds"),       # Z -> +00:00: Safari parses nothing else
              "text": _text(post),
              "url": None,
-             "metrics": [metric(REACTIONS, num(post.get("reactions"))),
-                         metric(COMMENTS, num(post.get("comments")))]}
+             "metrics": [metric(t(REACTIONS), num(post.get("reactions"))),
+                         metric(t(COMMENTS), num(post.get("comments")))]}
             for ts, post in posts[:n]]
 
 
 def card(ctx: Ctx, daily: dict[str, float]) -> dict:
-    """Card LinkedIn: аудитория (подписчики, иначе контакты с пометкой), «за период» (прирост,
-    постов, реакции, комментарии), пульс (реакции за 7 дней), дни с поста, свежесть, пометка о
-    скрейпе. Второстепенные части — через safe_part: сбой одной не делает плитку ошибки.
-    «За период» — на каждое окно WINDOWS; окно длиннее накопленной истории — None с подсказкой
-    (_growth, _period), а не число за меньший срок; прирост, неизвестный по другой причине, — тоже
-    с подсказкой (_growth).
+    """The LinkedIn card: audience (followers, else connections with a note), the period (growth,
+    posts, reactions, comments), the pulse (reactions over 7 days), days since a post, freshness, the
+    scrape note. Secondary parts go through safe_part: one failing does not make an error tile.
+    The period is built for each window of WINDOWS; a window longer than the accumulated history is
+    None with a hint (_growth, _period), not a number for a shorter span; growth unknown for another
+    reason has a hint too (_growth).
 
-    Пустой daily ещё не значит «подписчиков нет»: render передаёт {} и при сбое своего
-    followers_daily. Поэтому карточка проверяет снимки сама; контакты — только если подписчиков
-    нет ни в одном снимке, а упавшая проверка (None) — «неизвестно», без контактов и пометки."""
+    An empty daily does not yet mean "no followers": render passes {} also when its own
+    followers_daily fails. So the card checks the snapshots itself; connections only if no snapshot
+    has followers, and a failed check (None) means "unknown": no connections and no note."""
     followers = daily or safe_part(followers_daily, ctx)
     no_followers = isinstance(followers, dict) and not followers
     contacts = (safe_part(_daily, ctx, CONNECTIONS) or {}) if no_followers else {}
     audience = followers or contacts
     c = card_base(TITLE, safe_part(handle, ctx) or "", audience, ctx.today)
     if contacts:
-        c["notes"].append(CONTACTS_NOTE)
+        c["notes"].append(t(CONTACTS_NOTE))
     history = safe_part(_history, ctx)
     posts = None if history is None else history.posts
     for w in WINDOWS:
-        growth = safe_part(_growth, audience, c["delta"][w], ctx.today, w) or metric(GROWTH, c["delta"][w])
+        growth = safe_part(_growth, audience, c["delta"][w], ctx.today, w) or metric(t(GROWTH), c["delta"][w])
         c["period"][w] = safe_part(_period, history, growth, ctx.today, w) or _empty_period(growth)
-    c["pulse"] = safe_part(_pulse, posts, ctx.today) or metric(PULSE, None)
-    c["notes"].append(SCRAPE_NOTE)
+    c["pulse"] = safe_part(_pulse, posts, ctx.today) or metric(t(PULSE), None)
+    c["notes"].append(t(SCRAPE_NOTE))
     c["days_since_post"] = safe_part(days_since_post, posts, ctx.today)
     c["streak"] = safe_part(post_streak, posts, ctx.today)
     c["captured_at"] = safe_part(captured_at, ctx, PROFILE, POSTS_KEY)

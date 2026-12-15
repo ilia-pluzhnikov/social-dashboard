@@ -1,47 +1,48 @@
-"""Сборщик Telegram-канала: подписчики (режим count) и статистика канала (режим stats).
+"""Telegram channel collector: subscribers (count mode) and channel statistics (stats mode).
 
-    python collectors/telegram.py count --creds secrets/telegram.json --session secrets/telegram --channel имя_канала
-    python collectors/telegram.py stats --creds secrets/telegram.json --session secrets/telegram --channel имя_канала
+    python collectors/telegram.py count --creds secrets/telegram.json --session secrets/telegram --channel channel_name
+    python collectors/telegram.py stats --creds secrets/telegram.json --session secrets/telegram --channel channel_name
 
-Сборщик ходит в Telegram от вашего аккаунта через Telethon: статистику канала Telegram отдаёт
-аккаунту администратора, а не боту.
-  --creds    JSON {"api_id": число, "api_hash": строка} — ключи приложения с my.telegram.org;
-  --session  путь файла сессии без расширения: Telethon сам допишет .session. Файл создаёт
-             collectors/tg_login.py — разовый вход по номеру и коду из Telegram;
-  --channel  публичное имя канала (можно с @ или ссылкой t.me/…).
-api_id и api_hash не печатаются ни в stdout, ни в stderr.
+The collector talks to Telegram as your account through Telethon: Telegram gives channel statistics
+to an admin account, not to a bot.
+  --creds    JSON {"api_id": number, "api_hash": string}: the app keys from my.telegram.org;
+  --session  path of the session file without the extension: Telethon adds .session itself. The file
+             is created by collectors/tg_login.py, a one-time sign-in with your number and a Telegram code;
+  --channel  the channel's public name (@name or a t.me/… link work too).
+api_id and api_hash are never printed to stdout or stderr.
 
     count   GetFullChannelRequest -> data {"participants"}, source "telegram"
-    stats   stats.GetBroadcastStats (+ LoadAsyncGraph для асинхронных графиков) и посты за
-            POSTS_DAYS суток -> data {"graphs", "views_per_post", "posts"}, source "telegram-stats"
+    stats   stats.GetBroadcastStats (+ LoadAsyncGraph for async graphs) and posts of the last
+            POSTS_DAYS days -> data {"graphs", "views_per_post", "posts"}, source "telegram-stats"
 
-Глубину графиков выбирает Telegram: у stats.getBroadcastStats нет параметра диапазона дат (только
-channel и dark, core.telegram.org/method/stats.getBroadcastStats), и запросить больше нельзя. Поэтому
-каждый суточный снимок несёт графики целиком: блок страницы (socialdash/blocks/telegram.py) продолжает
-свежий график в прошлое днями из прежних снимков, и история переживает окно API — так копятся
-180 суток, нужные для сравнения окна 90 дней с прошлыми 90.
+Telegram decides how far back the graphs go: stats.getBroadcastStats has no date range parameter (only
+channel and dark, core.telegram.org/method/stats.getBroadcastStats), so you cannot ask for more. That is
+why every daily snapshot carries the whole graphs: the page block (socialdash/blocks/telegram.py) extends
+the fresh graph into the past with days from earlier snapshots, and history outlives the API window.
+This is how the 180 days needed to compare the 90-day window with the previous 90 build up.
 
-Частичные отказы — в errors, снимок отдаётся (exit 0):
-- упавший график, views_per_post или посты -> errors[часть];
-- статистика аккаунту недоступна (can_view_stats = false: он не администратор с доступом к
-  статистике или Telegram её этому каналу не даёт) -> errors["stats"], графиков нет, а посты
-  собираются: публичные посты видны любому аккаунту, и страница всё равно покажет последние
-  публикации, дни с поста и серию.
-Exit 1 — не вошли, нет ключей или файла сессии, канал не найден, нет participants_count или не
-ответил сам GetFullChannel / GetBroadcastStats: это ядро режима, и отказ виден в status и health.
+Partial failures go to errors, and the snapshot is still printed (exit 0):
+- a failed graph, views_per_post or posts -> errors[part];
+- statistics not available to the account (can_view_stats = false: it is not an admin with access to
+  statistics, or Telegram does not give them to this channel) -> errors["stats"], no graphs, but posts
+  are collected: public posts are visible to any account, and the page still shows the latest posts,
+  days since the last post and the streak.
+Exit 1: not signed in, no key file or session file, channel not found, no participants_count, or
+GetFullChannel / GetBroadcastStats itself failed: that is the core of the mode, and the failure shows in
+status and health.
 
-Сроки. `timeout` клиента Telethon держит только соединение, поэтому каждый вызов ещё ограничен
-asyncio.wait_for, а все вместе — общим сроком BUDGET[режим]: сборщик выходит раньше, чем раннер
-убьёт его по сроку задания (socialdash/jobs.py), и успевает выдать частичный снимок. FloodWait до
-FLOOD_SLEEP секунд Telethon пережидает сам (время всё равно держит BUDGET), более длинный сразу
-идёт в errors с секундами.
+Time limits. The Telethon client's `timeout` covers only the connection, so every call is also limited by
+asyncio.wait_for, and all of them together by the overall BUDGET[mode]: the collector exits before the
+runner kills it at the job's timeout (socialdash/jobs.py) and still prints a partial snapshot. Telethon
+waits out a FloodWait of up to FLOOD_SLEEP seconds itself (BUDGET still bounds the time); a longer one goes
+straight to errors with its seconds.
 
-Файл сессии — SQLite: два процесса с одной сессией мешают друг другу (database is locked).
-Вручную сборщик запускайте через `run.py one telegram-stats` (Python из .venv): он берёт тот же
-замок, что и планы. Прямой запуск файла и tg_login.py — только пока `run.py` не идёт.
+The session file is SQLite: two processes on one session get in each other's way (database is locked).
+Run the collector by hand with `run.py one telegram-stats` (Python from .venv): it takes the same lock as
+the plans. Run this file directly, or tg_login.py, only while `run.py` is not running.
 
-Тексты ошибок уходят в status.json и на страницу, поэтому файлы ключей и сессии в них названы
-только именем, без папок: путь целиком показал бы имя пользователя ОС.
+Error texts go to status.json and to the page, so they name the key and session files without folders:
+the full path would show the OS user name.
 """
 import argparse
 import asyncio
@@ -54,37 +55,37 @@ from datetime import datetime, timedelta, timezone
 
 SOURCES = {"count": "telegram", "stats": "telegram-stats"}
 SESSION_EXT = ".session"
-# Python окружения из корня репозитория — для подсказок: голого python в macOS и Linux часто нет,
-# а в Windows это глобальный Python без telethon
+# The environment's Python from the repo root, for hints: bare python is often missing on macOS and Linux,
+# and on Windows it is the global Python without telethon
 VENV_PYTHON = r".venv\Scripts\python.exe" if os.name == "nt" else ".venv/bin/python"
 LOGIN_HINT = f"{VENV_PYTHON} collectors/tg_login.py --creds … --session …"
-NO_TELETHON = ("нет библиотеки telethon — запускайте Python из .venv; поставить в него: "
+NO_TELETHON = ("telethon is not installed: run Python from .venv; to install it there: "
                f"{VENV_PYTHON} -m pip install -r requirements.txt")
-NOT_AUTHORIZED = f"сессия Telegram не авторизована — войдите: {LOGIN_HINT}"
-SESSION_LOCKED = "файл сессии занят другим процессом (database is locked) — повторите, когда он закончит"
-STATS_UNAVAILABLE = ("статистика недоступна (can_view_stats = false): нужен админ с доступом "
-                     "к статистике, и не всем каналам Telegram её даёт")
-CREDS_FORMAT = 'в файле ключей нужны "api_id" (число) и "api_hash" (строка) с my.telegram.org'
-# ключ снимка -> поле stats.BroadcastStats
+NOT_AUTHORIZED = f"the Telegram session is not authorized; sign in with {LOGIN_HINT}"
+SESSION_LOCKED = "the session file is in use by another process (database is locked); try again when it finishes"
+STATS_UNAVAILABLE = ("statistics unavailable (can_view_stats = false): needs an admin with stats access, "
+                     "and not every channel gets them")
+CREDS_FORMAT = 'the key file needs "api_id" (a number) and "api_hash" (a string) from my.telegram.org'
+# snapshot key -> stats.BroadcastStats field
 GRAPHS = {"growth": "growth_graph", "followers": "followers_graph",
           "interactions": "interactions_graph", "sources": "new_followers_by_source_graph"}
 POST_KEYS = ("id", "date", "views", "forwards", "reactions", "text")
-WINDOWS = ("7", "30", "90")  # окна страницы — копия socialdash.blocks.WINDOWS: сборщик пакет не импортирует
-# Посты — на сутки дольше самого длинного окна. Окно в 90 своих суток начинается в полночь 89 суток
-# назад и покрыто и так, но выход контента по 13 ISO-неделям (91 сутки) начинается до 90 суток назад:
-# без лишних суток его первая неделя теряла бы посты, вышедшие раньше времени суточного снимка.
+WINDOWS = ("7", "30", "90")  # page windows, a copy of socialdash.blocks.WINDOWS: the collector imports no package
+# Posts: one day longer than the longest window. The 90-day local window starts at midnight 89 days ago
+# and is covered anyway, but posting activity over 13 ISO weeks (91 days) starts more than 90 days ago:
+# without the extra day its first week would lose posts published before the time of the daily snapshot.
 POSTS_DAYS = max(int(w) for w in WINDOWS) + 1
-TEXT_MAX = 80               # страница показывает 80 символов; посты повторяются в каждом снимке
-CLIENT_TIMEOUT = 20         # Telethon: срок на соединение
-CONNECT_TIMEOUT = 60        # connect целиком: до трёх попыток по CLIENT_TIMEOUT
-REQUEST_TIMEOUT = 30        # один запрос
-POSTS_TIMEOUT = 60          # перебор постов за POSTS_DAYS суток: несколько GetHistory
-BUDGET = {"count": 80, "stats": 240}   # секунд на всю сеть; срок задания у раннера больше (socialdash/jobs.py)
-FLOOD_SLEEP = 5             # FloodWait до 5 с переждать: иначе короткий флуд — отказ на весь час
+TEXT_MAX = 80               # the page shows 80 characters; posts repeat in every snapshot
+CLIENT_TIMEOUT = 20         # Telethon: time limit for the connection
+CONNECT_TIMEOUT = 60        # the whole connect: up to three attempts of CLIENT_TIMEOUT
+REQUEST_TIMEOUT = 30        # one request
+POSTS_TIMEOUT = 60          # walking the posts of POSTS_DAYS days: several GetHistory calls
+BUDGET = {"count": 80, "stats": 240}   # seconds for all network calls; the job timeout is longer (socialdash/jobs.py)
+FLOOD_SLEEP = 5             # wait out a FloodWait of up to 5 s: otherwise a short flood fails the whole hour
 
 
 def scrub_error(e) -> str:
-    """Тип + HTTP-код + error.message из JSON-ответа. Никогда str(e): там URL."""
+    """Type + HTTP code + error.message from the JSON response. Never str(e): it holds the URL."""
     resp = getattr(e, "response", None)
     if resp is not None:
         try:
@@ -101,17 +102,17 @@ def emit(source: str, data: dict, errors: dict) -> None:
 
 
 class Reported(Exception):
-    """Наш отказ с безопасным текстом (имя поля, текст StatsGraphError) — его можно печатать."""
+    """Our own failure with a safe text (a field name, the StatsGraphError text): safe to print."""
 
 
 def tg_error(e) -> str:
-    """Текст ошибки для errors/stderr: тип и секунды FloodWait, текст исключения Telethon не берём."""
+    """Error text for errors/stderr: the type and FloodWait seconds, never the Telethon exception text."""
     if isinstance(e, Reported):
         return str(e)[:200]
     if isinstance(e, sqlite3.OperationalError) and "locked" in str(e):
         return SESSION_LOCKED
     seconds = getattr(e, "seconds", None)
-    return scrub_error(e) + (f" (подождать {seconds} с)" if seconds else "")
+    return scrub_error(e) + (f" (wait {seconds} s)" if seconds else "")
 
 
 def _int(value):
@@ -123,46 +124,46 @@ def _num(value):
 
 
 def load_creds(path: str) -> tuple[int, str]:
-    """Файл ключей -> (api_id, api_hash). Текст отказа не цитирует содержимое файла и называет
-    файл только именем. Файл читается байтами: json сам узнаёт UTF-8 с BOM и без, UTF-16 и
-    UTF-32 — так пишут Блокнот и PowerShell 5.1."""
+    """Key file -> (api_id, api_hash). The refusal text never quotes the file and names it without
+    folders. The file is read as bytes: json itself recognizes UTF-8 with and without BOM, UTF-16 and
+    UTF-32, which is what Notepad and PowerShell 5.1 write."""
     try:
         with open(path, "rb") as fh:
             creds = json.load(fh)
     except FileNotFoundError:
-        raise Reported(f"нет файла ключей {os.path.basename(path)}") from None
-    except (OSError, ValueError) as e:      # ValueError — не JSON или не Юникод
-        raise Reported(f"файл ключей не прочитан: {type(e).__name__}") from None
+        raise Reported(f"key file {os.path.basename(path)} not found") from None
+    except (OSError, ValueError) as e:      # ValueError: not JSON or not Unicode
+        raise Reported(f"cannot read the key file: {type(e).__name__}") from None
     if not isinstance(creds, dict):
         raise Reported(CREDS_FORMAT)
     api_id, api_hash = creds.get("api_id"), creds.get("api_hash")
     if isinstance(api_id, str) and api_id.strip().isascii() and api_id.strip().isdecimal():
-        api_id = int(api_id)                # число с my.telegram.org часто копируют в кавычках
+        api_id = int(api_id)                # the number from my.telegram.org is often pasted in quotes
     if _int(api_id) is None or api_id <= 0 or not isinstance(api_hash, str) or not api_hash.strip():
         raise Reported(CREDS_FORMAT)
     return api_id, api_hash.strip()
 
 
 def parse_graph(raw: str) -> dict[str, dict[str, float]]:
-    """StatsGraph.json.data (формат Telegram charts) -> {имя серии: {UTC-дата x/1000: значение}}.
+    """StatsGraph.json.data (Telegram charts format) -> {series name: {UTC date of x/1000: value}}.
 
-    Имя серии — из names (нет — ключ столбца); null-точки пропускаются. Нет столбца x -> ValueError.
+    The series name comes from names (none -> the column key); null points are skipped. No x column -> ValueError.
     """
     obj = json.loads(raw)
     columns = [col for col in obj.get("columns") or [] if isinstance(col, list) and col]
     names = obj.get("names") or {}
     xs = next((col[1:] for col in columns if col[0] == "x"), None)
     if xs is None:
-        raise ValueError("в графике нет столбца x")
+        raise ValueError("the graph has no x column")
     days = [datetime.fromtimestamp(x / 1000, timezone.utc).strftime("%Y-%m-%d") for x in xs]
     return {names.get(col[0], col[0]): {day: value for day, value in zip(days, col[1:]) if _num(value) is not None}
             for col in columns if col[0] != "x"}
 
 
 def post_row(m) -> dict:
-    """Message -> строка поста до склейки альбомов; служебное (MessageService) помечено service.
+    """Message -> a post row before albums are merged; a service message (MessageService) is marked service.
 
-    Поля через getattr: у служебного сообщения части полей может не быть.
+    Fields through getattr: a service message may lack some of them.
     """
     results = getattr(getattr(m, "reactions", None), "results", None) or []
     return {"id": m.id, "grouped_id": getattr(m, "grouped_id", None), "date": m.date.isoformat(),
@@ -178,10 +179,10 @@ def _max(values):
 
 
 def collapse_albums(rows: list[dict]) -> list[dict]:
-    """Служебные выкинуть, альбом (общий grouped_id) — одна публикация, по возрастанию id.
+    """Drops service messages; an album (a shared grouped_id) is one post; ascending id.
 
-    id и date — первого кадра; views/forwards/reactions — max по кадрам (одна публикация,
-    а не сумма); text — первый непустой. В строках остаются только POST_KEYS.
+    id and date come from the first item; views/forwards/reactions are the max over the items (one post,
+    not a sum); text is the first non-empty one. Rows keep only POST_KEYS.
     """
     groups: dict[tuple, list[dict]] = {}
     for row in rows:
@@ -205,8 +206,8 @@ def collapse_albums(rows: list[dict]) -> list[dict]:
 
 
 class Budget:
-    """Общий срок на работу с сетью: вызов ждёт не дольше cap (по умолчанию REQUEST_TIMEOUT,
-    читается при вызове) и не дольше остатка срока."""
+    """Overall time limit for network work: a call waits no longer than cap (REQUEST_TIMEOUT by default,
+    read at call time) and no longer than the time left."""
 
     def __init__(self, seconds: float):
         self.end = time.monotonic() + seconds
@@ -215,18 +216,18 @@ class Budget:
         left = min(REQUEST_TIMEOUT if cap is None else cap, self.end - time.monotonic())
         if left <= 0:
             if asyncio.iscoroutine(aw):
-                aw.close()          # не запущена — закрыть, чтобы не было «never awaited»
+                aw.close()          # never started: close it to avoid "never awaited"
             raise TimeoutError
         return await asyncio.wait_for(aw, left)
 
 
 def stats_caller(client, errors, budget: Budget):
-    """Вызов запроса статистики в срок budget.
+    """Calls a statistics request within budget.
 
-    Статистика канала может жить в другом DC: тогда Telegram отвечает
-    StatsMigrateError, и запрос, а за ним все следующие (LoadAsyncGraph), идут через
-    exported sender этого DC. Это приватный API Telethon (так же делает его
-    client.get_stats), поэтому версия Telethon в requirements.txt закреплена.
+    Channel statistics may live in another DC: then Telegram answers StatsMigrateError, and that
+    request and all the following ones (LoadAsyncGraph) go through the exported sender of that DC.
+    This is Telethon's private API (its client.get_stats does the same), so the Telethon version
+    in requirements.txt is pinned.
     """
     dc = None
 
@@ -250,40 +251,40 @@ def stats_caller(client, errors, budget: Budget):
 
 
 async def load_graph(call, tl, graph, field: str) -> dict:
-    """Поле BroadcastStats -> parse_graph; асинхронный график догружается LoadAsyncGraphRequest."""
+    """BroadcastStats field -> parse_graph; an async graph is loaded with LoadAsyncGraphRequest."""
     if graph is None:
-        raise Reported(f"нет поля {field}")
+        raise Reported(f"no {field} field")
     if isinstance(graph, tl.types.StatsGraphAsync):
         graph = await call(tl.functions.stats.LoadAsyncGraphRequest(graph.token))
     if isinstance(graph, tl.types.StatsGraphError):
         raise Reported(f"StatsGraphError: {graph.error}")
     if not isinstance(graph, tl.types.StatsGraph):
-        raise Reported(f"{field}: неожиданный тип {type(graph).__name__}")
+        raise Reported(f"{field}: unexpected type {type(graph).__name__}")
     return parse_graph(graph.json.data)
 
 
 def views_per_post(stats) -> dict:
-    """StatsAbsValueAndPrev охвата поста -> {"current", "previous"}; нет чисел -> Reported."""
+    """StatsAbsValueAndPrev of post reach -> {"current", "previous"}; no numbers -> Reported."""
     vpp = getattr(stats, "views_per_post", None)
     current, previous = _num(getattr(vpp, "current", None)), _num(getattr(vpp, "previous", None))
     if current is None or previous is None:
-        raise Reported("нет поля views_per_post")
+        raise Reported("no views_per_post field")
     return {"current": current, "previous": previous}
 
 
 async def resolve(client, budget: Budget, channel: str):
-    """Имя канала -> input entity; такого канала нет -> Reported с подсказкой, где поправить имя."""
+    """Channel name -> input entity; no such channel -> Reported with a hint where to fix the name."""
     try:
         return await budget(client.get_input_entity(channel))
     except Exception as e:
-        # ValueError — Telethon не нашёл сущность; Username*Error — Telegram не знает такого имени
+        # ValueError: Telethon found no entity; Username*Error: Telegram knows no such name
         if isinstance(e, ValueError) or type(e).__name__ in ("UsernameNotOccupiedError", "UsernameInvalidError"):
-            raise Reported(f"канал «{channel[:64]}» не найден — проверьте sources.telegram.channel") from None
+            raise Reported(f'channel "{channel[:64]}" not found; check sources.telegram.channel') from None
         raise
 
 
 async def fetch_posts(client, channel, now: datetime) -> list[dict]:
-    """Посты за POSTS_DAYS суток (новые первыми, перебор встаёт на первом старше окна), склеенные."""
+    """Posts of the last POSTS_DAYS days (newest first, the walk stops at the first older one), merged."""
     cutoff = now - timedelta(days=POSTS_DAYS)
     rows = []
     async for m in client.iter_messages(channel):
@@ -298,7 +299,7 @@ async def collect_count(client, tl, budget: Budget, channel: str) -> tuple[dict,
     full = await budget(client(tl.functions.channels.GetFullChannelRequest(entity)))
     count = _int(getattr(getattr(full, "full_chat", None), "participants_count", None))
     if count is None:
-        raise Reported("нет поля full_chat.participants_count")
+        raise Reported("no full_chat.participants_count field")
     return {"participants": count}, {}
 
 
@@ -307,12 +308,12 @@ async def collect_stats(client, tl, budget: Budget, channel: str, now: datetime)
     full = await budget(client(tl.functions.channels.GetFullChannelRequest(entity)))
     data: dict = {"graphs": {name: None for name in GRAPHS}, "views_per_post": None, "posts": None}
     errors: dict = {}
-    # флаг ставит сам Telegram; нет поля (не канал) — пусть ответит GetBroadcastStats
+    # Telegram sets the flag itself; no field (not a channel): let GetBroadcastStats answer
     if getattr(getattr(full, "full_chat", None), "can_view_stats", None) is False:
         errors["stats"] = STATS_UNAVAILABLE
     else:
         call = stats_caller(client, tl.errors, budget)
-        stats = await call(tl.functions.stats.GetBroadcastStatsRequest(entity, dark=True))   # сбой -> exit 1
+        stats = await call(tl.functions.stats.GetBroadcastStatsRequest(entity, dark=True))   # failure -> exit 1
         for name, field in GRAPHS.items():
             try:
                 data["graphs"][name] = await load_graph(call, tl, getattr(stats, field, None), field)
@@ -330,7 +331,7 @@ async def collect_stats(client, tl, budget: Budget, channel: str, now: datetime)
 
 
 async def run(mode: str, client, tl, channel: str) -> int:
-    """Один прогон на открытом клиенте; сессия закрывается всегда."""
+    """One run on an open client; the session is always closed."""
     budget = Budget(BUDGET[mode])
     try:
         await budget(client.connect(), cap=CONNECT_TIMEOUT)
@@ -351,26 +352,28 @@ async def run(mode: str, client, tl, channel: str) -> int:
 
 
 def session_file(session: str) -> str:
-    """Путь, который откроет Telethon: он дописывает .session, если его нет."""
+    """The path Telethon opens: it appends .session if it is missing."""
     return session if session.endswith(SESSION_EXT) else session + SESSION_EXT
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    """Аргументы; без обязательного флага или с пустым именем канала -> SystemExit(2) и usage в stderr."""
-    p = argparse.ArgumentParser(prog="telegram.py", description="Сборщик Telegram-канала для дашборда")
-    p.add_argument("mode", choices=tuple(SOURCES), help="count — подписчики; stats — статистика и посты")
-    p.add_argument("--creds", required=True, help='JSON-файл {"api_id": …, "api_hash": …} с my.telegram.org')
-    p.add_argument("--session", required=True, help="файл сессии без расширения .session (создаёт tg_login.py)")
-    p.add_argument("--channel", required=True, help="публичное имя канала")
+    """Arguments; a missing required flag or an empty channel name -> SystemExit(2) and usage on stderr."""
+    p = argparse.ArgumentParser(prog="telegram.py", description="Telegram channel collector for the dashboard")
+    p.add_argument("mode", choices=tuple(SOURCES), help="count: subscribers; stats: statistics and posts")
+    p.add_argument("--creds", required=True, help='JSON file {"api_id": …, "api_hash": …} from my.telegram.org')
+    p.add_argument("--session", required=True,
+                   help="session file without the .session extension (tg_login.py creates it)")
+    p.add_argument("--channel", required=True, help="the channel's public name")
     args = p.parse_args(argv)
     args.channel = args.channel.strip()
     if not args.channel:
-        p.error("--channel: пустое имя канала")
+        p.error("--channel: empty channel name")
     return args
 
 
 def _utf8_output() -> None:
-    """Русский текст в перенаправленный вывод Windows: без этого кодовая страница роняет print."""
+    """Non-ASCII text (post texts, channel names) in redirected Windows output: without this the code
+    page breaks print."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -380,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     _utf8_output()
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
-    except SystemExit as e:          # argparse уже напечатал usage в stderr
+    except SystemExit as e:          # argparse has already printed usage to stderr
         return e.code if isinstance(e.code, int) else 2
     try:
         api_id, api_hash = load_creds(args.creds)
@@ -388,12 +391,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"creds: {e}", file=sys.stderr)
         return 1
     path = session_file(args.session)
-    name = os.path.basename(path)    # в ошибке — только имя: путь целиком показал бы имя пользователя ОС
-    if not os.path.isfile(path):     # иначе Telethon молча создаст пустую сессию без входа
-        print(f"нет файла сессии {name} — сначала войдите: {LOGIN_HINT}", file=sys.stderr)
+    name = os.path.basename(path)    # only the name in errors: the full path would show the OS user name
+    if not os.path.isfile(path):     # otherwise Telethon silently creates an empty, signed-out session
+        print(f"session file {name} not found; sign in first: {LOGIN_HINT}", file=sys.stderr)
         return 1
     try:
-        import telethon as tl        # здесь, а не наверху: тесты грузят модуль без telethon
+        import telethon as tl        # here, not at the top: tests load the module without telethon
     except ImportError:
         print(NO_TELETHON, file=sys.stderr)
         return 1
@@ -401,8 +404,8 @@ def main(argv: list[str] | None = None) -> int:
         client = tl.TelegramClient(args.session, api_id, api_hash, receive_updates=False,
                                    timeout=CLIENT_TIMEOUT, request_retries=2, connection_retries=2,
                                    flood_sleep_threshold=FLOOD_SLEEP)
-    except Exception as e:           # сессия открывается сразу: занята другим процессом или испорчена
-        print(f"сессия {name}: {tg_error(e)}", file=sys.stderr)
+    except Exception as e:           # the session opens at once: in use by another process or corrupt
+        print(f"session {name}: {tg_error(e)}", file=sys.stderr)
         return 1
     return asyncio.run(run(args.mode, client, tl, args.channel))
 

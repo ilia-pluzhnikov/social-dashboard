@@ -1,56 +1,58 @@
-"""Threads: подписчики, просмотры по дням, реакции и клики за 7, 30 и 90 суток — сборщик дашборда.
+"""Threads: followers, views by day, reactions and clicks over 7, 30 and 90 days: a dashboard collector.
 
     python collectors/threads_insights.py --creds secrets/threads.json [--utc-offset 3]
 
-Задание `threads`, раз в сутки. Файл ключей — JSON:
+The `threads` job, once a day. The key file is JSON:
 
     {"access_token": "...", "user_id": "...", "obtained_at": 1790000000, "expires_in": 5184000}
 
-obtained_at (epoch-секунды или ISO) и expires_in (секунды) необязательны: по ним считается срок
-токена. Без них срок неизвестен, и токен продлевается первым же прогоном.
+obtained_at (epoch seconds or ISO) and expires_in (seconds) are optional: they give the token's expiry.
+Without them the expiry is unknown, and the very first run renews the token.
 
-Запросы к Threads API по порядку:
-- продление токена (GET /refresh_access_token), если до конца срока меньше REFRESH_BEFORE_DAYS
-  суток или срок неизвестен. Долгоживущий токен живёт 60 суток; продлить можно токен старше суток.
-  Продлённый токен записывается в тот же файл ключей атомарно (tmp в папке ключей и os.replace,
-  прочие поля целы), поэтому токен не истекает, пока дашборд запускается хотя бы раз в 60 суток.
-  Сбой продления — errors["token"], работа идёт на прежнем токене. Сбой записи (нет права писать
-  в папку ключей) — тоже errors["token"]: этот прогон идёт на новом токене, а срок в снимке — у
-  токена, который лежит в файле, иначе здоровье показало бы срок токена, которого нигде нет;
-- GET /{user_id}/threads_insights?metric=followers_count — без since/until: для этой метрики API
-  их не принимает, история подписчиков задним числом не отдаётся и копится только снимками. Идёт
-  первым из запросов данных: окна можно запросить снова, а пропущенное число подписчиков — нет;
-- по GET threads_insights с since/until на каждое окно WINDOW_DAYS (7, 30, 90 суток до текущего
-  момента): суммы реакций и кликов за окно и просмотры по дням;
-- GET threads_insights?metric=views за HISTORY_DAYS суток — просмотры по дням: изменение
-  окна 90 к прошлым 90 суткам требует 180 полных суток. Ряд идёт кусками не длиннее MAX_SPAN_DAYS
-  стык в стык (history_spans);
-- GET /me?fields=id,username — имя аккаунта для карточки.
+Requests to the Threads API, in order:
+- token renewal (GET /refresh_access_token) if fewer than REFRESH_BEFORE_DAYS days are left or the
+  expiry is unknown. A long-lived token lives 60 days; a token older than a day can be renewed. The
+  renewed token is written to the same key file atomically (tmp in the keys folder and os.replace,
+  other fields kept), so the token never expires while the dashboard runs at least once in 60 days.
+  A failed renewal -> errors["token"], the run goes on with the old token. A failed write (no right to
+  write to the keys folder) -> errors["token"] too: this run uses the new token, and the snapshot
+  carries the expiry of the token in the file, otherwise health would show the expiry of a token kept
+  nowhere;
+- GET /{user_id}/threads_insights?metric=followers_count without since/until: the API does not accept
+  them for this metric, follower history is not returned retroactively and builds up only from
+  snapshots. It goes first among the data requests: windows can be requested again, a missed follower
+  count cannot;
+- GET threads_insights with since/until for each window of WINDOW_DAYS (7, 30, 90 days up to now):
+  sums of reactions and clicks over the window, and views by day;
+- GET threads_insights?metric=views over HISTORY_DAYS days: views by day, since the change of the
+  90-day window vs the previous 90 days needs 180 complete days. The series comes in pieces of at most
+  MAX_SPAN_DAYS, end to end (history_spans);
+- GET /me?fields=id,username: the account name for the card.
 
-Верхний предел since..until документация Threads Insights API не называет, а у Graph API Insights
-он 90 суток. Поэтому ни один запрос не длиннее MAX_SPAN_DAYS: окно 90 — одним, ряд за HISTORY_DAYS —
-кусками. Снизу — EARLIEST_SINCE, 13.04.2024: более ранние метки API отвергает. Просмотры по дням в
-снимке — все дни из всех удачных запросов (окон и кусков ряда), у дня — наибольшее из пришедших
-значений: так ряд доходит до сегодня, даже если какой-то ответ оборван.
+The Threads Insights API documentation names no upper limit for since..until, while Graph API Insights
+has 90 days. So no request is longer than MAX_SPAN_DAYS: the 90-day window in one, the HISTORY_DAYS
+series in pieces. The lower bound is EARLIEST_SINCE, 13 Apr 2024: the API rejects earlier timestamps.
+Views by day in the snapshot are all days of all successful requests (windows and series pieces), each
+day with the largest value received: so the series reaches today even if some answer is cut short.
 
-Дни просмотров. Значение дня у Meta — за тихоокеанские сутки, кончившиеся в end_time (07:00 UTC
-летом, 08:00 зимой); ключ дня — своя дата, на которую приходится бо́льшая часть этих суток
-(meta_day).
+Days of views. Meta's daily value covers the Pacific day that ended at end_time (07:00 UTC in summer,
+08:00 in winter); the day key is the local date that holds most of that day (meta_day).
 
-Токен уходит заголовком `Authorization: Bearer`. Только продление API принимает с токеном в
-параметре URL, поэтому текст ошибки никогда не берётся из str(e) (там URL), а из всех текстов
-ошибок токен ещё и вычищается по его началу (redact). Упавшая часть — в
-errors["token"|"followers"|"w7"|"w30"|"w90"|"views"|"username"], остальные отдаются. Ответ 200
-без followers_count или без views — тоже провал части, а не молчаливый None. Exit 1 — если не
-пришло ни одно окно, ни ряд просмотров, ни подписчики, или файл ключей не прочитан; exit 2 —
-неверные аргументы. Тексты ошибок уходят в status.json и на страницу, поэтому файл ключей в них
-назван только именем: путь целиком показал бы имя пользователя ОС.
+The token goes in the `Authorization: Bearer` header. Only renewal takes the token as a URL parameter,
+so an error text is never taken from str(e) (it holds the URL), and the token is also scrubbed from
+every error text by its start (redact). A failed part goes to
+errors["token"|"followers"|"w7"|"w30"|"w90"|"views"|"username"], the rest is printed. A 200 answer
+without followers_count or views is a failed part too, not a silent None. Exit 1 if no window, no
+views series and no follower count arrived, or the key file could not be read; exit 2 for invalid
+arguments. Error texts go to status.json and to the page, so they name the key file without folders:
+the full path would show the OS user name.
 
-Сроки: все запросы идут в бюджете BUDGET секунд от старта, timeout запроса — TIMEOUT, но не
-больше остатка бюджета. Скалярный timeout requests задаёт connect и read по отдельности, так что
-зависший запрос идёт до ≈ 2 × TIMEOUT: BUDGET + 2 × TIMEOUT + 20 с на старт укладываются в срок
-задания `threads` (socialdash/jobs.py), после которого раннер убивает сборщик и снимок теряется
-целиком. Бюджет исчерпан — errors[часть] = NO_TIME, а снимок всё равно печатается.
+Time limits: all requests share a budget of BUDGET seconds from the start; a request's timeout is
+TIMEOUT, but no more than what is left of the budget. A scalar requests timeout applies to connect and
+read separately, so a hung request runs up to ≈ 2 × TIMEOUT: BUDGET + 2 × TIMEOUT + 20 s for startup fit
+into the timeout of the `threads` job (socialdash/jobs.py), after which the runner kills the collector
+and the snapshot is lost entirely. The budget runs out -> errors[part] = NO_TIME, and the snapshot is
+still printed.
 """
 import argparse
 import json
@@ -63,35 +65,35 @@ from datetime import datetime, timedelta, timezone
 API = "https://graph.threads.net/v1.0"
 INSIGHTS_URL = API + "/{user_id}/threads_insights"
 ME_URL = API + "/me"
-REFRESH_URL = "https://graph.threads.net/refresh_access_token"   # без версии API — так в документации
+REFRESH_URL = "https://graph.threads.net/refresh_access_token"   # no API version: so in the documentation
 WINDOW_METRICS = "views,likes,replies,reposts,quotes,clicks"
-FOLLOWERS_METRIC = "followers_count"   # без since/until — API их для этой метрики не принимает
-HISTORY_METRIC = "views"   # отдельный запрос: только ряд просмотров по дням, но за HISTORY_DAYS
+FOLLOWERS_METRIC = "followers_count"   # without since/until: the API does not accept them for this metric
+HISTORY_METRIC = "views"   # a separate request: only the views series by day, but over HISTORY_DAYS
 TOTALS = ("likes", "replies", "reposts", "quotes", "clicks")
-# окна страницы в сутках — копия socialdash.blocks.WINDOWS: сборщик пакет не импортирует (тест сверяет)
+# page windows in days, a copy of socialdash.blocks.WINDOWS: the collector imports no package (a test compares)
 WINDOW_DAYS = (7, 30, 90)
-# просмотры по дням: изменение окна 90 к прошлым 90 суткам требует 180 полных суток по вчера;
-# +2 — запас на неполный первый день диапазона и на сдвиг суток API против своих
+# views by day: the change of the 90-day window vs the previous 90 days needs 180 complete days up to
+# yesterday; +2 covers the partial first day of the range and the shift of API days against local ones
 HISTORY_DAYS = 2 * max(WINDOW_DAYS) + 2
-EARLIEST_SINCE = 1712991600   # 13.04.2024: since/until раньше этой метки API отвергает (документация)
-# since..until одного запроса: у Graph API Insights не длиннее 90 суток, у Threads предел не назван
+EARLIEST_SINCE = 1712991600   # 13 Apr 2024: the API rejects since/until before this (documentation)
+# since..until of one request: at most 90 days in Graph API Insights; Threads names no limit
 MAX_SPAN_DAYS = 90
-# смещение от UTC в часах, с которого бо́льшая часть тихоокеанских суток приходится на следующую
-# свою дату (meta_day): посередине между +4 (зимнее время PT) и +5 (летнее)
+# UTC offset in hours from which most of a Pacific day falls on the next local date (meta_day):
+# halfway between +4 (PT winter time) and +5 (summer time)
 NEXT_DAY_FROM = 4.5
-REFRESH_BEFORE_DAYS = 30   # продлевать, когда до конца 60-суточного срока осталось меньше
-TIMEOUT = 20   # секунд на connect и отдельно на read, не больше остатка бюджета
-BUDGET = 60    # секунд на все запросы; + 2 × TIMEOUT + 20 на старт ≤ сроку задания threads
-NO_TIME = f"нет времени (бюджет {BUDGET} с)"
-NO_FOLLOWERS = "нет followers_count в ответе"
-NO_VIEWS = "нет views в ответе"
-NO_USERNAME = "нет username в ответе"
-NO_TOKEN = "нет access_token или expires_in в ответе"
-NOT_SAVED = "продлённый токен не записан в файл ключей (нужна запись в папку ключей)"
+REFRESH_BEFORE_DAYS = 30   # renew when fewer days than this are left of the 60-day term
+TIMEOUT = 20   # seconds for connect and separately for read, no more than the budget left
+BUDGET = 60    # seconds for all requests; + 2 × TIMEOUT + 20 for startup ≤ the threads job timeout
+NO_TIME = f"out of time (budget {BUDGET} s)"
+NO_FOLLOWERS = "no followers_count in the response"
+NO_VIEWS = "no views in the response"
+NO_USERNAME = "no username in the response"
+NO_TOKEN = "no access_token or expires_in in the response"
+NOT_SAVED = "renewed token not saved to the key file (needs write access to the keys folder)"
 
 
 def scrub_error(e) -> str:
-    """Тип + HTTP-код + error.message из JSON-ответа. Никогда str(e): там URL."""
+    """Type + HTTP code + error.message from the JSON response. Never str(e): it holds the URL."""
     resp = getattr(e, "response", None)
     if resp is not None:
         try:
@@ -107,15 +109,15 @@ def emit(source: str, data: dict, errors: dict) -> None:
                       "data": data, "errors": errors}, ensure_ascii=False))
 
 
-SECRET_HEAD = 16                # по стольким первым символам секрета узнаётся его цитата в ошибке
-SECRET_MIN = 4                  # обрывок короче не считается секретом: «EAA» в начале у всех токенов Meta
+SECRET_HEAD = 16                # a quote of the secret in an error is recognized by this many first characters
+SECRET_MIN = 4                  # a shorter piece is not a secret: every Meta token starts with "EAA"
 
 
 def redact(text: str, secret: str) -> str:
-    """text без секрета. scrub_error обрезает строку до 200 символов, а токен бывает длиннее
-    остатка строки: ищется начало секрета — первые SECRET_HEAD символов где угодно (с них до
-    конца строки -> ***) или более короткое, не меньше SECRET_MIN, начало, на котором строка
-    оборвана."""
+    """text without the secret. scrub_error cuts the line at 200 characters, and a token may be longer
+    than the rest of the line: the start of the secret is searched, its first SECRET_HEAD characters
+    anywhere (from there to the end of the line -> ***) or a shorter start, at least SECRET_MIN long,
+    on which the line breaks off."""
     if not secret:
         return text
     head = secret[:SECRET_HEAD]
@@ -129,11 +131,11 @@ def redact(text: str, secret: str) -> str:
 
 
 class OutOfTime(Exception):
-    """Бюджет прогона исчерпан до запроса: в errors идёт NO_TIME, а не имя исключения."""
+    """The run's budget ran out before a request: errors get NO_TIME, not the exception name."""
 
 
 class BadAnswer(Exception):
-    """Ответ 200 без нужного поля. text — готовый текст для errors: в нём нет ничего из ответа."""
+    """A 200 answer without a needed field. text is the ready text for errors: nothing from the answer."""
 
     def __init__(self, text: str):
         super().__init__(text)
@@ -141,7 +143,7 @@ class BadAnswer(Exception):
 
 
 class Budget:
-    """Общий срок прогона: check() перед каждым запросом, срок вышел -> OutOfTime."""
+    """The run's overall time limit: check() before each request, time is up -> OutOfTime."""
 
     def __init__(self, seconds: float):
         self.end = time.monotonic() + seconds
@@ -151,13 +153,13 @@ class Budget:
             raise OutOfTime()
 
     def timeout(self, cap: float) -> float:
-        """Срок на запрос: не больше cap и остатка бюджета, но не меньше секунды."""
+        """Timeout of a request: no more than cap and the budget left, but at least a second."""
         return min(cap, max(1.0, self.end - time.monotonic()))
 
 
 def error_text(e: Exception, secret: str) -> str:
-    """Текст для errors и stderr: нет времени -> NO_TIME, ответ без поля -> его текст,
-    прочее — scrub_error; токен вычищается."""
+    """Text for errors and stderr: out of time -> NO_TIME, an answer without a field -> its text,
+    the rest -> scrub_error; the token is scrubbed."""
     if isinstance(e, OutOfTime):
         return NO_TIME
     if isinstance(e, BadAnswer):
@@ -170,14 +172,13 @@ def _int(value):
 
 
 def meta_day(end_time: str, tz: timezone) -> str:
-    """Своя дата дневного значения Meta, YYYY-MM-DD.
+    """The local date of a Meta daily value, YYYY-MM-DD.
 
-    Значение — за тихоокеанские сутки, кончившиеся в end_time (07:00 UTC летом, 08:00 зимой); их
-    дата — UTC-дата end_time − 12 ч. Ключ — своя дата, на которую приходится бо́льшая часть этих
-    суток: при смещении tz от NEXT_DAY_FROM часов — следующая за тихоокеанской, западнее — она же.
-    Порог не зависит от летнего времени PT, поэтому двое суток не получают одну дату, и дата не
-    пропадает. end_time без смещения считается UTC. Не разобрать -> ValueError, TypeError или
-    OverflowError."""
+    The value covers the Pacific day that ended at end_time (07:00 UTC in summer, 08:00 in winter); its
+    date is the UTC date of end_time − 12 h. The key is the local date that holds most of that day: from
+    a tz offset of NEXT_DAY_FROM hours, the date after the Pacific one; west of that, the same date.
+    The threshold does not depend on PT summer time, so two days never get one date and no date is
+    lost. end_time without an offset is UTC. Unparsable -> ValueError, TypeError or OverflowError."""
     end = datetime.fromisoformat(end_time)
     if end.tzinfo is None:
         end = end.replace(tzinfo=timezone.utc)
@@ -188,11 +189,11 @@ def meta_day(end_time: str, tz: timezone) -> str:
 
 
 def parse_insights(resp_json: dict, tz: timezone = timezone.utc) -> dict:
-    """Ответ threads_insights -> {likes, replies, reposts, quotes, clicks, followers, views_daily}.
+    """threads_insights answer -> {likes, replies, reposts, quotes, clicks, followers, views_daily}.
 
-    Нет метрики -> None. clicks — сумма link_total_values[].value. views_daily — {своя дата
-    (meta_day в поясе tz): просмотры за сутки}; это просмотры всех публикаций, хоть Meta и пишет
-    «профиля» (socialdash/blocks/threads.py).
+    No metric -> None. clicks is the sum of link_total_values[].value. views_daily is {local date
+    (meta_day in tz): views of the day}; these are views of all posts, although Meta says
+    "profile" (socialdash/blocks/threads.py).
     """
     by_name = {m.get("name"): m for m in resp_json.get("data") or [] if isinstance(m, dict)}
 
@@ -225,7 +226,7 @@ def parse_insights(resp_json: dict, tz: timezone = timezone.utc) -> dict:
 
 
 def parse_username(resp_json) -> str:
-    """Ответ GET /me -> username без @; поля нет -> BadAnswer."""
+    """GET /me answer -> username without @; no field -> BadAnswer."""
     name = resp_json.get("username") if isinstance(resp_json, dict) else None
     if not isinstance(name, str) or not name.strip().lstrip("@"):
         raise BadAnswer(NO_USERNAME)
@@ -233,33 +234,33 @@ def parse_username(resp_json) -> str:
 
 
 def windows(now: datetime) -> dict[str, tuple[int, int]]:
-    """{"w7": (since, until), "w30": …, "w90": …} в UNIX-секундах; окна кончаются в now.
+    """{"w7": (since, until), "w30": …, "w90": …} in UNIX seconds; the windows end at now.
 
-    since окна не поджимается к EARLIEST_SINCE: сумма за укороченный диапазон выдавала бы себя
-    за сумму окна. Такое окно API отвергнет, и в errors будет его ответ."""
+    A window's since is not clamped to EARLIEST_SINCE: a sum over a shortened range would pose as
+    the window's sum. The API rejects such a window, and errors get its answer."""
     until = int(now.timestamp())
     return {f"w{days}": (until - days * 86400, until) for days in WINDOW_DAYS}
 
 
 def history_range(now: datetime) -> tuple[int, int]:
-    """(since, until) ряда просмотров по дням: HISTORY_DAYS суток до now, но не раньше
-    EARLIEST_SINCE — ряд просто короче, каждый его день остаётся честным."""
+    """(since, until) of the views series by day: HISTORY_DAYS days up to now, but not before
+    EARLIEST_SINCE: the series is just shorter, and each of its days stays honest."""
     until = int(now.timestamp())
     return max(until - HISTORY_DAYS * 86400, EARLIEST_SINCE), until
 
 
 def history_spans(now: datetime) -> list[tuple[int, int]]:
-    """history_range кусками не длиннее MAX_SPAN_DAYS суток, от свежего к старому, стык в стык:
-    since свежего куска — until следующего."""
+    """history_range in pieces of at most MAX_SPAN_DAYS days, newest to oldest, end to end:
+    since of a newer piece is until of the next one."""
     since, until = history_range(now)
     step = MAX_SPAN_DAYS * 86400
     return [(max(since, end - step), end) for end in range(until, since, -step)]
 
 
 def token_expiry(creds: dict) -> datetime | None:
-    """obtained_at (epoch-секунды или ISO) + expires_in (секунды) -> aware UTC; не разобрать -> None.
+    """obtained_at (epoch seconds or ISO) + expires_in (seconds) -> aware UTC; unparsable -> None.
 
-    Формат obtained_at не навязывается: ключи могли записать руками или другой программой.
+    The obtained_at format is not enforced: the keys may have been written by hand or by another program.
     """
     obtained, expires_in = creds.get("obtained_at"), creds.get("expires_in")
     if isinstance(obtained, bool) or isinstance(expires_in, bool):
@@ -278,19 +279,19 @@ def token_expiry(creds: dict) -> datetime | None:
 
 
 def token_expires_at(creds: dict) -> str | None:
-    """Срок токена ISO UTC для строки здоровья; нет полей или не разобрать -> None (снимок годен)."""
+    """Token expiry, ISO UTC, for the health row; no fields or unparsable -> None (the snapshot is fine)."""
     end = token_expiry(creds)
     return end.isoformat(timespec="seconds") if end else None
 
 
 def needs_refresh(creds: dict, now: datetime) -> bool:
-    """Продлевать: срок неизвестен или до конца меньше REFRESH_BEFORE_DAYS суток."""
+    """Renew: the expiry is unknown or fewer than REFRESH_BEFORE_DAYS days are left."""
     end = token_expiry(creds)
     return end is None or end - now < timedelta(days=REFRESH_BEFORE_DAYS)
 
 
 def parse_refresh(resp_json) -> tuple[str, int]:
-    """Ответ refresh_access_token -> (новый токен, секунд до его конца); нет полей -> BadAnswer."""
+    """refresh_access_token answer -> (new token, seconds until it expires); no fields -> BadAnswer."""
     body = resp_json if isinstance(resp_json, dict) else {}
     token, expires_in = body.get("access_token"), _int(body.get("expires_in"))
     if not isinstance(token, str) or not token or expires_in is None or expires_in <= 0:
@@ -299,8 +300,8 @@ def parse_refresh(resp_json) -> tuple[str, int]:
 
 
 def save_creds(path: str, creds: dict) -> None:
-    """Файл ключей атомарно: tmp-файл в той же папке и os.replace. Оборванная запись не оставит
-    полупустой файл — иначе следующий прогон остался бы без токена."""
+    """Writes the key file atomically: a tmp file in the same folder and os.replace. An interrupted write
+    leaves no half-empty file, which would leave the next run without a token."""
     folder = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{os.path.basename(path)}.", suffix=".tmp")
     try:
@@ -317,14 +318,15 @@ def save_creds(path: str, creds: dict) -> None:
 
 
 def renew_token(path: str, creds: dict, get, now: datetime) -> tuple[dict, dict, str | None]:
-    """Продление токена перед запросами. -> (креды для запросов этого прогона, креды, которые
-    лежат в файле ключей, текст ошибки или None).
+    """Token renewal before the requests. -> (creds for this run's requests, creds that are in the
+    key file, error text or None).
 
-    Рано (до конца больше REFRESH_BEFORE_DAYS суток) — креды как есть. Успех — новый токен,
-    obtained_at = now (epoch-секунды) и expires_in из ответа, файл переписан, прочие поля целы.
-    Сбой запроса — прежние креды и ошибка: старый токен ещё жив, прогон идёт на нём. Сбой записи —
-    прогон идёт на новом токене, а в файле остался прежний: срок для снимка берётся у него, иначе
-    здоровье показывало бы «60 дн.», пока токен в файле истекает.
+    Too early (more than REFRESH_BEFORE_DAYS days left): creds as they are. Success: the new token,
+    obtained_at = now (epoch seconds) and expires_in from the answer, the file rewritten, other fields
+    kept. A failed request: the old creds and the error; the old token still works, the run uses it.
+    A failed write: the run uses the new token while the file keeps the old one, so the snapshot's
+    expiry comes from the old one; otherwise health would show "60 days" while the token in the file
+    expires.
     """
     if not needs_refresh(creds, now):
         return creds, creds, None
@@ -337,7 +339,7 @@ def renew_token(path: str, creds: dict, get, now: datetime) -> tuple[dict, dict,
     fresh = {**creds, "access_token": token, "obtained_at": int(now.timestamp()), "expires_in": expires_in}
     try:
         save_creds(path, fresh)
-    except OSError as e:   # токен получен, но не сохранён: этот прогон идёт на нём, следующий продлит снова
+    except OSError as e:   # token received but not saved: this run uses it, the next one renews again
         return fresh, creds, f"{NOT_SAVED}: {type(e).__name__}"
     return fresh, fresh, None
 
@@ -347,22 +349,22 @@ def _totals(window: dict | None) -> dict:
 
 
 def merge_days(into: dict, days: dict) -> dict:
-    """Дни days в into: у дня, пришедшего не раз, — наибольшее значение (идущие сутки растут,
-    а оборванный на краю диапазона день меньше целого). Ничего не досчитывается. -> into."""
+    """Merges days into into: a day that came more than once keeps the largest value (a running day
+    grows, and a day cut at the range edge is smaller than a whole one). Nothing is added up. -> into."""
     for day, value in days.items():
         into[day] = max(into.get(day, value), value)
     return into
 
 
 def snapshot_data(parsed: dict, followers: int | None, creds: dict, username: str | None) -> dict:
-    """data снимка из удачных запросов parsed ({часть: {"views_daily", …}}), подписчиков, кредов из
-    файла ключей (по ним срок токена) и имени.
+    """Snapshot data from the successful requests parsed ({part: {"views_daily", …}}), the followers,
+    the creds from the key file (they give the token expiry) and the name.
 
-    Окно — "w7", "w30", "w90": суммы реакций и кликов; упавшее окно — суммы из None. Просмотры по
-    дням — все дни всех удачных частей: ряда "views" (HISTORY_DAYS суток кусками) и окон 7, 30, 90
-    (merge_days). Ряд не выбирается по имени: оборванный ответ ряда не отрежет свежие дни окон, а
-    упавший ряд оставит хотя бы дни окон. Дни, которых нет ни в одной части, блок покажет
-    неизвестными."""
+    A window is "w7", "w30", "w90": sums of reactions and clicks; a failed window is sums of None. Views
+    by day are all days of all successful parts: the "views" series (HISTORY_DAYS days in pieces) and
+    the 7, 30, 90 windows (merge_days). The series is not picked by name: a cut-short series answer does
+    not cut off the windows' fresh days, and a failed series still leaves the windows' days. Days missing
+    from every part the block shows as unknown."""
     views: dict = {}
     for name in ["views"] + [f"w{days}" for days in WINDOW_DAYS]:
         merge_days(views, (parsed.get(name) or {}).get("views_daily") or {})
@@ -376,10 +378,11 @@ def snapshot_data(parsed: dict, followers: int | None, creds: dict, username: st
 
 
 def fetch_history(get, url: str, token: str, now: datetime, tz: timezone) -> tuple[dict, str | None]:
-    """Просмотры по дням за HISTORY_DAYS суток кусками history_spans -> (дни, текст ошибки или None).
+    """Views by day over HISTORY_DAYS days in history_spans pieces -> (days, error text or None).
 
-    Упавший кусок не стирает соседние: дни удачных кусков отдаются, в ошибке — первый отказ.
-    Все куски ответили, но ни одного дня — NO_VIEWS (ответ 200 без views — провал, а не пустой ряд)."""
+    A failed piece does not wipe the others: the days of successful pieces are returned, the error is
+    the first failure. Every piece answered but no day came: NO_VIEWS (a 200 without views is a failure,
+    not an empty series)."""
     days: dict = {}
     problem = None
     for since, until in history_spans(now):
@@ -394,7 +397,7 @@ def fetch_history(get, url: str, token: str, now: datetime, tz: timezone) -> tup
 
 
 class BadCreds(Exception):
-    """Файл ключей без нужного поля; text — имя поля, без значений."""
+    """A key file without a needed field; text names the field, without values."""
 
     def __init__(self, text: str):
         super().__init__(text)
@@ -402,58 +405,58 @@ class BadCreds(Exception):
 
 
 def read_creds(path: str) -> dict:
-    """Ключи из JSON-файла: access_token — непустая строка, user_id — строка или число.
-    Токен — без пробелов по краям: вставленный с переводом строки, он сломал бы заголовок.
-    Файл читается байтами: json сам узнаёт UTF-8 с BOM и без, UTF-16 и UTF-32 — так пишут
-    Блокнот и PowerShell 5.1."""
+    """Keys from the JSON file: access_token is a non-empty string, user_id a string or a number.
+    The token loses spaces at the ends: pasted with a line break, it would break the header.
+    The file is read as bytes: json itself recognizes UTF-8 with and without BOM, UTF-16 and UTF-32,
+    which is what Notepad and PowerShell 5.1 write."""
     with open(path, "rb") as fh:
         creds = json.load(fh)
     if not isinstance(creds, dict):
-        raise BadCreds("не JSON-объект")
+        raise BadCreds("not a JSON object")
     if not isinstance(creds.get("access_token"), str) or not creds["access_token"].strip():
-        raise BadCreds("нет access_token")
+        raise BadCreds("no access_token")
     user_id = creds.get("user_id")
     if isinstance(user_id, bool) or not isinstance(user_id, (str, int)) or not str(user_id).strip():
-        raise BadCreds("нет user_id")
+        raise BadCreds("no user_id")
     return {**creds, "access_token": creds["access_token"].strip()}
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="threads_insights.py",
-        description="Threads: подписчики, просмотры по дням, реакции и клики за 7, 30 и 90 суток.")
-    parser.add_argument("--creds", required=True, metavar="ПУТЬ",
-                        help="JSON-файл ключей: access_token, user_id (продлённый токен пишется туда же)")
-    parser.add_argument("--utc-offset", type=float, default=0.0, metavar="ЧАСЫ",
-                        help="свои сутки: смещение от UTC в часах, по умолчанию 0")
+        description="Threads: followers, views by day, reactions and clicks over 7, 30 and 90 days.")
+    parser.add_argument("--creds", required=True, metavar="PATH",
+                        help="JSON key file: access_token, user_id (the renewed token is written back to it)")
+    parser.add_argument("--utc-offset", type=float, default=0.0, metavar="HOURS",
+                        help="local day: offset from UTC in hours, 0 by default")
     args = parser.parse_args(argv)
     if not -12 <= args.utc_offset <= 14:
-        parser.error("--utc-offset: нужно число от -12 до 14")
+        parser.error("--utc-offset: expected a number from -12 to 14")
     return args
 
 
 def main(argv: list[str] | None = None) -> int:
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
-    except SystemExit as e:   # argparse уже напечатал usage и причину
+    except SystemExit as e:   # argparse has already printed usage and the reason
         return e.code if isinstance(e.code, int) else 2
-    import requests   # здесь, а не наверху: тесты грузят модуль без сети и без requests
+    import requests   # here, not at the top: tests load the module without network and without requests
 
-    name = os.path.basename(args.creds) or "creds"   # путь целиком показал бы имя пользователя ОС на странице
+    name = os.path.basename(args.creds) or "creds"   # the full path would show the OS user name on the page
     try:
         creds = read_creds(args.creds)
     except BadCreds as e:
-        print(f"файл ключей {name}: {e.text}", file=sys.stderr)
+        print(f"key file {name}: {e.text}", file=sys.stderr)
         return 1
-    except Exception as e:   # только тип: текст исключения разбора может цитировать содержимое
-        print(f"файл ключей {name}: {type(e).__name__}", file=sys.stderr)
+    except Exception as e:   # only the type: a parse exception text may quote the content
+        print(f"key file {name}: {type(e).__name__}", file=sys.stderr)
         return 1
     tz = timezone(timedelta(hours=args.utc_offset))
     now = datetime.now(timezone.utc)
     budget = Budget(BUDGET)
 
     def get(url: str, params: dict, token: str | None) -> dict:
-        """GET с проверкой бюджета; token -> заголовок Bearer (у продления токен — в params)."""
+        """GET with a budget check; token -> the Bearer header (renewal has the token in params)."""
         budget.check()
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         resp = requests.get(url, headers=headers, params=params, timeout=budget.timeout(TIMEOUT))

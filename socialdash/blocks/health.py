@@ -1,19 +1,19 @@
-"""Здоровье источников: возраст последнего снимка, порог, ошибка, срок токена, частичные отказы.
+"""Source health: the age of the last snapshot, the threshold, the error, the token expiry, partial failures.
 
-Строка — на каждое задание включённых источников и своих метрик (socialdash/jobs.py, enabled):
-подпись и порог «устарело» берутся оттуда же, откуда раннер берёт, что запускать. У метрики
-подпись — её заголовок, порог — 26 ч и при плане hourly: сбой одного прогона не красит строку.
+One row for every job of the enabled sources and custom metrics (socialdash/jobs.py, enabled): the label
+and the "stale" threshold come from the same list the runner takes its jobs from. A metric's label is
+its title, and its threshold is 26 h even on the hourly plan: one failed run does not color the row.
 
-partial — errors последнего снимка источника ({часть: текст ≤ 120}; нет — null): одна метрика
-не пришла, а снимок годен. Статус от них не меняется — он по возрасту снимка.
+partial: the errors of the source's last snapshot ({part: text ≤ 120}; none -> null): one metric
+did not arrive, but the snapshot is good. They do not change the status: it goes by the snapshot's age.
 
-last_error — ошибка последнего прогона из status.json. Снимков ещё нет, а прогон не жаловался (задание
-не запускалось) — чего ему не хватает для запуска: настройки или файла ключей (jobs.blocker; файлы
-секретов только проверяются на наличие). Так строка «нет снимка» сразу говорит, что сделать.
+last_error: the error of the last run from status.json. No snapshots yet and no complaint from a run (the
+job has not run): what it lacks to start, a setting or a key file (jobs.blocker; secret files are only
+checked to exist). So a row without snapshots says at once what to do.
 
-Каждая строка собирается отдельно: кривая метка времени в одном источнике даёт этой строке
-status missing и причину в last_error, а не роняет весь блок — иначе health.json не обновится
-и все источники разом будут выглядеть замершими.
+Each row is built on its own: a bad timestamp in one source gives that row status missing and the
+reason in last_error instead of taking down the whole block; otherwise health.json would not update
+and all sources would look frozen at once.
 """
 import json
 import sys
@@ -25,18 +25,18 @@ from ..timeutil import local_date, parse_ts
 from .. import jobs
 from . import earliest_time
 
-PARTIAL_MAX = 120      # символов текста частичного отказа в строке здоровья
+PARTIAL_MAX = 120      # characters of a partial failure text in a health row
 
-# Где в data последнего снимка источника лежат ISO-сроки его токена (путь по вложенным полям). Сроков
-# несколько — токен умирает по самому раннему: у Instagram сам токен (expires_at, пользовательский —
-# около 60 суток; null — бессрочный) и доступ к данным (data_access_expires_at, около 90 суток).
+# Where the ISO expiry times of the token sit in the data of the source's last snapshot (a path of nested
+# fields). With several, the token dies at the earliest: for Instagram the token itself (expires_at, about
+# 60 days for a user token; null: never expires) and the data access (data_access_expires_at, about 90 days).
 TOKEN_EXPIRY: dict[str, tuple[tuple[str, ...], ...]] = {
     "instagram-daily": (("token", "expires_at"), ("token", "data_access_expires_at")),
     "threads": (("token_expires_at",),),
 }
 
 def _status(ctx: Ctx) -> dict:
-    """data_dir/status.json от run.py; нет файла или он битый -> {}."""
+    """data_dir/status.json from run.py; no file or a broken one -> {}."""
     try:
         status = json.loads((ctx.data_dir / "status.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -50,15 +50,15 @@ def _captured_at(ctx: Ctx, key: str) -> str | None:
 
 
 def _field(data, path: tuple[str, ...]):
-    """Значение по пути вложенных полей; на пути не словарь -> None."""
+    """The value at a path of nested fields; a non-dict on the way -> None."""
     for part in path:
         data = data.get(part) if isinstance(data, dict) else None
     return data
 
 
 def _token_days_left(ctx: Ctx, key: str) -> int | None:
-    """Календарных своих суток до самого раннего из сроков токена (TOKEN_EXPIRY); ни одного разборчивого
-    срока -> None."""
+    """Calendar local days until the earliest token expiry (TOKEN_EXPIRY); no readable expiry
+    -> None."""
     if key not in TOKEN_EXPIRY:
         return None
     snap = ctx.latest(key)
@@ -70,8 +70,8 @@ def _token_days_left(ctx: Ctx, key: str) -> int | None:
 
 
 def _partial(ctx: Ctx, key: str) -> dict | None:
-    """{часть: текст ≤ PARTIAL_MAX} из errors последнего снимка key; нет снимка, errors пуст
-    или не объект -> None."""
+    """{part: text ≤ PARTIAL_MAX} from the errors of the last snapshot of key; no snapshot, errors empty
+    or not an object -> None."""
     snap = ctx.latest(key)
     errors = snap.get("errors") if snap else None
     if not isinstance(errors, dict):
@@ -81,12 +81,12 @@ def _partial(ctx: Ctx, key: str) -> dict | None:
 
 
 def _parse_captured(raw) -> datetime | None:
-    """Метка последнего снимка -> aware UTC; метки нет -> None («снимков нет»).
-    Не строка или не разобрать -> исключение: строка станет missing с причиной, а не молча."""
+    """The timestamp of the last snapshot -> aware UTC; no timestamp -> None ("no snapshots").
+    Not a string or unreadable -> an exception: the row becomes missing with a reason, not silently."""
     if raw is None or raw == "":
         return None
     if not isinstance(raw, str):
-        raise TypeError("метка снимка не строка")
+        raise TypeError("snapshot timestamp is not a string")
     return parse_ts(raw)
 
 
@@ -97,12 +97,12 @@ def _row(ctx: Ctx, status: dict, job: jobs.Job) -> dict:
     entry = status.get(key)
     last_error = entry.get("last_error") if isinstance(entry, dict) else None
     if age_h is None and not last_error:
-        # снимков нет и прогон ещё не жаловался: чего не хватает для запуска (настройки, файла ключей) —
-        # тот же текст, что раннер запишет в status.json; файлы секретов только проверяются на наличие
+        # no snapshots and no complaint from a run yet: what it lacks to start (a setting, a key file),
+        # the same text the runner writes to status.json; secret files are only checked to exist
         last_error = jobs.blocker(job, ctx.config)
     return {
         "key": key,
-        "title": job.title,
+        "title": jobs.page_title(job),
         "captured_at": captured.isoformat(timespec="seconds") if captured else None,
         "age_h": age_h,
         "threshold_h": job.stale_h,
@@ -114,8 +114,8 @@ def _row(ctx: Ctx, status: dict, job: jobs.Job) -> dict:
 
 
 def _broken_row(key: str, title: str, threshold_h: int, e: Exception) -> dict:
-    """Строка источника, которую не удалось собрать: missing, в last_error — только тип
-    исключения (текст может цитировать саму метку)."""
+    """A source row that could not be built: missing, and last_error holds only the exception
+    type (its text may quote the timestamp itself)."""
     return {
         "key": key,
         "title": title,
@@ -123,15 +123,15 @@ def _broken_row(key: str, title: str, threshold_h: int, e: Exception) -> dict:
         "age_h": None,
         "threshold_h": threshold_h,
         "status": "missing",
-        "last_error": f"не разобрать снимок: {type(e).__name__}",
+        "last_error": f"cannot parse the snapshot: {type(e).__name__}",
         "token_days_left": None,
         "partial": None,
     }
 
 
 def rows(ctx: Ctx) -> list[dict]:
-    """HealthRow на каждое задание jobs.enabled (площадки, затем свои метрики), в их порядке; сбой
-    строки — только эта строка."""
+    """A HealthRow for every job of jobs.enabled (platforms, then custom metrics), in their order; a failed
+    row breaks only that row."""
     status = _status(ctx)
     out = []
     for job in jobs.enabled(ctx.config):
@@ -139,5 +139,5 @@ def rows(ctx: Ctx) -> list[dict]:
             out.append(_row(ctx, status, job))
         except Exception as e:
             traceback.print_exc(file=sys.stderr)
-            out.append(_broken_row(job.key, job.title, job.stale_h, e))
+            out.append(_broken_row(job.key, jobs.page_title(job), job.stale_h, e))
     return out

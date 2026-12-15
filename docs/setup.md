@@ -1,30 +1,31 @@
-# Настройка вручную
+# Manual setup
 
-Этот документ — для тех, кто настраивает дашборд сам, без агента. Агенту — [AGENTS.md](../AGENTS.md):
-там те же шаги в виде инструкции и таблица «симптом → причина → что делать».
+This document is for people who set up the dashboard themselves, without an agent. For an agent, see
+[AGENTS.md](../AGENTS.md): the same steps as instructions, plus a "symptom → cause → what to do" table.
 
-Всё работает на вашей машине: планировщик раз в час запускает `run.py auto`, сборщики кладут снимки в
-`data/`, рендер собирает страницу в `out/`. Сервера автора нет. Запросы уходят только сюда: в API самих
-площадок; в Apify, если включён LinkedIn — его скрейперы получают адрес профиля и ваш токен Apify
-([linkedin.md](sources/linkedin.md)); на адреса, которые вы указали в своих метриках.
+Everything runs on your machine: a scheduler starts `run.py auto` once an hour, the collectors put
+snapshots into `data/`, and the render builds the page in `out/`. The project has no server. Requests
+go only to these places: the platforms' own APIs; Apify, if LinkedIn is on (its scrapers get the profile
+address and your Apify token, see [linkedin.md](sources/linkedin.md)); the addresses you set in your
+custom metrics.
 
-## Что понадобится
+## What you need
 
-- Windows, macOS или Linux.
-- Python 3.11 или новее. Проверка: `python3 --version` (macOS, Linux), `py -3 --version` или
+- Windows, macOS or Linux.
+- Python 3.11 or newer. Check: `python3 --version` (macOS, Linux), `py -3 --version` or
   `python --version` (Windows).
-- git — чтобы клонировать репозиторий и обновляться.
-- Аккаунты площадок, которые хотите подключить, и ключи к ним — по документу каждого источника в
+- git, to clone the repository and to update.
+- Accounts on the platforms you want to connect, and their keys: see the document of each source in
   [docs/sources/](sources/).
 
-## Установка
+## Installing
 
-Из папки, куда хотите положить дашборд:
+From the folder where you want the dashboard:
 
 **macOS, Linux:**
 
 ```bash
-git clone <адрес репозитория> social-dashboard
+git clone <repository address> social-dashboard
 cd social-dashboard
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
@@ -33,132 +34,140 @@ python3 -m venv .venv
 **Windows (PowerShell):**
 
 ```powershell
-git clone <адрес репозитория> social-dashboard
+git clone <repository address> social-dashboard
 cd social-dashboard
 py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Если `py` нет, используйте `python`. Если `python` открывает Microsoft Store или пишет «Python was not
-found», Python не установлен — поставьте его с python.org.
+If there is no `py`, use `python`. If `python` opens the Microsoft Store or says "Python was not found",
+Python is not installed: install it from python.org.
 
-На Debian и Ubuntu `python3 -m venv` может ответить «ensurepip is not available» — поставьте пакет
-`python3-venv` (`sudo apt install python3-venv`) и повторите.
+On Debian and Ubuntu, `python3 -m venv` may answer "ensurepip is not available": install the
+`python3-venv` package (`sudo apt install python3-venv`) and repeat.
 
-Дальше в командах — `.venv/bin/python` (macOS, Linux). В Windows пишите `.venv\Scripts\python.exe`;
-остальная часть команды та же, пути с `/` Python в Windows понимает.
+From here on, the commands use `.venv/bin/python` (macOS, Linux). On Windows, write
+`.venv\Scripts\python.exe`; the rest of the command stays the same: Python on Windows understands paths
+with `/`.
 
-## Демо
+## Demo
 
-Посмотреть страницу на выдуманных данных, без ключей и сети:
+To see the page on invented data, with no keys and no network:
 
 ```bash
 .venv/bin/python scripts/demo.py
 .venv/bin/python -m http.server -d demo/out 8765 --bind 127.0.0.1
 ```
 
-Откройте http://127.0.0.1:8765/; остановить сервер — Ctrl+C. Данные демо лежат в `demo/` (в `.gitignore`),
-на ваш дашборд они не влияют. `scripts/demo.py --days N` — длина выдуманной истории (2–730 суток, по
-умолчанию 200), `--out ПАПКА` — другая папка вместо `demo/`. Зависимости демо не нужны: хватит Python 3.11+.
+Open http://127.0.0.1:8765/; stop the server with Ctrl+C. The demo data is in `demo/` (it is in
+`.gitignore`) and does not affect your dashboard. `scripts/demo.py --days N` sets the length of the
+invented history (2–730 days, 200 by default), `--out FOLDER` a folder other than `demo/`, and
+`--language ru` the page language (the invented content stays English). The demo needs no dependencies:
+Python 3.11+ is enough.
 
-## Конфиг
+## Config
 
-Скопируйте образец и откройте `config.toml` в редакторе:
+Copy the example and open `config.toml` in an editor:
 
 ```bash
 cp config.example.toml config.toml            # Windows (PowerShell): Copy-Item config.example.toml config.toml
 ```
 
-Файл читается в UTF-8 с BOM и без, а также в UTF-16 с BOM: подойдёт и файл из Блокнота, и записанный
-`Set-Content -Encoding UTF8` или `>` в PowerShell 5.1. Файл в другой кодировке (ANSI) — ошибка
-«run.py: конфиг не прочитан (…): UnicodeDecodeError — файл не в UTF-8, пересохраните его в UTF-8».
+The file is read as UTF-8 with or without a BOM, and as UTF-16 with a BOM: a file from Notepad works, and
+so does one written with `Set-Content -Encoding UTF8` or `>` in PowerShell 5.1. A file in another encoding
+(ANSI) gives the error "run.py: cannot read the config (…): UnicodeDecodeError — the file is not UTF-8,
+save it as UTF-8".
 
-- `title` — заголовок страницы и вкладки браузера.
-- `utc_offset_hours` — **свои сутки**: смещение от UTC в часах, можно дробное (`5.5`). По нему считаются
-  «сегодня», дневные ряды и недели. Перехода на летнее время нет: выберите одно значение. Если подключаете
-  сайт, лучше взять пояс отчётов вашего ресурса GA4.
-- `order` — порядок карточек (необязательно).
-- `[schedule]` — когда идут суточные планы: `daily_at` (по умолчанию `00:45`) и `site_at` (`12:45`) — по
-  своим суткам.
-- `[paths]` — папки данных, страницы и ключей; по умолчанию `data`, `out`, `secrets` рядом с `config.toml`.
-  `.gitignore` закрывает только эти имена в корне репозитория. Папку под другим именем держите вне
-  репозитория (полный путь): внутри него `git add .` добавит её в коммит — с ключами, если это папка ключей.
-  `run.py check` о такой папке предупреждает строкой «внимание: paths.<key> = … — внутри репозитория, …»
-  (код выхода от неё не меняется).
-- `[sources.<источник>]` — источник включён, если таблица есть и в ней нет `enabled = false`. В образце
-  все выключены: поставьте `enabled = true` тем, что подключаете, и заполните их настройки.
-- `[[metrics]]` — свои метрики, см. [metrics.md](metrics.md).
+- `title`: the title of the page and of the browser tab.
+- `language`: the page language, `en` by default. `ru` gives the page in Russian; another language is a
+  file in `locales/` (README.md, "Add a language"). Error messages, logs and `run.py` output stay in
+  English in every language.
+- `utc_offset_hours`: **the local day**, the offset from UTC in hours; it may be fractional (`5.5`). It
+  sets what counts as "today", the daily series and the weeks. There is no daylight saving time: pick one
+  value. If you connect the site, better take the reporting time zone of your GA4 property.
+- `order`: the order of the cards (optional).
+- `[schedule]`: when the daily plans run: `daily_at` (`00:45` by default) and `site_at` (`12:45`), in your
+  local day.
+- `[paths]`: the folders for data, the page and the keys; by default `data`, `out` and `secrets` next to
+  `config.toml`. `.gitignore` covers only these names at the repository root. Keep a folder with any other
+  name outside the repository (a full path): inside it, `git add .` would add the folder to a commit, with
+  the keys if it is the keys folder. `run.py check` warns about such a folder with the line "warning:
+  paths.<key> = … is inside the repository, …" (the exit code does not change).
+- `[sources.<source>]`: a source is enabled if its table exists and has no `enabled = false`. In the
+  example every source is off: set `enabled = true` for the ones you connect and fill in their settings.
+- `[[metrics]]`: custom metrics, see [metrics.md](metrics.md).
 
-Конфиг можно держать и в другом месте: `run.py --config ПУТЬ …`, `render.py --config ПУТЬ` или переменная
-окружения `SOCIALDASH_CONFIG`.
+The config can live elsewhere too: `run.py --config PATH …`, `render.py --config PATH` or the environment
+variable `SOCIALDASH_CONFIG`.
 
-Ключи лежат в папке `secrets/` — по файлу на источник. Создайте её (на macOS и Linux — закрытой для других
-пользователей):
+The keys live in the `secrets/` folder, one file per source. Create it (on macOS and Linux, closed to
+other users):
 
 ```bash
 mkdir -p secrets && chmod 700 secrets       # Windows (PowerShell): New-Item -ItemType Directory secrets
 ```
 
-`secrets/`, `config.toml`, `data/`, `out/` и `demo/` в корне репозитория закрыты `.gitignore` — не добавляйте
-их в git принудительно и не пересылайте файлы ключей через почту и чаты. Кроме них `.gitignore` закрывает
-только файлы-ключи по маске где угодно (`*.session`, `*.session-journal`, `*.login.json`,
-`client_secret*.json`): свои файлы (скрипты и данные своих метрик, папки из `[paths]` под другим именем)
-держите вне репозитория.
+`secrets/`, `config.toml`, `data/`, `out/` and `demo/` at the repository root are covered by `.gitignore`:
+do not force them into git, and do not send key files by email or in chats. Besides them, `.gitignore`
+covers only key files by pattern, anywhere (`*.session`, `*.session-journal`, `*.login.json`,
+`client_secret*.json`): keep your own files (the scripts and data of custom metrics, `[paths]` folders
+with other names) outside the repository.
 
-Проверка конфига и ключей (сами файлы ключей не читаются, только их наличие):
+To check the config and the keys (the key files are not read, only checked to exist):
 
 ```bash
 .venv/bin/python run.py check
 ```
 
-Код 0 — у включённых источников всё на месте. Иначе в строке задания — «не хватает: …».
+Exit code 0 means the enabled sources have everything. Otherwise the job's line says "missing: …".
 
-## Источники
+## Sources
 
-Подключайте по одному и проверяйте каждый. Начните с Хабра — он без ключей и проверит весь путь от
-сборщика до страницы.
+Connect them one at a time and check each one. Start with Habr: it needs no keys and tests the whole path
+from the collector to the page.
 
-| Источник | Документ | Файл в `secrets/` |
+| Source | Document | File in `secrets/` |
 |---|---|---|
-| Хабр | [habr.md](sources/habr.md) | — |
-| Сайт (Google Analytics 4) | [site.md](sources/site.md) | `ga4.json` |
-| YouTube | [youtube.md](sources/youtube.md) | `youtube.json` (создаёт `scripts/youtube_login.py`) |
-| Telegram | [telegram.md](sources/telegram.md) | `telegram.json`, `telegram.session` (создаёт `collectors/tg_login.py`) |
+| Habr | [habr.md](sources/habr.md) | — |
+| Site (Google Analytics 4) | [site.md](sources/site.md) | `ga4.json` |
+| YouTube | [youtube.md](sources/youtube.md) | `youtube.json` (created by `scripts/youtube_login.py`) |
+| Telegram | [telegram.md](sources/telegram.md) | `telegram.json`, `telegram.session` (created by `collectors/tg_login.py`) |
 | Threads | [threads.md](sources/threads.md) | `threads.json` |
 | Instagram | [instagram.md](sources/instagram.md) | `instagram.json` |
-| LinkedIn (платно) | [linkedin.md](sources/linkedin.md) | `apify.json` |
-| Своя метрика | [metrics.md](metrics.md) | файл из `secret`, если нужен |
+| LinkedIn (paid) | [linkedin.md](sources/linkedin.md) | `apify.json` |
+| Custom metric | [metrics.md](metrics.md) | the file from `secret`, if needed |
 
-Один источник — одна-две команды `run.py one <ключ>`; в ответ — строка `<время> <ключ>: ok` или текст
-ошибки.
+One source takes one or two `run.py one <key>` commands; the answer is the line `<time> <key>: ok` or the
+error text.
 
-## Первый прогон
+## First run
 
 ```bash
-.venv/bin/python run.py hourly     # всё почасовое, затем страница
-.venv/bin/python run.py daily      # всё суточное, затем страница
-.venv/bin/python run.py site       # сайт, если подключён
+.venv/bin/python run.py hourly     # everything hourly, then the page
+.venv/bin/python run.py daily      # everything daily, then the page
+.venv/bin/python run.py site       # the site, if it is connected
 ```
 
-После этого страница в `out/`. `run.py auto` сам решает, чему пора: почасовой план — каждый раз, суточные —
-раз в свои сутки после `daily_at` и `site_at`. Ручной `run.py daily` или `site` отмечает план выполненным
-за сутки, в которые запущен, и `auto` в эти сутки план не повторит; упавшие задания плана `auto` повторит в
-следующих ходах тех же суток, всего до 3 запусков.
+After this the page is in `out/`. `run.py auto` decides itself what is due: the hourly plan every time,
+the daily ones once per local day after `daily_at` and `site_at`. A manual `run.py daily` or `site` marks
+the plan done for the local day it was started on, and `auto` will not repeat the plan that day; failed
+jobs of the plan `auto` retries in the next runs of the same day, up to 3 runs in all.
 
-## Расписание
+## Schedule
 
-Нужна одна задача: раз в час `<Python из .venv> <папка>/run.py auto`. Пути — абсолютные: узнайте папку
-командой `pwd` (macOS, Linux) или `(Get-Location).Path` (PowerShell) в папке дашборда и подставьте вместо
-`/home/you/social-dashboard`, `/Users/you/social-dashboard` или `C:\Users\you\social-dashboard`.
+You need one task: once an hour, `<Python from .venv> <folder>/run.py auto`. The paths are absolute: find
+the folder with `pwd` (macOS, Linux) or `(Get-Location).Path` (PowerShell) in the dashboard folder and put
+it in place of `/home/you/social-dashboard`, `/Users/you/social-dashboard` or
+`C:\Users\you\social-dashboard`.
 
-Если машина была выключена или спала в назначенный час, суточный план уйдёт первым же запуском после
-пробуждения — и сегодняшний после своего часа, и вчерашний: ноутбук, который вчера после `site_at` не
-работал, утром соберёт сайт за вчерашний срок, а после сегодняшнего `site_at` — ещё раз. Дни, когда машина
-была выключена, у источников без истории в API (подписчики, Хабр, своя метрика) останутся пропуском. Задания
-суточного плана, которые упали (например, сеть ещё не поднялась после пробуждения), `auto` повторяет в
-следующих ходах тех же суток, всего до 3 запусков. Два прогона одновременно не идут: второй увидит замок
-`data/.run.lock` и пропустит ход.
-Задачу ставьте после первого прогона: папка `data/` к тому времени уже есть, туда пишется журнал.
+If the machine was off or asleep at the set hour, the daily plan goes out on the first run after it wakes
+up: both today's, after its hour, and yesterday's. A laptop that was off yesterday after `site_at` collects
+the site in the morning for yesterday's time, and once more after today's `site_at`. The days when the
+machine was off stay gaps for the sources whose API has no history (followers, Habr, custom metrics).
+Failed jobs of a daily plan (for example, the network was not up yet after waking) `auto` retries in the
+next runs of the same day, up to 3 runs in all. Two runs never go at the same time: the second one sees
+the lock `data/.run.lock` and skips its turn.
+Set up the task after the first run: by then the `data/` folder exists, and the log is written there.
 
 ### Linux: cron
 
@@ -167,10 +176,10 @@ mkdir -p secrets && chmod 700 secrets       # Windows (PowerShell): New-Item -It
 crontab -l
 ```
 
-Запуск в :50 каждого часа; журнал — `data/cron.log` (строка на каждое задание прогона, 1–2 МБ в год). Убрать —
-`crontab -e` и удалить строку.
+It runs at :50 every hour; the log is `data/cron.log` (a line for every job of a run, 1–2 MB a year). To
+remove it: `crontab -e` and delete the line.
 
-### Linux: systemd-таймер
+### Linux: systemd timer
 
 `~/.config/systemd/user/social-dashboard.service`:
 
@@ -201,16 +210,16 @@ WantedBy=timers.target
 systemctl --user daemon-reload
 systemctl --user enable --now social-dashboard.timer
 systemctl --user list-timers social-dashboard.timer
-journalctl --user -u social-dashboard.service -n 50      # журнал прогонов
-loginctl enable-linger "$USER"                            # на сервере: таймер идёт и без входа в систему
+journalctl --user -u social-dashboard.service -n 50      # the log of the runs
+loginctl enable-linger "$USER"                            # on a server: the timer runs without a login
 ```
 
-Убрать — `systemctl --user disable --now social-dashboard.timer`.
+To remove it: `systemctl --user disable --now social-dashboard.timer`.
 
 ### macOS: launchd
 
-Не кладите папку дашборда в «Документы», «Рабочий стол» или «Загрузки»: macOS может не пустить фоновую
-задачу в эти папки. Подойдёт, например, `~/social-dashboard`.
+Do not put the dashboard folder in Documents, Desktop or Downloads: macOS may not let a background task
+into these folders. `~/social-dashboard`, for example, works.
 
 `~/Library/LaunchAgents/local.social-dashboard.plist`:
 
@@ -243,15 +252,15 @@ loginctl enable-linger "$USER"                            # на сервере:
 ```bash
 plutil -lint ~/Library/LaunchAgents/local.social-dashboard.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.social-dashboard.plist
-launchctl kickstart gui/$(id -u)/local.social-dashboard     # запустить сейчас
-launchctl print gui/$(id -u)/local.social-dashboard         # состояние и код последнего выхода
+launchctl kickstart gui/$(id -u)/local.social-dashboard     # run now
+launchctl print gui/$(id -u)/local.social-dashboard         # the state and the last exit code
 ```
 
-Убрать — `launchctl bootout gui/$(id -u)/local.social-dashboard` и удалить файл.
+To remove it: `launchctl bootout gui/$(id -u)/local.social-dashboard` and delete the file.
 
-### Windows: Планировщик заданий
+### Windows: Task Scheduler
 
-В PowerShell (обычном, не от администратора), подставив свою папку в первую строку:
+In PowerShell (a normal one, not as administrator), with your folder in the first line:
 
 ```powershell
 $repo = "C:\Users\you\social-dashboard"
@@ -261,19 +270,20 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 Register-ScheduledTask -TaskName "social-dashboard" -Action $action -Trigger $trigger -Settings $settings
 ```
 
-- `pythonw.exe` — тот же Python из `.venv`, но без окна консоли, которое иначе мелькало бы каждый час.
-- Без `-AllowStartIfOnBatteries` и `-DontStopIfGoingOnBatteries` задача не запускается на ноутбуке от
-  батареи; `-StartWhenAvailable` запускает пропущенный ход после пробуждения.
-- Задача идёт, пока вы вошли в Windows.
+- `pythonw.exe` is the same Python from `.venv`, but without a console window, which would otherwise flash
+  every hour.
+- Without `-AllowStartIfOnBatteries` and `-DontStopIfGoingOnBatteries`, the task does not start on a laptop
+  running on battery; `-StartWhenAvailable` runs a missed turn after the machine wakes up.
+- The task runs while you are signed in to Windows.
 
 ```powershell
-Start-ScheduledTask -TaskName "social-dashboard"            # запустить сейчас
+Start-ScheduledTask -TaskName "social-dashboard"            # run now
 Get-ScheduledTaskInfo -TaskName "social-dashboard"          # LastRunTime, LastTaskResult
-Unregister-ScheduledTask -TaskName "social-dashboard" -Confirm:$false   # убрать
+Unregister-ScheduledTask -TaskName "social-dashboard" -Confirm:$false   # remove
 ```
 
-Прогон идёт от десятков секунд до нескольких минут, поэтому сразу после `Start-ScheduledTask` итога ещё
-нет. Дождаться его:
+A run takes from tens of seconds to a few minutes, so right after `Start-ScheduledTask` there is no result
+yet. To wait for it:
 
 ```powershell
 Start-Sleep -Seconds 5
@@ -281,48 +291,49 @@ while ((Get-ScheduledTask -TaskName "social-dashboard").State -in "Queued", "Run
 (Get-ScheduledTaskInfo -TaskName "social-dashboard").LastTaskResult
 ```
 
-`LastTaskResult` — код выхода `run.py auto`:
+`LastTaskResult` is the exit code of `run.py auto`:
 
-- `0` — прогон успешен (или пропущен: шёл другой прогон);
-- `1` — какое-то задание упало или страница не собралась: причина — «последняя ошибка» в
-  `.venv\Scripts\python.exe run.py check` и в `data/status.json`; так же выходит прогон, у которого замок
-  перехватил другой (например, компьютер уснул посреди прогона больше чем на 2 ч);
-- `2` — ошибка конфига: `pythonw.exe` её текст не показывает, его напечатает `.venv\Scripts\python.exe run.py check`;
-- `267009` (0x41301) — задача ещё идёт: подождите и спросите снова;
-- `267011` (0x41303) — задача ещё ни разу не запускалась.
+- `0`: the run succeeded (or was skipped: another run was going);
+- `1`: some job failed or the page was not built: the cause is the "last error" in
+  `.venv\Scripts\python.exe run.py check` and in `data/status.json`; a run whose lock another run took over
+  exits the same way (for example, the computer slept in the middle of a run for more than 2 h);
+- `2`: a config error: `pythonw.exe` does not show its text, `.venv\Scripts\python.exe run.py check`
+  prints it;
+- `267009` (0x41301): the task is still running: wait and ask again;
+- `267011` (0x41303): the task has never run yet.
 
-Журнала у задачи нет: итог каждого прогона — в `data/status.json` и в здоровье на странице.
+The task has no log: the result of each run is in `data/status.json` and in source health on the page.
 
-## Где смотреть страницу
+## Where to view the page
 
-Страница открывается **только по HTTP**: двойной щелчок по `out/index.html` не сработает — браузер не даст
-странице прочитать `data.json` с диска, и она напишет «Не удалось загрузить data.json».
+The page opens **only over HTTP**: double-clicking `out/index.html` will not work. The browser does not let
+the page read `data.json` from disk, and the page says "Could not load data.json".
 
-**На своём компьютере:**
+**On your own computer:**
 
 ```bash
 .venv/bin/python -m http.server -d out 8765 --bind 127.0.0.1
 ```
 
-Откройте http://127.0.0.1:8765/. Сервер работает, пока открыта команда. `--bind 127.0.0.1` обязателен: без
-него `http.server` слушает все сетевые интерфейсы, и страницу увидят в вашей сети. Страница сама не
-обновляется — после очередного прогона перезагрузите её.
+Open http://127.0.0.1:8765/. The server runs while the command is open. `--bind 127.0.0.1` is required:
+without it `http.server` listens on every network interface, and anyone on your network will see the page.
+The page does not refresh by itself: reload it after a run.
 
-**Дашборд на сервере, смотреть с ноутбука — без открытых портов:** SSH-туннель.
+**The dashboard on a server, viewed from a laptop, with no open ports:** an SSH tunnel.
 
 ```bash
 ssh -L 8765:127.0.0.1:8765 you@server "cd ~/social-dashboard && .venv/bin/python -m http.server -d out 8765 --bind 127.0.0.1"
 ```
 
-Пока команда открыта, страница — на http://127.0.0.1:8765/ ноутбука.
+While the command is open, the page is at http://127.0.0.1:8765/ on the laptop.
 
-**В интернете — только с паролем.** На странице ваша личная статистика: подписчики, просмотры, посты,
-посещаемость сайта, расход Apify. Открытый адрес увидит кто угодно — не выкладывайте страницу без пароля
-(у неё есть `noindex`, но это не защита). Пароль по basic auth — только поверх HTTPS.
+**On the internet, only with a password.** The page shows your personal statistics: followers, views,
+posts, site traffic, Apify spending. Anyone can see an open address: do not publish the page without a
+password (it has `noindex`, but that is not protection). Basic auth passwords only over HTTPS.
 
-Веб-сервер должен отдавать **только папку страницы**, никогда не папку репозитория: иначе наружу уйдут
-`config.toml`, `secrets/` и `data/`. Удобно вынести страницу в отдельную папку, которую веб-сервер может
-читать:
+The web server must serve **only the page folder**, never the repository folder: otherwise `config.toml`,
+`secrets/` and `data/` go public. It is handy to put the page into a separate folder that the web server
+can read:
 
 ```toml
 [paths]
@@ -334,23 +345,23 @@ sudo mkdir -p /var/www/social-dashboard && sudo chown "$USER" /var/www/social-da
 .venv/bin/python render.py
 ```
 
-Caddy (сам получает сертификат HTTPS; в версиях до 2.8 директива называется `basicauth`):
+Caddy (it gets the HTTPS certificate itself; before version 2.8 the directive is called `basicauth`):
 
 ```
 dashboard.example.com {
 	root * /var/www/social-dashboard
 	basic_auth {
-		reader <хеш из caddy hash-password>
+		reader <hash from caddy hash-password>
 	}
 	header Cache-Control "no-store"
 	file_server
 }
 ```
 
-Хеш пароля — `caddy hash-password` (спросит пароль). Проверка и перезагрузка:
-`caddy validate --config /etc/caddy/Caddyfile`, затем `sudo systemctl reload caddy`.
+The password hash comes from `caddy hash-password` (it asks for the password). To check and reload:
+`caddy validate --config /etc/caddy/Caddyfile`, then `sudo systemctl reload caddy`.
 
-nginx (сертификат — например, через certbot):
+nginx (the certificate, for example, from certbot):
 
 ```nginx
 server {
@@ -371,27 +382,27 @@ server {
 }
 ```
 
-Файл паролей — `sudo htpasswd -c /etc/nginx/social-dashboard.htpasswd reader` (пакет `apache2-utils` в
-Debian и Ubuntu). Проверка и перезагрузка: `sudo nginx -t`, затем `sudo systemctl reload nginx`.
+The password file: `sudo htpasswd -c /etc/nginx/social-dashboard.htpasswd reader` (the `apache2-utils`
+package on Debian and Ubuntu). To check and reload: `sudo nginx -t`, then `sudo systemctl reload nginx`.
 
-Обе конфигурации — примеры: в этом репозитории они не запускались, сверьте их с документацией своей
-версии Caddy или nginx.
+Both configurations are examples: they have not been run in this repository, so compare them with the
+documentation of your Caddy or nginx version.
 
-## Как понять, что всё работает
+## How to tell that everything works
 
-- `.venv/bin/python run.py check` — код 0, у каждого задания свежий «последний снимок» и нет «последняя
-  ошибка».
-- `out/health.json` — строка на каждое задание: `status` (`ok` — снимок свежий, `stale` — старше порога,
-  обычно 26 ч, `missing` — снимков нет), `last_error`, `partial` (часть не пришла, снимок годен),
-  `token_days_left` (Threads, Instagram).
-- На странице — раздел «Здоровье источников» («в норме», «устарело», «нет снимка») и «Обновлено N назад» в
-  шапке: оно становится оранжевым, если страница не обновлялась больше 2 ч — значит, планировщик не
-  работает.
-- `data/status.json` — итог последнего прогона каждого задания: `last_ok`, `last_error`, `last_error_at`.
+- `.venv/bin/python run.py check`: exit code 0, every job has a fresh "last snapshot" and no "last error".
+- `out/health.json`: a row for every job: `status` (`ok` means the snapshot is fresh, `stale` older than
+  the threshold, usually 26 h, `missing` no snapshots), `last_error`, `partial` (a part did not arrive, the
+  snapshot is usable), `token_days_left` (Threads, Instagram).
+- On the page: the "Source health" section ("ok", "stale", "no snapshot") and "Updated … ago" in the
+  header. It turns orange if the page has not been updated for more than 2 h: the scheduler is not
+  running.
+- `data/status.json`: the result of the last run of each job: `last_ok`, `last_error`, `last_error_at`.
 
-Если что-то не так — таблица «симптом → причина → что делать» в [AGENTS.md](../AGENTS.md#если-что-то-не-так).
+If something goes wrong, see the "symptom → cause → what to do" table in
+[AGENTS.md](../AGENTS.md#if-something-goes-wrong).
 
-## Обновление
+## Updating
 
 ```bash
 git pull
@@ -400,29 +411,30 @@ git pull
 .venv/bin/python render.py
 ```
 
-Посмотрите, что изменилось в `config.example.toml`: новые настройки в ваш `config.toml` сами не попадут.
-Снимки в `data/` остаются — их формат общий для всех версий.
+Look at what changed in `config.example.toml`: new settings do not get into your `config.toml` by
+themselves. The snapshots in `data/` stay: their format is the same for every version.
 
-## Перенос на другую машину
+## Moving to another machine
 
-1. Остановите расписание на старой машине. Две машины одновременно — это одна сессия Telegram в двух
-   местах, токен Threads, который продлевает то одна, то другая, и две расходящиеся истории.
-2. На новой — установка (выше).
-3. Перенесите `config.toml`, папку `secrets/` и папку `data/` (если в `[paths]` другие папки — их).
-   `out/` переносить не нужно: рендер соберёт её заново. Переносите `secrets/` так же осторожно, как
-   пароли: не через почту и чаты.
-4. Поправьте абсолютные пути в `[paths]` и в `command` своих метрик, если они есть.
-5. `.venv/bin/python run.py check`, `.venv/bin/python render.py`, затем расписание.
+1. Stop the schedule on the old machine. Two machines at once mean one Telegram session in two places, a
+   Threads token renewed now by one and now by the other, and two histories that drift apart.
+2. On the new one, install (above).
+3. Move `config.toml`, the `secrets/` folder and the `data/` folder (or the folders from `[paths]`, if they
+   are different). There is no need to move `out/`: the render builds it again. Move `secrets/` as carefully
+   as passwords: not by email and not in chats.
+4. Fix the absolute paths in `[paths]` and in the `command` of your custom metrics, if there are any.
+5. `.venv/bin/python run.py check`, `.venv/bin/python render.py`, then the schedule.
 
-## Размер данных
+## Data size
 
-Снимки только дописываются, ничего не удаляется. Оценка по размеру снимков демо (`scripts/demo.py`), а не
-по годовым замерам: около 40 МБ в год на все источники вместе, у активных аккаунтов больше.
+Snapshots are only appended; nothing is deleted. The estimate is based on the size of the demo snapshots
+(`scripts/demo.py`), not on a year of measurements: about 40 MB a year for all sources together, more for
+active accounts.
 
-- Почасовые снимки (Telegram, Instagram, расход Apify, почасовые метрики) — 1–2 МБ в год каждый.
-- Суточные снимки, которые каждый раз несут историю целиком (сайт, YouTube, суточный Instagram,
-  статистика Telegram, посты Threads), — 5–8 МБ в год каждый. У Telegram и Threads размер растёт с числом
-  постов: при нескольких постах в день — до 40 МБ в год. Хабр — по числу публикаций: около 13 МБ в год при
-  170 публикациях.
+- Hourly snapshots (Telegram, Instagram, Apify usage, hourly metrics): 1–2 MB a year each.
+- Daily snapshots that carry the whole history every time (site, YouTube, daily Instagram, Telegram
+  statistics, Threads posts): 5–8 MB a year each. For Telegram and Threads the size grows with the number
+  of posts: with several posts a day, up to 40 MB a year. Habr depends on the number of publications: about
+  13 MB a year with 170 publications.
 
-Рендер каждый час читает все снимки; на таких объёмах это секунды.
+The render reads all snapshots every hour; at these sizes it takes seconds.

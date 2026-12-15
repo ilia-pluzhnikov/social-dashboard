@@ -1,5 +1,5 @@
-# tests/test_tg_login.py — разовый вход collectors/tg_login.py: шаги без терминала, вход в терминале,
-# файл шагов 0600 рядом с сессией; номер, код и пароль нигде не печатаются
+# tests/test_tg_login.py: the one-time sign-in collectors/tg_login.py: steps without a terminal, sign-in in the
+# terminal, the 0600 steps file next to the session; the number, the code and the password are never printed
 import asyncio
 import json
 import os
@@ -12,13 +12,13 @@ import pytest
 from conftest import load_collector
 
 login = load_collector("tg_login")
-PHONE = "+15550000001"          # выдуманный номер
+PHONE = "+15550000001"          # an invented number
 CODE = "24680"
 PASSWORD = "cloud-password-123"
 
 
 def _fake_telethon():
-    """Модуль telethon в той форме, в какой его зовёт скрипт входа (в CI telethon нет)."""
+    """The telethon module in the shape the sign-in script calls it (CI has no telethon)."""
     tl = types.ModuleType("telethon")
 
     class RPCError(Exception):
@@ -35,7 +35,7 @@ def _fake_telethon():
 
 
 class LoginClient:
-    """Клиент Telethon без сети. sign_in_errors — исключения по очереди на каждый вызов sign_in."""
+    """A Telethon client without network. sign_in_errors: exceptions in turn, one per sign_in call."""
 
     def __init__(self, tl, *, authorized=False, sign_in_errors=(), code_error=None, username="example_user"):
         self.tl, self.authorized = tl, authorized
@@ -68,7 +68,7 @@ class LoginClient:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    """telethon-заглушка и пути: сессия secrets/telegram, файл шагов secrets/telegram.login.json."""
+    """A telethon stub and paths: session secrets/telegram, steps file secrets/telegram.login.json."""
     tl = _fake_telethon()
     monkeypatch.setitem(sys.modules, "telethon", tl)
     session = tmp_path / "secrets" / "telegram"
@@ -83,7 +83,7 @@ def _no_secrets(text: str) -> None:
 
 
 def _login(env, argv, client, capsys, password=None, answers=()):
-    """run() с ответами терминала answers (по порядку: номер, код, пароль)."""
+    """run() with terminal answers (in order: number, code, password)."""
     queue = list(answers)
     ask = lambda prompt: queue.pop(0)          # noqa: E731
     code = asyncio.run(login.run(login.parse_args(env.base + argv), client, password, ask=ask, ask_secret=ask))
@@ -92,7 +92,7 @@ def _login(env, argv, client, capsys, password=None, answers=()):
     return code, out
 
 
-# --- шаги без терминала ---
+# --- steps without a terminal ---
 
 def test_send_code_writes_state_next_to_session_0600_from_creation(env, capsys, monkeypatch):
     opened, real_open = [], os.open
@@ -102,7 +102,7 @@ def test_send_code_writes_state_next_to_session_0600_from_creation(env, capsys, 
     monkeypatch.setattr(login.os, "open", spy)
     client = LoginClient(env.tl)
     code, out = _login(env, ["send-code", "--phone", PHONE], client, capsys)
-    assert code == 0 and client.sent == [PHONE] and client.disconnected and "код отправлен" in out
+    assert code == 0 and client.sent == [PHONE] and client.disconnected and "code sent" in out
     assert json.loads(env.state.read_text(encoding="utf-8")) == {"phone_code_hash": "hash-from-telegram"}
     [(path, flags, mode)] = [o for o in opened if o[0] == str(env.state)]
     assert mode == 0o600 and flags & os.O_CREAT and flags & os.O_TRUNC and flags & os.O_WRONLY
@@ -110,7 +110,7 @@ def test_send_code_writes_state_next_to_session_0600_from_creation(env, capsys, 
         assert env.state.stat().st_mode & 0o777 == 0o600
 
 
-@pytest.mark.skipif(os.name != "posix", reason="права файла — POSIX")
+@pytest.mark.skipif(os.name != "posix", reason="file permissions are POSIX")
 def test_send_code_tightens_leftover_state_file(env, capsys):
     env.state.parent.mkdir(parents=True)
     env.state.write_text("{}", encoding="utf-8"); env.state.chmod(0o644)
@@ -120,10 +120,10 @@ def test_send_code_tightens_leftover_state_file(env, capsys):
 
 def test_already_authorized_session_needs_no_login(env, capsys):
     env.state.parent.mkdir(parents=True)
-    env.state.write_text('{"phone_code_hash": "old"}', encoding="utf-8")    # брошенный файл шагов
+    env.state.write_text('{"phone_code_hash": "old"}', encoding="utf-8")    # an abandoned steps file
     client = LoginClient(env.tl, authorized=True)
     code, out = _login(env, ["send-code", "--phone", PHONE], client, capsys)
-    assert code == 0 and client.sent == [] and not env.state.exists() and "уже авторизована" in out
+    assert code == 0 and client.sent == [] and not env.state.exists() and "already authorized" in out
 
 
 def test_sign_in_by_code_removes_state(env, capsys):
@@ -131,14 +131,14 @@ def test_sign_in_by_code_removes_state(env, capsys):
     client = LoginClient(env.tl)
     code, out = _login(env, ["sign-in", "--phone", PHONE, "--code", CODE], client, capsys)
     assert code == 0 and not env.state.exists() and client.disconnected
-    assert "вход выполнен как @example_user" in out
+    assert "signed in as @example_user" in out
     assert client.signed == [{"phone": PHONE, "code": CODE, "password": None,
                               "phone_code_hash": "hash-from-telegram"}]
 
 
 def test_sign_in_needs_password_keeps_state(env, capsys):
     _login(env, ["send-code", "--phone", PHONE], LoginClient(env.tl), capsys)
-    client = LoginClient(env.tl, sign_in_errors=[env.tl.errors.SessionPasswordNeededError(f"для {PHONE}")])
+    client = LoginClient(env.tl, sign_in_errors=[env.tl.errors.SessionPasswordNeededError(f"for {PHONE}")])
     code, out = _login(env, ["sign-in", "--phone", PHONE, "--code", CODE], client, capsys)
     assert code == 2 and env.state.exists() and "--password-stdin" in out
 
@@ -160,26 +160,26 @@ def test_errors_never_echo_the_phone(env, capsys, error):
     exc = env.tl.errors.FloodWaitError(60) if error == "rpc" else ValueError(f"bad phone {PHONE}")
     exc.args = (f"phone {PHONE} rejected",)
     client = LoginClient(env.tl, code_error=exc)
-    code, out = _login(env, ["send-code", "--phone", PHONE], client, capsys)   # _login сверяет: номера нет
+    code, out = _login(env, ["send-code", "--phone", PHONE], client, capsys)   # _login checks: no number
     assert code == 1 and client.disconnected
-    expected = "FloodWaitError (подождать 60 с)" if error == "rpc" else "ValueError"
-    assert out.strip() == f"Telegram отказал: {expected}"
+    expected = "FloodWaitError (wait 60 s)" if error == "rpc" else "ValueError"
+    assert out.strip() == f"Telegram refused: {expected}"
 
 
 def test_known_refusal_gets_a_human_hint(env, capsys):
     client = LoginClient(env.tl, code_error=env.tl.errors.PhoneNumberInvalidError(PHONE))
     code, out = _login(env, ["send-code", "--phone", PHONE], client, capsys)
-    assert code == 1 and "международный формат" in out
+    assert code == 1 and "international format" in out
 
 
-# --- вход в терминале ---
+# --- sign-in in the terminal ---
 
 def test_interactive_login_with_code(env, capsys):
     client = LoginClient(env.tl)
     code, out = _login(env, [], client, capsys, answers=[f" {PHONE} ", CODE])
     assert code == 0 and client.sent == [PHONE] and client.disconnected
     assert client.signed == [{"phone": PHONE, "code": CODE, "password": None, "phone_code_hash": "hash-from-telegram"}]
-    assert "вход выполнен как @example_user" in out and not env.state.exists()
+    assert "signed in as @example_user" in out and not env.state.exists()
 
 
 def test_interactive_login_retries_wrong_code_and_asks_cloud_password(env, capsys):
@@ -189,14 +189,14 @@ def test_interactive_login_retries_wrong_code_and_asks_cloud_password(env, capsy
     code, out = _login(env, [], client, capsys, answers=[PHONE, "00000", CODE, "wrong", PASSWORD])
     assert code == 0 and [s["code"] for s in client.signed[:2]] == ["00000", CODE]
     assert [s["password"] for s in client.signed[2:]] == ["wrong", PASSWORD]
-    assert "код не подошёл" in out and "пароль не подошёл" in out
+    assert "wrong code" in out and "wrong password" in out
 
 
 def test_interactive_login_gives_up_after_three_wrong_codes(env, capsys):
     bad = env.tl.errors.PhoneCodeInvalidError
     client = LoginClient(env.tl, sign_in_errors=[bad(), bad(), bad()])
     code, out = _login(env, [], client, capsys, answers=[PHONE, "1", "2", "3"])
-    assert code == 1 and len(client.signed) == 3 and "заново" in out and client.disconnected
+    assert code == 1 and len(client.signed) == 3 and "run the sign-in again" in out and client.disconnected
 
 
 def test_interactive_login_without_terminal_points_to_steps(env, capsys):
@@ -211,10 +211,10 @@ def test_interactive_login_without_terminal_points_to_steps(env, capsys):
 def test_interactive_login_without_phone(env, capsys):
     client = LoginClient(env.tl)
     code, out = _login(env, [], client, capsys, answers=["  "])
-    assert code == 1 and client.sent == [] and "номер не введён" in out
+    assert code == 1 and client.sent == [] and "no number entered" in out
 
 
-# --- аргументы ---
+# --- arguments ---
 
 @pytest.mark.parametrize("argv", [["--phone", PHONE, "send-code"], ["send-code"], ["sign-in", "--phone", PHONE],
                                   ["send-code", "--phone", PHONE, "--code", PHONE],
@@ -258,7 +258,7 @@ def test_main_creates_private_session_where_asked(env, monkeypatch, capsys):
     assert "placeholder" not in out + err and env.state.exists()
     assert made == [(str(env.session), 12345, "placeholder", {"receive_updates": False})]
     session_file = env.session.parent / "telegram.session"
-    assert session_file.is_file()                       # папка secrets создана, файл сессии заведён заранее
+    assert session_file.is_file()                       # the secrets folder exists, the session file made in advance
     if os.name == "posix":
         assert session_file.stat().st_mode & 0o777 == 0o600
 
@@ -275,7 +275,7 @@ def test_main_reads_password_from_stdin(env, monkeypatch, capsys):
 
 @pytest.mark.parametrize("payload", [None, '{"api_id": "x", "api_hash": "secret-hash-value"}', "not json"])
 def test_main_with_missing_or_bad_creds_exits_1_without_echo(env, capsys, payload):
-    env.tl.TelegramClient = lambda *a, **kw: pytest.fail("без ключей клиент не создаётся")
+    env.tl.TelegramClient = lambda *a, **kw: pytest.fail("no client without keys")
     if payload is not None:
         env.creds.write_text(payload, encoding="utf-8")
     assert login.main(env.base) == 1
@@ -284,7 +284,7 @@ def test_main_with_missing_or_bad_creds_exits_1_without_echo(env, capsys, payloa
     assert not (env.session.parent / "telegram.session").exists()
 
 
-@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Блокнот «UTF-8 с BOM», PowerShell 5.1
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Notepad "UTF-8 with BOM", PowerShell 5.1
 def test_creds_saved_with_bom_or_utf16_are_read(env, encoding):
     env.creds.write_text(json.dumps({"api_id": 12345, "api_hash": "placeholder"}), encoding=encoding)
     assert login.load_creds(str(env.creds)) == (12345, "placeholder")

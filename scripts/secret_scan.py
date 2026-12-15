@@ -1,32 +1,32 @@
 #!/usr/bin/env python3
-"""Сканер секретов этого репозитория: рабочее дерево, индекс (--staged) или вся история git (--history).
+"""Secret scanner of this repository: the working tree, the index (--staged) or the whole git history (--history).
 
-Проверяет именно этот репозиторий (каталог над scripts/), из какой бы папки его ни запустили.
+It checks this very repository (the folder above scripts/), whatever folder it is started from.
 
-    python scripts/secret_scan.py             # рабочее дерево
-    python scripts/secret_scan.py --staged    # индекс: ровно то, что уйдёт в коммит (так зовёт хук)
-    python scripts/secret_scan.py --history   # каждый блоб каждого коммита всех веток
+    python scripts/secret_scan.py             # the working tree
+    python scripts/secret_scan.py --staged    # the index: exactly what goes into the commit (the hook calls this)
+    python scripts/secret_scan.py --history   # every blob of every commit of all branches
 
-Рабочее дерево — это файлы под git и новые, ещё не добавленные; то, что закрыто .gitignore
-(config.toml, data/, out/, secrets/), не читается: там секретам и положено лежать. В папке без
-git сканер обходит файлы сам и пропускает те же личные папки. Индекс — файлы в том виде, в каком
-их добавил `git add`: если после него ключ убрали только в редакторе, в коммит уйдёт версия с
-ключом, и --staged её увидит, а проверка рабочего дерева — нет.
+The working tree is the files under git plus new ones not added yet; what .gitignore covers
+(config.toml, data/, out/, secrets/) is not read: that is where secrets belong. In a folder without
+git the scanner walks the files itself and skips the same private folders. The index is the files as
+`git add` added them: if a key was then removed only in the editor, the version with the key goes
+into the commit, and --staged sees it while a working tree check does not.
 
-Exit 0 — чисто; exit 1 — есть совпадения (печатает файл, тип, первые 12 символов); exit 2 —
-сканер не отработал (неизвестный флаг, git не ответил, сбой): хук отличает это от находки. Хиты
-проверять глазами: допустимые (публичный хэш, id объекта) добавлять точечно в ALLOW.
+Exit 0: clean; exit 1: matches (prints the file, the type, the first 12 characters); exit 2: the
+scanner did not work (an unknown flag, git did not answer, a crash): the hook tells this from a hit.
+Check hits by eye: add the acceptable ones (a public hash, an object id) to ALLOW one by one.
 
-Файлы-ключи (SECRET_FILES: сессия Telegram, шаги её входа, JSON клиента Google) — находка по
-одному имени, что бы в них ни лежало: сессия Telethon — бинарная база SQLite. Остальные бинарные
-файлы (NUL-байт в первых 8 КиБ) пропускаются: hex внутри них — не секреты.
+Key files (SECRET_FILES: the Telegram session, the steps of its login, a Google client JSON) are a hit
+by name alone, whatever they hold: a Telethon session is a binary SQLite database. Other binary files
+(a NUL byte in the first 8 KiB) are skipped: hex inside them is not a secret.
 
-Фикстуры в tests/fixtures — выдуманные данные в формате настоящих ответов API. Если добавляете
-фикстуру из живого ответа — вычистите подписанные URL (avatarUrl, CDN с подписью), токены и
-всё личное: сканер ловит только то, что похоже на ключ.
+The fixtures in tests/fixtures are invented data in the format of real API responses. If you add a
+fixture from a live response, clean out signed URLs (avatarUrl, a signed CDN), tokens and anything
+personal: the scanner catches only what looks like a key.
 
-Гейт: pre-commit (.githooks/pre-commit, включается `git config core.hooksPath .githooks`)
-проверяет индекс; шаг CI — рабочее дерево, индекс и историю.
+Gate: pre-commit (.githooks/pre-commit, turned on with `git config core.hooksPath .githooks`)
+checks the index; the CI step checks the working tree, the index and the history.
 """
 import argparse
 import fnmatch
@@ -39,23 +39,23 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 
 PATTERNS = [
-    # ключи источников этого проекта (в скобках — файл в папке секретов)
-    ("hex-token", re.compile(r"\b[0-9a-fA-F]{32,}\b")),                 # и api_hash Telegram (telegram.json)
-    ("meta-token", re.compile(r"\bEAA[A-Za-z0-9]{30,}")),               # Instagram через Facebook (instagram.json)
-    # токен «входа через Instagram»: сборщик его не принимает, но получить его по ошибке легко
+    # keys of this project's sources (in brackets: the file in the secrets folder)
+    ("hex-token", re.compile(r"\b[0-9a-fA-F]{32,}\b")),                 # and the Telegram api_hash (telegram.json)
+    ("meta-token", re.compile(r"\bEAA[A-Za-z0-9]{30,}")),               # Instagram via Facebook (instagram.json)
+    # an "Instagram Login" token: the collector does not take it, but it is easy to get one by mistake
     ("instagram-token", re.compile(r"\bIG(?:AA|QV|QW)[A-Za-z0-9_-]{30,}")),
     ("threads-token", re.compile(r"\bTH[A-Za-z0-9]{40,}")),             # threads.json
-    ("google-client-secret", re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{20,}")),   # youtube.json, JSON клиента
+    ("google-client-secret", re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{20,}")),   # youtube.json, the client JSON
     ("google-refresh-token", re.compile(r"\b1//0[A-Za-z0-9_-]{30,}")),  # youtube.json
     ("google-access-token", re.compile(r"\bya29\.[A-Za-z0-9_-]{30,}")),
     ("google-key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}")),
-    # у настоящего токена после префикса 36 символов; фейки тестов короче и шаблону не отвечают (apify.json)
+    # a real token has 36 characters after the prefix; test fakes are shorter and do not match (apify.json)
     ("apify", re.compile(r"\bapify_api_[A-Za-z0-9]{30,}")),
-    # ключ сервисного аккаунта Google (ga4.json). Заголовок собран из кусков: строкой он нашёл бы сам
-    # себя. Ловит и PEM в JSON (перевод строки — \n)
+    # a Google service account key (ga4.json). The header is built from pieces: as one string it would find
+    # itself. Also catches a PEM inside JSON (the newline written as \n)
     ("private-key", re.compile("-" * 5 + r"BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY" + "-" * 5)),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{20,}\.")),
-    # распространённые ключи других сервисов: им тоже не место в открытом репозитории
+    # common keys of other services: they do not belong in a public repository either
     ("openai-key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}")),
     ("telegram-bot", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b")),
     ("github-token", re.compile(r"\b(gho_|ghp_|ghu_|github_pat_)[A-Za-z0-9_]{20,}")),
@@ -63,14 +63,14 @@ PATTERNS = [
     ("groq", re.compile(r"\bgsk_[A-Za-z0-9]{20,}")),
     ("elevenlabs", re.compile(r"\bsk_[0-9a-f]{40,}")),
 ]
-# Файлы, которые целиком — доступ к аккаунту: находка по имени (без учёта регистра), что бы внутри
-# ни лежало. Те же маски — в .gitignore: вне папки секретов такой файл не попадёт в `git add .`
+# Files that are account access as a whole: a hit by name (case-insensitive), whatever they hold.
+# .gitignore has the same masks: outside the secrets folder such a file does not get into `git add .`
 SECRET_FILES = ("*.session", "*.session-journal", "*.login.json", "client_secret*.json")
 ALLOW: set[tuple[str, str]] = set()  # (relpath, matched_prefix12)
-# без git .gitignore прочитать нечем: личное в корне и кэши где угодно пропускаются по именам
+# without git there is nothing to read .gitignore with: private root entries and caches anywhere are skipped by name
 PRIVATE_TOP = {"data", "out", "secrets", "demo", "config.toml"}
 CACHE_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "node_modules"}
-BATCH = 500   # блобов на один вызов git cat-file: память — на одну пачку, а не на всю историю
+BATCH = 500   # blobs per git cat-file call: memory for one batch, not for the whole history
 
 
 def _git(*args: str, data: bytes | None = None) -> bytes:
@@ -79,16 +79,16 @@ def _git(*args: str, data: bytes | None = None) -> bytes:
 
 
 def secret_file(rel: str) -> bool:
-    """Имя файла — из SECRET_FILES: такой файл — ключ сам по себе."""
+    """The file name matches SECRET_FILES: such a file is a key by itself."""
     name = PurePosixPath(rel).name.lower()
     return any(fnmatch.fnmatchcase(name, mask) for mask in SECRET_FILES)
 
 
 def scan_text(rel: str, raw: bytes) -> list[str]:
-    """Находки в файле rel с содержимым raw: файл-ключ по имени, затем шаблоны по тексту."""
-    hits = [f"{rel}: secret-file: файл-ключ по имени"] if secret_file(rel) else []
+    """Hits in the file rel with the content raw: a key file by name, then the patterns over the text."""
+    hits = [f"{rel}: secret-file: a key file by its name"] if secret_file(rel) else []
     if b"\0" in raw[:8192]:
-        return hits   # бинарь — см. docstring
+        return hits   # binary: see the docstring
     text = raw.decode("utf-8", errors="ignore")
     for label, rx in PATTERNS:
         for m in rx.finditer(text):
@@ -99,7 +99,7 @@ def scan_text(rel: str, raw: bytes) -> list[str]:
 
 
 def _walk() -> list[str]:
-    """Файлы дерева без git: всё, кроме личного в корне (PRIVATE_TOP) и кэшей."""
+    """Tree files without git: everything except private root entries (PRIVATE_TOP) and caches."""
     found = []
     for path in sorted(ROOT.rglob("*")):
         rel = path.relative_to(ROOT)
@@ -110,7 +110,7 @@ def _walk() -> list[str]:
 
 
 def worktree_files() -> list[str]:
-    """Файлы под git и новые неигнорируемые; папка не под git — обход дерева."""
+    """Files under git and new non-ignored ones; a folder not under git: a walk of the tree."""
     try:
         listed = _git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     except (OSError, subprocess.CalledProcessError):
@@ -130,8 +130,8 @@ def tracked() -> list[str]:
 
 
 def _blobs(shas: list[str]) -> Iterator[tuple[str, bytes]]:
-    """(sha, содержимое) блобов через git cat-file --batch, пачками по BATCH. Ответ на каждый
-    объект: «<sha> <тип> <размер>\\n<содержимое>\\n», на отсутствующий — «<sha> missing\\n»."""
+    """(sha, content) of blobs through git cat-file --batch, BATCH at a time. The answer for each
+    object: "<sha> <type> <size>\\n<content>\\n", for a missing one: "<sha> missing\\n"."""
     for start in range(0, len(shas), BATCH):
         part = shas[start:start + BATCH]
         out = _git("cat-file", "--batch", data="".join(f"{sha}\n" for sha in part).encode("ascii"))
@@ -141,15 +141,15 @@ def _blobs(shas: list[str]) -> Iterator[tuple[str, bytes]]:
             header = out[pos:end].split()
             pos = end + 1
             if len(header) != 3:
-                continue   # missing: читать нечего
+                continue   # missing: nothing to read
             size = int(header[2])
             yield sha, out[pos:pos + size]
-            pos += size + 1   # перевод строки после содержимого
+            pos += size + 1   # the newline after the content
 
 
 def staged() -> list[str]:
-    """Индекс — то, что уйдёт в коммит, в том виде, в каком файлы добавил git add. В хуке git
-    сам подставляет нужный индекс (GIT_INDEX_FILE), в том числе для `git commit -a` и `git commit <путь>`."""
+    """The index: what goes into the commit, as git add added the files. In the hook git itself sets
+    the right index (GIT_INDEX_FILE), for `git commit -a` and `git commit <path>` too."""
     paths: dict[str, set[str]] = {}
     for record in _git("ls-files", "--stage", "-z").split(b"\0"):
         if not record:
@@ -157,7 +157,7 @@ def staged() -> list[str]:
         meta, _, path = record.partition(b"\t")
         mode, sha, _stage = meta.decode("ascii").split(" ")
         if mode == "160000":
-            continue   # подмодуль: в индексе коммит, а не файл
+            continue   # a submodule: the index holds a commit, not a file
         paths.setdefault(sha, set()).add(path.decode("utf-8", errors="replace"))
     hits = []
     for sha, raw in _blobs(list(paths)):
@@ -167,7 +167,7 @@ def staged() -> list[str]:
 
 
 def history() -> list[str]:
-    """Каждый уникальный блоб, достижимый из всех ссылок, под каждым своим путём."""
+    """Every unique blob reachable from all refs, under each of its paths."""
     paths: dict[str, set[str]] = {}
     for line in _git("rev-list", "--objects", "--all").decode("utf-8").splitlines():
         sha, _, path = line.partition(" ")
@@ -181,20 +181,20 @@ def history() -> list[str]:
     hits = []
     for sha, raw in _blobs(blobs):
         for rel in sorted(paths[sha]):
-            hits += [f"{h} (блоб {sha[:10]})" for h in scan_text(rel, raw)]
+            hits += [f"{h} (blob {sha[:10]})" for h in scan_text(rel, raw)]
     return hits
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Сканер секретов: exit 0 — чисто, 1 — находки, 2 — не отработал.")
+    parser = argparse.ArgumentParser(description="Secret scanner: exit 0 clean, 1 hits, 2 did not work.")
     where = parser.add_mutually_exclusive_group()
-    where.add_argument("--staged", action="store_true", help="индекс: то, что уйдёт в коммит (так зовёт хук)")
-    where.add_argument("--history", action="store_true", help="каждый блоб каждого коммита всех веток")
-    args = parser.parse_args(argv)   # неизвестный флаг — exit 2
+    where.add_argument("--staged", action="store_true", help="the index: what goes into the commit (used by the hook)")
+    where.add_argument("--history", action="store_true", help="every blob of every commit of all branches")
+    args = parser.parse_args(argv)   # an unknown flag: exit 2
     try:
         hits = staged() if args.staged else history() if args.history else tracked()
-    except Exception as e:   # любой сбой должен отличаться от находки; текст ошибки не печатается
-        print(f"secret_scan не отработал: {type(e).__name__}", file=sys.stderr)
+    except Exception as e:   # any failure must differ from a hit; the error text is not printed
+        print(f"secret_scan did not work: {type(e).__name__}", file=sys.stderr)
         return 2
     for h in hits:
         print(h)

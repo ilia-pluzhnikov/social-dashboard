@@ -1,5 +1,5 @@
-# tests/test_secret_scan.py — сканер секретов scripts/secret_scan.py и хук .githooks/pre-commit:
-# шаблоны ключей, файлы-ключи по имени, индекс и история git (на подставном git), коды выхода
+# tests/test_secret_scan.py — the secret scanner scripts/secret_scan.py and the hook .githooks/pre-commit:
+# key patterns, key files by name, the git index and history (on a fake git), exit codes
 import hashlib
 import importlib.util
 import json
@@ -15,12 +15,12 @@ _spec = importlib.util.spec_from_file_location("secret_scan", ROOT / "scripts" /
 scan = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(scan)
 
-EDGE = "-" * 5                                # заголовок PEM — из кусков: строкой его нашёл бы сам сканер
+EDGE = "-" * 5                                # the PEM header from pieces: as one string the scanner would find it
 KEY = "PRIVATE " + "KEY"
-BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"     # начало тела любого PKCS#8 с RSA — не секрет
-APIFY = "apify_api_" + "A1b2C3" * 6           # из кусков; длина и алфавит — как у настоящего
-A = "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0z"         # 31 знак: из него собраны выдуманные токены нужной формы
-SQLITE = b"SQLite format 3\0" + b"\0" * 64    # начало файла сессии Telethon: бинарь
+BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"     # the start of any PKCS#8 RSA body: not a secret
+APIFY = "apify_api_" + "A1b2C3" * 6           # from pieces; length and alphabet as in a real one
+A = "Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0z"         # 31 characters: invented tokens of the right shape are built from it
+SQLITE = b"SQLite format 3\0" + b"\0" * 64    # the start of a Telethon session file: binary
 
 
 def _pem(label: str) -> str:
@@ -38,8 +38,8 @@ def test_pem_private_key_is_a_hit(label):
 
 
 def test_service_account_json_with_short_key_id_is_a_hit():
-    """JSON-ключ Google, где private_key_id не 40 hex (как в фикстурах тестов): ловит заголовок PEM, хотя
-    перевод строки в JSON записан как \\n."""
+    """A Google JSON key whose private_key_id is not 40 hex (as in the test fixtures): the PEM header is caught
+    even though JSON writes the newline as \\n."""
     creds = {"type": "service_account", "private_key_id": "fixture-key-id-1", "private_key": _pem(KEY),
              "client_email": "fixture-reader@fixture-project.iam.gserviceaccount.com"}
     assert _labels(scan.scan_text("creds.json", json.dumps(creds).encode("utf-8"))) == ["private-key"]
@@ -50,7 +50,7 @@ def test_apify_token_is_a_hit_and_its_value_is_cut():
     assert _labels(hits) == ["apify"] and APIFY not in hits[0] and APIFY[:12] in hits[0]
 
 
-# Токены источников проекта — выдуманные, нужной формы, из кусков: строкой их нашёл бы сам сканер
+# Tokens of the project's sources: invented, of the right shape, from pieces: as strings the scanner would find them
 PROJECT_TOKENS = [
     ("meta-token", "instagram.json", "access_token", "EAA" + "G" + A * 5),
     ("instagram-token", "instagram.json", "access_token", "IG" + "AA" + A * 5),
@@ -68,7 +68,7 @@ def test_project_tokens_are_hits_and_their_values_are_cut(label, rel, field, tok
 
 
 def test_meta_token_in_paging_url_is_a_hit():
-    """Meta кладёт токен в paging.next: фикстура из живого ответа принесла бы его с собой."""
+    """Meta puts the token into paging.next: a fixture from a live response would bring it along."""
     token = "EAA" + "G" + A * 5
     page = {"data": [], "paging": {"next": f"https://graph.facebook.com/v21.0/1/media?after=X&access_token={token}"}}
     assert _labels(scan.scan_text("tests/fixtures/x.json", json.dumps(page).encode("utf-8"))) == ["meta-token"]
@@ -85,7 +85,7 @@ def test_google_client_json_is_a_hit():
                                  "tests/test_ga4.py", "docs/sources/instagram.md", "docs/sources/threads.md",
                                  "docs/sources/youtube.md"])
 def test_fake_tokens_in_tests_and_docs_are_not_hits(rel):
-    """Тесты держат короткие или собранные из кусков фейки, документы — заглушки «<токен>»."""
+    """Tests keep short fakes or fakes built from pieces, documents keep "<token>" placeholders."""
     assert scan.scan_text(rel, (ROOT / rel).read_bytes()) == []
 
 
@@ -99,7 +99,7 @@ def test_public_key_and_pieced_headers_are_not_hits():
                                  "secrets2/telegram.login.json",
                                  "client_secret_123-abc.apps.googleusercontent.com.json", "client_secret.json"])
 def test_secret_files_are_hits_by_name_even_when_binary(rel):
-    """Сессия Telethon — база SQLite с NUL-байтами: по содержимому её не проверить, ловится по имени."""
+    """A Telethon session is an SQLite database with NUL bytes: its content cannot be checked, its name is."""
     assert _labels(scan.scan_text(rel, SQLITE)) == ["secret-file"]
     assert _labels(scan.scan_text(rel, b"{}")) == ["secret-file"]
 
@@ -111,14 +111,14 @@ def test_similar_names_are_not_secret_files(rel):
 
 
 def test_secret_file_masks_are_in_gitignore():
-    """Файл-ключ вне папки секретов не попадает и в `git add .`: маски сканера — строки .gitignore."""
+    """A key file outside the secrets folder stays out of `git add .` too: the scanner's masks are .gitignore lines."""
     lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert [mask for mask in scan.SECRET_FILES if mask not in lines] == []
 
 
 def test_walk_without_git_skips_private_folders(tmp_path, monkeypatch):
-    """Папка не под git (скачанный архив): сканер обходит дерево сам и не читает то, что у
-    человека лежит в личных папках, — там секретам и положено быть."""
+    """A folder not under git (a downloaded archive): the scanner walks the tree itself and does not read
+    what the person keeps in private folders: that is where secrets belong."""
     for rel in ("run.py", "collectors/x.py", "secrets/telegram.json", "data/status.json",
                 "out/data.json", "config.toml", "tests/data/keep.json", ".venv/lib/site.py"):
         path = tmp_path / rel
@@ -129,11 +129,11 @@ def test_walk_without_git_skips_private_folders(tmp_path, monkeypatch):
 
 
 def _no_git(*args, **kwargs):
-    raise OSError("git не найден")
+    raise OSError("git not found")
 
 
 def test_worktree_scan_finds_secret_in_new_file_without_git(tmp_path, monkeypatch):
-    (tmp_path / "notes.md").write_text("ключ: " + APIFY, encoding="utf-8")
+    (tmp_path / "notes.md").write_text("key: " + APIFY, encoding="utf-8")
     (tmp_path / "secrets").mkdir()
     (tmp_path / "secrets" / "apify.json").write_text(APIFY, encoding="utf-8")
     (tmp_path / "secrets" / "telegram.session").write_bytes(SQLITE)
@@ -146,7 +146,7 @@ def test_worktree_scan_finds_session_outside_secrets_without_git(tmp_path, monke
     (tmp_path / "telegram.session").write_bytes(SQLITE)
     monkeypatch.setattr(scan, "ROOT", tmp_path)
     monkeypatch.setattr(scan, "_git", _no_git)
-    assert scan.tracked() == ["telegram.session: secret-file: файл-ключ по имени"]
+    assert scan.tracked() == ["telegram.session: secret-file: a key file by its name"]
 
 
 def _sha(content: bytes) -> str:
@@ -154,8 +154,8 @@ def _sha(content: bytes) -> str:
 
 
 class FakeGit:
-    """git на словарях: индекс {путь: содержимое} и история {путь: содержимое} (блобы прошлых коммитов).
-    Отвечает в форматах настоящего git: ls-files --stage -z, rev-list --objects, cat-file --batch(-check)."""
+    """git on dicts: the index {path: content} and the history {path: content} (blobs of past commits).
+    Answers in the formats of real git: ls-files --stage -z, rev-list --objects, cat-file --batch(-check)."""
 
     COMMIT, TREE, SUBTREE, SUBMODULE = "c" * 40, "d" * 40, "e" * 40, "f" * 40
 
@@ -164,7 +164,7 @@ class FakeGit:
         self.index, self.history, self.submodule = index or {}, history or {}, submodule
         self.objects = {_sha(c): ("blob", c) for c in [*self.index.values(), *self.history.values()]}
         self.objects.update({self.COMMIT: ("commit", b""), self.TREE: ("tree", b""), self.SUBTREE: ("tree", b"")})
-        self.asked: list[str] = []   # что спрашивали у cat-file --batch
+        self.asked: list[str] = []   # what cat-file --batch was asked for
 
     def __call__(self, *args: str, data: bytes | None = None) -> bytes:
         if args[:2] == ("ls-files", "--stage"):
@@ -190,15 +190,15 @@ class FakeGit:
                 kind, content = self.objects[s]
                 out += f"{s} {kind} {len(content)}\n".encode() + content + b"\n"
             return out
-        raise AssertionError(f"неожиданный вызов git {args}")
+        raise AssertionError(f"unexpected git call {args}")
 
 
 def test_staged_scans_index_not_worktree(tmp_path, monkeypatch):
-    """`git add notes.md` с ключом, потом ключ убран только в редакторе, а другой файл удалён с диска:
-    в коммит уйдут версии из индекса. Рабочее дерево чистое — проверка индекса находит оба ключа."""
-    index = {"notes.md": ("ключ: " + APIFY).encode("utf-8"), "gone.json": json.dumps({"t": APIFY}).encode("utf-8"),
+    """`git add notes.md` with a key, then the key removed only in the editor, and another file deleted from
+    disk: the commit gets the index versions. The working tree is clean, the index check finds both keys."""
+    index = {"notes.md": ("key: " + APIFY).encode("utf-8"), "gone.json": json.dumps({"t": APIFY}).encode("utf-8"),
              "run.py": b"print(1)\n"}
-    (tmp_path / "notes.md").write_text("ключ: убран", encoding="utf-8")
+    (tmp_path / "notes.md").write_text("key: removed", encoding="utf-8")
     (tmp_path / "run.py").write_text("print(1)\n", encoding="utf-8")
     monkeypatch.setattr(scan, "ROOT", tmp_path)
     monkeypatch.setattr(scan, "_git", FakeGit(index))
@@ -210,7 +210,7 @@ def test_staged_scans_index_not_worktree(tmp_path, monkeypatch):
 def test_staged_session_is_a_hit_and_submodule_is_not_read(monkeypatch):
     fake = FakeGit({"telegram.session": SQLITE, "README.md": b"# readme\n"}, submodule="vendor/lib")
     monkeypatch.setattr(scan, "_git", fake)
-    assert scan.staged() == ["telegram.session: secret-file: файл-ключ по имени"]
+    assert scan.staged() == ["telegram.session: secret-file: a key file by its name"]
     assert FakeGit.SUBMODULE not in fake.asked
 
 
@@ -221,7 +221,7 @@ def test_staged_same_content_under_two_paths_is_reported_for_each(monkeypatch):
 
 
 def test_blobs_read_in_batches_and_skip_missing(monkeypatch):
-    contents = [f"файл {n}\n".encode("utf-8") for n in range(5)]
+    contents = [f"ファイル {n}\n".encode("utf-8") for n in range(5)]     # multibyte: sizes are in bytes
     fake = FakeGit({f"f{n}.txt": c for n, c in enumerate(contents)})
     monkeypatch.setattr(scan, "_git", fake)
     monkeypatch.setattr(scan, "BATCH", 2)
@@ -231,17 +231,17 @@ def test_blobs_read_in_batches_and_skip_missing(monkeypatch):
 
 
 def test_history_scans_old_blobs_only(monkeypatch):
-    """Ключ из прошлого коммита: в индексе его уже нет, история его помнит; деревья и коммиты не читаются."""
+    """A key from a past commit: the index no longer has it, the history remembers; trees and commits are not read."""
     old = json.dumps({"access_token": "EAA" + "G" + A * 5}).encode("utf-8")
     fake = FakeGit({"run.py": b"print(1)\n"}, history={"secrets.json": old, "run.py": b"print(1)\n"})
     monkeypatch.setattr(scan, "_git", fake)
     assert scan.staged() == []
-    assert scan.history() == [f"secrets.json: meta-token: {'EAA' + 'G' + A[:8]}… (блоб {_sha(old)[:10]})"]
+    assert scan.history() == [f"secrets.json: meta-token: {'EAA' + 'G' + A[:8]}… (blob {_sha(old)[:10]})"]
     assert {FakeGit.COMMIT, FakeGit.TREE, FakeGit.SUBTREE}.isdisjoint(fake.asked)
 
 
 def test_main_exit_codes(monkeypatch, capsys):
-    """0 — чисто, 1 — находки, 2 — сканер не отработал: хук отличает находку от сбоя."""
+    """0 clean, 1 hits, 2 the scanner did not work: the hook tells a hit from a failure."""
     monkeypatch.setattr(scan, "_git", FakeGit({"run.py": b"print(1)\n"}))
     assert scan.main(["--staged"]) == 0 and capsys.readouterr().out == "hits: 0\n"
     monkeypatch.setattr(scan, "_git", FakeGit({"notes.md": APIFY.encode("utf-8")}))
@@ -257,7 +257,7 @@ def test_main_git_failure_is_exit_2_without_error_text(monkeypatch, capsys, argv
     monkeypatch.setattr(scan, "_git", broken)
     assert scan.main(argv) == 2
     captured = capsys.readouterr()
-    assert captured.out == "" and captured.err == "secret_scan не отработал: CalledProcessError\n"
+    assert captured.out == "" and captured.err == "secret_scan did not work: CalledProcessError\n"
 
 
 @pytest.mark.parametrize("argv", [["--stagd"], ["--staged", "--history"]])
@@ -268,15 +268,16 @@ def test_main_bad_flags_are_exit_2(argv, capsys):
     capsys.readouterr()
 
 
-# --- хук .githooks/pre-commit: в PATH только поддельные интерпретаторы ---
+# --- the hook .githooks/pre-commit: only fake interpreters on PATH ---
 
 HOOK = ROOT / ".githooks" / "pre-commit"
 SH = shutil.which("sh")
-needs_sh = pytest.mark.skipif(SH is None, reason="нет sh")
+needs_sh = pytest.mark.skipif(SH is None, reason="no sh")
 
 
 def _python(name: str, rc: int, version_ok: bool = True) -> str:
-    """Скрипт sh вместо интерпретатора: пишет вызов в calls.txt; `-c` — проверка версии, иначе — сканер с кодом rc."""
+    """An sh script in place of an interpreter: logs the call to calls.txt; `-c` is the version check,
+    anything else is the scanner exiting with rc."""
     return (f'echo "{name} $*" >> calls.txt\n'
             '[ "$1" = -3 ] && shift\n'
             f'case "$1" in -c) exit {0 if version_ok else 1} ;; esac\n'
@@ -305,32 +306,33 @@ def test_hook_tells_finding_from_failure(tmp_path, rc):
     if rc == 0:
         assert res.stderr == ""
     elif rc == 1:
-        assert "нашёл похожее на секрет" in res.stderr and "--staged" in res.stderr
+        assert "found something that looks like a secret" in res.stderr and "--staged" in res.stderr
     else:
-        assert f"не отработал (код {rc})" in res.stderr and "похожее на секрет" not in res.stderr
+        assert f"did not work (exit {rc})" in res.stderr and "looks like a secret" not in res.stderr
 
 
 @needs_sh
 def test_hook_skips_store_stub_and_old_python(tmp_path):
-    """python — заглушка Microsoft Store (не запускается), python3 — старше 3.11: берётся py -3."""
+    """python is a Microsoft Store stub (does not run), python3 is older than 3.11: py -3 is taken."""
     res, calls = _hook(tmp_path, {"python": "exit 9", "python3": _python("python3", 0, version_ok=False),
                                   "py": _python("py", 1)})
     assert calls[-1] == "py -3 scripts/secret_scan.py --staged" and not any("secret_scan" in c for c in calls[:-1])
-    assert res.returncode == 1 and "нашёл похожее на секрет — подробности: py -3 scripts/secret_scan.py" in res.stderr
+    assert res.returncode == 1
+    assert "found something that looks like a secret — details: py -3 scripts/secret_scan.py" in res.stderr
 
 
 @needs_sh
 def test_hook_without_python_stops_commit_and_says_why(tmp_path):
     res, calls = _hook(tmp_path, {})
     assert calls == [] and res.returncode == 1
-    assert "не нашёлся Python 3.11+" in res.stderr and "похожее на секрет" not in res.stderr
+    assert "no Python 3.11+ found" in res.stderr and "looks like a secret" not in res.stderr
 
 
 @pytest.mark.skipif(not (ROOT / ".git").exists() or shutil.which("git") is None,
-                    reason="не клон git: режим файла хранится только в индексе")
+                    reason="not a git clone: the file mode lives only in the index")
 def test_pre_commit_hook_is_executable_in_git():
-    """Git в Linux и macOS молча пропускает неисполняемый хук, а Git для Windows добавляет новые файлы
-    с режимом 100644. Чинится одной командой: git update-index --chmod=+x .githooks/pre-commit."""
+    """Git on Linux and macOS silently skips a hook that is not executable, and Git for Windows adds new files
+    with mode 100644. One command fixes it: git update-index --chmod=+x .githooks/pre-commit."""
     listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "--", ".githooks/pre-commit"],
                             capture_output=True, encoding="utf-8", check=True).stdout
     assert listed.split(" ", 1)[0] == "100755", "git update-index --chmod=+x .githooks/pre-commit"

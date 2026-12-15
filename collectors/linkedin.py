@@ -1,61 +1,61 @@
-"""LinkedIn (свой профиль) через Apify — сборщик дашборда, режимы profile | posts.
+"""LinkedIn (your own profile) via Apify: dashboard collector, modes profile | posts.
 
-LinkedIn не даёт официального API к счётчикам и постам личного профиля, поэтому их снимает
-платный скрейпер на Apify: один POST к Apify на прогон, только чтение. Источник
-экспериментальный: актор чужой, формат его ответа может поменяться в любой день.
+LinkedIn's official API for a personal profile's counters and posts is part of its Community
+Management API, which it grants only to registered organizations, so a paid scraper on Apify reads
+them: one POST to Apify per run, read only. The source is experimental: the actor is a third party's,
+and its response format may change any day.
 
     python collectors/linkedin.py profile --creds secrets/apify.json --profile-url URL [--max-usd X]
     python collectors/linkedin.py posts [--max-posts N] --creds secrets/apify.json --profile-url URL [--max-usd X]
 
-Файл --creds — JSON {"api_token": "<токен Apify>"}. Нет файла или поля -> exit 1, в stderr
-только имя файла и поля (или тип исключения) — ни значения, ни текста исключения. Токен уходит
-только заголовком `Authorization: Bearer`, никогда параметром URL.
+The --creds file is JSON {"api_token": "<Apify token>"}. No file or field -> exit 1, stderr holds
+only the file and field names (or the exception type): never the value or the exception text. The
+token goes only in the `Authorization: Bearer` header, never as a URL parameter.
 
---max-usd — потолок расхода на один запуск актора (параметр запуска maxTotalChargeUsd, по
-умолчанию 0.10 $): ошибка в настройках или подорожавший актор не съедят месячный лимит за один
-прогон. Дальше потолка Apify актору тратить не даёт, и оборванный снимок постов выглядел бы
-полной лентой. Поэтому потолок ниже ожидаемой цены запуска (PRICE_USD, цены — у режимов ниже)
-сборщик не принимает: ошибка аргументов ещё до запроса. Для затравки больше 50 постов потолок
-нужно поднять.
+--max-usd caps the spend of one actor run (the run parameter maxTotalChargeUsd, $0.10 by default):
+a config mistake or a pricier actor cannot eat the monthly limit in one run. Apify stops the actor
+at the cap, and a cut-off posts snapshot would look like the full feed. So the collector refuses a
+cap below the expected run price (PRICE_USD; the prices are with the modes below): an argument error
+before any request. A seed of more than 50 posts needs a higher cap.
 
-    profile   актор harvestapi~linkedin-profile-scraper -> source "linkedin",
-              data = {"followers", "connections"} — только эти два счётчика: имя, emails,
-              позиции, about и прочее из ответа отбрасываются. Около 0,004 $ за запуск.
-    posts     актор harvestapi~linkedin-profile-posts: 10 последних постов, без репостов, без
-              списков отреагировавших и комментаторов -> source "linkedin-posts",
+    profile   actor harvestapi~linkedin-profile-scraper -> source "linkedin",
+              data = {"followers", "connections"}: only these two counters; name, emails,
+              positions, about and the rest of the response are dropped. About $0.004 a run.
+    posts     actor harvestapi~linkedin-profile-posts: the 10 latest posts, no reposts, no
+              lists of reactors or commenters -> source "linkedin-posts",
               data.posts = [{"date" (ISO UTC), "text" (≤ 80), "reactions", "comments"}],
-              data.max_posts — запрошенный maxPosts, data.truncated — актор отдал не меньше
-              maxPosts элементов (до фильтра чужих), значит, лента длиннее снимка;
-              пустой ответ — запись в errors: у профиля с постами пустота — скорее сбой скрейпа.
-              Около 0,02 $ за 10 постов.
+              data.max_posts is the requested maxPosts, data.truncated: the actor returned at
+              least maxPosts items (before other authors are dropped), so the feed is longer than
+              the snapshot; an empty response goes to errors: for a profile with posts, emptiness
+              is more likely a scrape failure. About $0.02 for 10 posts.
     posts --max-posts N
-              то же, но N последних постов (1…100) — разовая затравка истории, которую блок
-              дальше копит суточными снимками; цена растёт с N (~0,08 $ за 40).
+              the same, but the N latest posts (1…100): a one-off seed of the history, which the
+              block then extends with daily snapshots; the price grows with N (~$0.08 for 40).
 
-Истории по датам здесь нет ни у одного режима: актор отдаёт текущие счётчики и N последних постов,
-а не «за 90 суток». Поэтому окна страницы (до 90 суток) наполняются снимками: прирост — через
-столько суток суточных снимков профиля, посты — как только самый ранний снимок (или затравка,
-ушедшая глубже начала окна) его накроет; до того у окна «—» с подсказкой (socialdash/blocks/linkedin.py).
-Суточный запуск ради этого не меняется: те же 10 постов и та же цена.
+No mode has history by date: the actor returns the current counters and the N latest posts, not
+"the last 90 days". So the page windows (up to 90 days) fill up with snapshots: growth after that
+many days of daily profile snapshots, posts once the earliest snapshot (or a seed that went deeper
+than the window start) covers the window; until then the window shows "—" with a hint
+(socialdash/blocks/linkedin.py). The daily run stays the same: the same 10 posts, the same price.
 
-Текст поста — только свой: верхнее поле content (у quote-поста — собственный комментарий
-автора), вложенный цитируемый пост не читается никогда. Пост другого автора (репост,
-проскочивший includeReposts=false: author.publicIdentifier не совпадает со slug из
---profile-url; обе стороны — unquote, strip, lower) в снимок не идёт, его счёт — в errors.
-Защита сама по себе режим не роняет никогда: не совпал ни один пост — значит, неверен slug,
-а не посты чужие (свой targetUrls, репосты выключены): посты остаются, фильтр в этом прогоне
-отключён, запись в errors; slug не извлечён — фильтра нет, запись в errors.
+Post text is only your own: the top-level content field (for a quote post, the author's own
+comment); the nested quoted post is never read. A post by another author (a repost that slipped
+through includeReposts=false: author.publicIdentifier differs from the slug of --profile-url; both
+sides go through unquote, strip, lower) stays out of the snapshot, and its count goes to errors.
+The guard alone never fails the mode: if no post matches, the slug is wrong, not the posts foreign
+(own targetUrls, reposts off): the posts stay, the filter is off for this run, an entry in errors;
+no slug extracted -> no filter, an entry in errors.
 
-Запрос — run-sync-get-dataset-items?timeout=300: Apify держит соединение до 300 с, пока
-работает актор. Таймаут requests = (10, 320): connect 10 с, read 320 с — сборщик сдаётся
-раньше, чем раннер убьёт его по сроку задания (socialdash/jobs.py), и успевает напечатать
-причину. Часть на режим одна, поэтому её отказ (HTTP 408 — актор не уложился, 402 — кончились
-деньги на аккаунте Apify, сеть) — exit 1 с текстом scrub_error в stderr: снимка без
-единственной части нет. Ответ без ожидаемого поля — запись в errors, а не молчаливый None;
-не пришло ни одного счётчика профиля — exit 1.
+The request is run-sync-get-dataset-items?timeout=300: Apify holds the connection up to 300 s while
+the actor runs. The requests timeout is (10, 320): connect 10 s, read 320 s; the collector gives up
+before the runner kills it at the job's limit (socialdash/jobs.py) and has time to print the reason.
+A mode has one part, so its failure (HTTP 408: the actor ran out of time, 402: the Apify account ran
+out of money, the network) is exit 1 with the scrub_error text on stderr: no snapshot without its
+only part. A response without an expected field goes to errors, not a silent None; no profile
+counter at all -> exit 1.
 
-Тексты ошибок проходят scrub_error, затем из них вычищается токен — по его началу:
-scrub_error обрезает текст до 200 символов, и полного токена в строке может уже не быть.
+Error texts go through scrub_error, then the token is cleaned out by its start: scrub_error cuts
+the text at 200 characters, so the full token may no longer be in the line.
 """
 import argparse
 import json
@@ -66,31 +66,32 @@ from datetime import datetime, timezone
 from urllib.parse import unquote, urlsplit
 
 API = "https://api.apify.com/v2"
-WAIT = 300                      # ?timeout=: столько Apify держит соединение, пока работает актор
-TIMEOUT = (10, 320)             # connect, read: сборщик сдаётся раньше срока задания в раннере
+WAIT = 300                      # ?timeout=: how long Apify holds the connection while the actor runs
+TIMEOUT = (10, 320)             # connect, read: the collector gives up before the runner's job limit
 PROFILE_ACTOR = "harvestapi~linkedin-profile-scraper"
 POSTS_ACTOR = "harvestapi~linkedin-profile-posts"
 PROFILE_MODE = "Profile details no email ($4 per 1k)"
 MAX_POSTS = 10
-MAX_POSTS_CAP = 100             # потолок --max-posts: затравка, а не выгрузка всей ленты
-MAX_USD = 0.10                  # потолок расхода на запуск по умолчанию: впятеро выше цены 10 постов
-MAX_USD_CAP = 5.0               # опечатка в конфиге не должна разрешить запуск дороже месячного бесплатного плана
-PRICE_USD = {"profile": 0.004, "posts": 0.002}   # за профиль / за пост, по пробному прогону; актор может подорожать
+MAX_POSTS_CAP = 100             # --max-posts cap: a seed, not a dump of the whole feed
+MAX_USD = 0.10                  # default spend cap per run: five times the price of 10 posts
+MAX_USD_CAP = 5.0               # a config typo must not allow a run pricier than the monthly free plan
+PRICE_USD = {"profile": 0.004, "posts": 0.002}   # per profile / per post, from a trial run; the actor may get pricier
 TEXT_MAX = 80
 SOURCES = {"profile": "linkedin", "posts": "linkedin-posts"}
-PROFILE_FIELDS = (("followerCount", "followers"), ("connectionsCount", "connections"))   # поле ответа -> ключ
+PROFILE_FIELDS = (("followerCount", "followers"), ("connectionsCount", "connections"))   # response field -> key
 POST_FIELDS = (("postedAt", "date"), ("engagement.likes", "reactions"), ("engagement.comments", "comments"))
-NO_MATCH = "author.publicIdentifier ≠ slug из --profile-url у всех {} постов — фильтр отключён, проверьте адрес профиля"
-NO_SLUG = "slug не извлечён из --profile-url — фильтр по автору не применён"
-# Python окружения из корня репозитория — для подсказок: голого python в macOS и Linux часто нет,
-# а в Windows это глобальный Python без зависимостей
+NO_MATCH = ("author.publicIdentifier differs from the --profile-url slug in all {} posts: author filter off, "
+            "check the profile URL")
+NO_SLUG = "no slug in --profile-url: author filter not applied"
+# Python of the environment in the repository root, for hints: macOS and Linux often have no bare
+# python, and on Windows it is the global Python without the dependencies
 VENV_PYTHON = r".venv\Scripts\python.exe" if os.name == "nt" else ".venv/bin/python"
-NO_REQUESTS = ("нет библиотеки requests — запускайте Python из .venv; поставить в него: "
+NO_REQUESTS = ("requests is not installed: run Python from .venv; to install it there: "
                f"{VENV_PYTHON} -m pip install -r requirements.txt")
 
 
 def scrub_error(e) -> str:
-    """Тип + HTTP-код + error.message из JSON-ответа. Никогда str(e): там URL."""
+    """Type + HTTP code + error.message from the JSON response. Never str(e): it holds the URL."""
     resp = getattr(e, "response", None)
     if resp is not None:
         try:
@@ -107,18 +108,18 @@ def emit(source: str, data: dict, errors: dict) -> None:
 
 
 class Reported(Exception):
-    """Наш отказ с безопасным текстом (нет поля, пустой ответ) — его можно печатать."""
+    """Our own failure with a safe text (missing field, empty response): it may be printed."""
 
 
-SECRET_HEAD = 16                # по стольким первым символам секрета узнаётся его цитата в ошибке
-SECRET_MIN = 4                  # обрывок короче не считается секретом: «EAA» в начале у всех токенов Meta
+SECRET_HEAD = 16                # a quote of the secret in an error is recognized by this many first characters
+SECRET_MIN = 4                  # a shorter piece is not a secret: every Meta token starts with "EAA"
 
 
 def redact(text: str, secret: str) -> str:
-    """text без секрета. scrub_error обрезает строку до 200 символов, а токен бывает длиннее
-    остатка строки: ищется начало секрета — первые SECRET_HEAD символов где угодно (с них до
-    конца строки -> ***) или более короткое, не меньше SECRET_MIN, начало, на котором строка
-    оборвана."""
+    """text without the secret. scrub_error cuts the line at 200 characters, and a token may be longer
+    than the rest of the line: the start of the secret is searched, its first SECRET_HEAD characters
+    anywhere (from there to the end of the line -> ***) or a shorter start, at least SECRET_MIN long,
+    on which the line breaks off."""
     if not secret:
         return text
     head = secret[:SECRET_HEAD]
@@ -132,18 +133,18 @@ def redact(text: str, secret: str) -> str:
 
 
 def error_text(problem, secret: str | None) -> str:
-    """Текст для stderr: Reported — как есть, прочее исключение — scrub_error; токен вычищается."""
+    """Text for stderr: Reported as is, any other exception through scrub_error; the token is cleaned out."""
     text = str(problem) if isinstance(problem, Reported) else scrub_error(problem)
     return redact(text, secret or "")
 
 
 def _missing(names: list[str]) -> str:
-    """«нет поля x» / «нет полей: x, y» — текст записи errors."""
-    return f"нет поля {names[0]}" if len(names) == 1 else f"нет полей: {', '.join(names)}"
+    """"missing field x" / "missing fields: x, y": the text of an errors entry."""
+    return f"missing field {names[0]}" if len(names) == 1 else f"missing fields: {', '.join(names)}"
 
 
 def _count(value) -> int | None:
-    """Счётчик ответа: целое как есть; bool, строка, null -> None."""
+    """A counter of the response: an integer as is; bool, string, null -> None."""
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
@@ -152,10 +153,10 @@ def _dict(value) -> dict:
 
 
 def load_field(path: str, field: str) -> str:
-    """Строка field из JSON-файла path без пробелов по краям; нет или пустая -> Reported с именем
-    файла и поля или типом исключения — ни значения, ни текста исключения (он мог бы процитировать кред).
-    Файл читается байтами: json сам узнаёт UTF-8 с BOM и без, UTF-16 и UTF-32 — так пишут Блокнот
-    и PowerShell 5.1."""
+    """The string field of the JSON file path, stripped; missing or empty -> Reported with the file and
+    field names or the exception type: never the value or the exception text (it could quote the cred).
+    The file is read as bytes: json itself detects UTF-8 with and without BOM, UTF-16 and UTF-32, as
+    Notepad and PowerShell 5.1 write them."""
     name = os.path.basename(path)
     try:
         with open(path, "rb") as fh:
@@ -163,70 +164,71 @@ def load_field(path: str, field: str) -> str:
     except Exception as e:
         raise Reported(f"{name}: {type(e).__name__}") from None
     if not isinstance(creds, dict):
-        raise Reported(f"{name}: не объект")
+        raise Reported(f"{name}: not a JSON object")
     value = creds.get(field)
     value = value.strip() if isinstance(value, str) else ""
     if not value:
-        raise Reported(f"{name}: нет поля {field}")
+        raise Reported(f"{name}: missing field {field}")
     return value
 
 
 def _max_posts(text: str) -> int:
-    """--max-posts: ASCII-цифры в 1…MAX_POSTS_CAP (int() принял бы и «４０»)."""
+    """--max-posts: ASCII digits within 1…MAX_POSTS_CAP (int() would accept "４０" too)."""
     if text.isascii() and text.isdigit() and 1 <= int(text) <= MAX_POSTS_CAP:
         return int(text)
-    raise argparse.ArgumentTypeError(f"нужно целое от 1 до {MAX_POSTS_CAP}")
+    raise argparse.ArgumentTypeError(f"expected a whole number from 1 to {MAX_POSTS_CAP}")
 
 
 def _max_usd(text: str) -> float:
-    """--max-usd: доллары, больше 0 и не больше MAX_USD_CAP (nan и inf не проходят)."""
+    """--max-usd: dollars, above 0 and at most MAX_USD_CAP (nan and inf do not pass)."""
     try:
         value = float(text)
     except ValueError:
         value = math.nan
     if math.isfinite(value) and 0 < value <= MAX_USD_CAP:
         return value
-    raise argparse.ArgumentTypeError(f"нужна сумма в долларах больше 0 и не больше {MAX_USD_CAP:g}")
+    raise argparse.ArgumentTypeError(f"expected an amount in dollars above 0 and at most {MAX_USD_CAP:g}")
 
 
 def _profile_url(text: str) -> str:
-    """--profile-url без пробелов по краям: из конфига он приходит как есть."""
+    """--profile-url, stripped: it comes from the config as is."""
     if not text.strip():
-        raise argparse.ArgumentTypeError("пустой адрес")
+        raise argparse.ArgumentTypeError("empty URL")
     return text.strip()
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    """Аргументы запуска; неверные -> SystemExit(2) с подсказкой usage (argparse)."""
+    """Run arguments; wrong ones -> SystemExit(2) with the usage hint (argparse)."""
     parser = argparse.ArgumentParser(
-        prog="linkedin.py", description="LinkedIn через Apify: счётчики профиля или последние посты.")
-    parser.add_argument("mode", choices=tuple(SOURCES), help="profile — подписчики и контакты; posts — посты")
-    parser.add_argument("--creds", required=True, help='JSON-файл {"api_token": "<токен Apify>"}')
+        prog="linkedin.py", description="LinkedIn via Apify: profile counters or the latest posts.")
+    parser.add_argument("mode", choices=tuple(SOURCES),
+                        help="profile: followers and connections; posts: your latest posts")
+    parser.add_argument("--creds", required=True, help='JSON file {"api_token": "<Apify token>"}')
     parser.add_argument("--profile-url", required=True, type=_profile_url,
-                        help="адрес своего профиля: https://www.linkedin.com/in/<slug>/")
+                        help="your profile URL: https://www.linkedin.com/in/<slug>/")
     parser.add_argument("--max-posts", type=_max_posts,
-                        help=f"только posts: сколько последних постов снять, 1…{MAX_POSTS_CAP} (по умолчанию {MAX_POSTS})")
+                        help=f"posts only: how many latest posts to fetch, 1…{MAX_POSTS_CAP} (default {MAX_POSTS})")
     parser.add_argument("--max-usd", type=_max_usd, default=MAX_USD,
-                        help=f"потолок расхода на запуск, $ (по умолчанию {MAX_USD:.2f})")
+                        help=f"spend cap per run, $ (default {MAX_USD:.2f})")
     args = parser.parse_args(argv)
     if args.max_posts is not None and args.mode != "posts":
-        parser.error("--max-posts — только в режиме posts")
+        parser.error("--max-posts only works in posts mode")
     if args.max_posts is None:
         args.max_posts = MAX_POSTS
     price = expected_price(args.mode, args.max_posts)
     if args.max_usd < price:
-        parser.error(f"--max-usd {args.max_usd:g} ниже ожидаемой цены запуска (~{price:g} $): "
-                     "Apify оборвал бы снимок — поднимите потолок")
+        parser.error(f"--max-usd {args.max_usd:g} is below the expected run price (~${price:g}): "
+                     "Apify would cut the snapshot short; raise the cap")
     return args
 
 
 def expected_price(mode: str, max_posts: int = MAX_POSTS) -> float:
-    """Ожидаемая цена запуска режима, $: профиль — одна штука, посты — за каждый."""
+    """Expected price of a mode's run, $: the profile is one item, posts are paid per post."""
     return PRICE_USD["profile"] if mode == "profile" else round(PRICE_USD["posts"] * max_posts, 4)
 
 
 def actor_input(mode: str, profile_url: str, max_posts: int = MAX_POSTS) -> tuple[str, dict]:
-    """(актор, вход) режима: только счётчики профиля / свои посты без людей вокруг них."""
+    """(actor, input) of a mode: only the profile counters / your own posts without the people around them."""
     if mode == "profile":
         return PROFILE_ACTOR, {"queries": [profile_url], "profileScraperMode": PROFILE_MODE}
     return POSTS_ACTOR, {"targetUrls": [profile_url], "maxPosts": max_posts, "includeQuotePosts": True,
@@ -234,32 +236,32 @@ def actor_input(mode: str, profile_url: str, max_posts: int = MAX_POSTS) -> tupl
 
 
 def run_params(max_usd: float) -> dict:
-    """Параметры запуска в строке запроса: ожидание и потолок расхода. maxTotalChargeUsd Apify
-    читает только оттуда — в теле запроса он ушёл бы актору частью входа и ничего не ограничил."""
+    """Run parameters in the query string: the wait and the spend cap. Apify reads maxTotalChargeUsd
+    only there: in the request body it would go to the actor as part of its input and limit nothing."""
     return {"timeout": WAIT, "maxTotalChargeUsd": max_usd}
 
 
 def _norm(ident: str) -> str:
-    """Одна нормализация публичного идентификатора для обеих сторон сравнения."""
+    """One normalization of the public identifier for both sides of the comparison."""
     return unquote(ident).strip().lower()
 
 
 def own_slug(profile_url: str) -> str | None:
-    """Идентификатор после сегмента in (…/in/<slug>/; схема и хост не обязательны), через _norm;
-    сегмента нет -> None."""
+    """The identifier after the in segment (…/in/<slug>/; scheme and host optional), through _norm;
+    no such segment -> None."""
     parts = [part for part in urlsplit(profile_url.strip()).path.split("/") if part.strip()]
     at = parts.index("in") + 1 if "in" in parts else len(parts)
     return (_norm(parts[at]) or None) if at < len(parts) else None
 
 
 def pick_profile(item: dict) -> dict:
-    """Элемент актора профиля -> ровно {"followers", "connections"}; всё остальное отбрасывается."""
+    """An item of the profile actor -> exactly {"followers", "connections"}; everything else is dropped."""
     return {key: _count(item.get(field)) for field, key in PROFILE_FIELDS}
 
 
 def _posted_at(value) -> str | None:
-    """postedAt актора -> ISO UTC: date (ISO), иначе timestamp (ms epoch); нет -> None.
-    Строка без пояса считается UTC."""
+    """The actor's postedAt -> ISO UTC: date (ISO), else timestamp (ms epoch); neither -> None.
+    A string without a time zone is taken as UTC."""
     posted = value if isinstance(value, dict) else {"date": value}
     text, stamp = posted.get("date"), posted.get("timestamp")
     if isinstance(text, str):
@@ -278,7 +280,7 @@ def _posted_at(value) -> str | None:
 
 
 def _reactions(engagement: dict) -> int | None:
-    """Сумма engagement.reactions[].count; разбивки по типам нет — engagement.likes."""
+    """Sum of engagement.reactions[].count; no breakdown by type -> engagement.likes."""
     rows = engagement.get("reactions")
     counts = [count for row in (rows if isinstance(rows, list) else [])
               if isinstance(row, dict) and (count := _count(row.get("count"))) is not None]
@@ -286,10 +288,10 @@ def _reactions(engagement: dict) -> int | None:
 
 
 def pick_post(item: dict) -> dict:
-    """Элемент актора постов -> ровно {"date", "text", "reactions", "comments"}.
+    """An item of the posts actor -> exactly {"date", "text", "reactions", "comments"}.
 
-    text — верхнее поле content (свой текст; у quote-поста — свой комментарий), ≤ 80 символов.
-    Вложенный цитируемый пост, автор, ссылки и картинки не читаются."""
+    text is the top-level content field (your own text; for a quote post, your own comment), ≤ 80
+    characters. The nested quoted post, the author, links and images are not read."""
     engagement, content = _dict(item.get("engagement")), item.get("content")
     return {"date": _posted_at(item.get("postedAt")),
             "text": content.strip()[:TEXT_MAX] if isinstance(content, str) else "",
@@ -298,22 +300,22 @@ def pick_post(item: dict) -> dict:
 
 
 def _author(item: dict) -> str | None:
-    """author.publicIdentifier элемента через _norm; нет в ответе -> None (проверить нечем)."""
+    """The item's author.publicIdentifier through _norm; not in the response -> None (nothing to check)."""
     ident = _dict(item.get("author")).get("publicIdentifier")
     return (_norm(ident) or None) if isinstance(ident, str) else None
 
 
 def _items(payload) -> list[dict]:
-    """Ответ run-sync-get-dataset-items — JSON-массив элементов датасета; не словари пропускаются."""
+    """The run-sync-get-dataset-items response is a JSON array of dataset items; non-dicts are skipped."""
     if not isinstance(payload, list):
-        raise Reported("ответ не список")
+        raise Reported("the response is not a list")
     return [item for item in payload if isinstance(item, dict)]
 
 
 def collect_profile(items: list[dict]) -> tuple[dict, dict]:
-    """Первый элемент -> (data, errors); нет элемента или ни одного счётчика -> Reported."""
+    """The first item -> (data, errors); no item or no counter at all -> Reported."""
     if not items:
-        raise Reported("пустой ответ")
+        raise Reported("empty response")
     data = pick_profile(items[0])
     missing = [field for field, key in PROFILE_FIELDS if data[key] is None]
     if len(missing) == len(PROFILE_FIELDS):
@@ -322,12 +324,12 @@ def collect_profile(items: list[dict]) -> tuple[dict, dict]:
 
 
 def collect_posts(items: list[dict], slug: str | None) -> tuple[dict, dict]:
-    """Свои посты -> (data, errors); Reported не бросает никогда.
+    """Your own posts -> (data, errors); never raises Reported.
 
-    Фильтр по автору действует, только если slug есть и хоть один пост с ним совпал: тогда
-    несовпавшие выкидываются со счётом в errors. Не совпал ни один -> фильтр несостоятелен
-    (неверный slug), посты остаются, NO_MATCH; slug нет -> посты остаются, NO_SLUG.
-    Посты без автора в ответе остаются всегда."""
+    The author filter works only when there is a slug and at least one post matches it: then the
+    others are dropped and counted in errors. None matches -> the filter cannot be trusted (wrong
+    slug), the posts stay, NO_MATCH; no slug -> the posts stay, NO_SLUG.
+    Posts without an author in the response always stay."""
     authors = [_author(item) for item in items]
     mismatched = sum(1 for author in authors if author is not None and author != slug) if slug else 0
     filtering = slug is not None and slug in authors
@@ -339,21 +341,21 @@ def collect_posts(items: list[dict], slug: str | None) -> tuple[dict, dict]:
         post = pick_post(item)
         missing.update(field for field, key in POST_FIELDS if post[key] is None)
         posts.append(post)
-    problems = [] if items else ["пустой ответ"]
+    problems = [] if items else ["empty response"]
     if missing:
         problems.append(_missing([field for field, _ in POST_FIELDS if field in missing]))
     if slug is None:
         problems.append(NO_SLUG)
     elif dropped:
-        problems.append(f"пропущено постов другого автора: {dropped}")
+        problems.append(f"posts by another author skipped: {dropped}")
     elif mismatched:
         problems.append(NO_MATCH.format(mismatched))
     return {"posts": posts}, ({"posts": "; ".join(problems)} if problems else {})
 
 
 def _requests():
-    """requests — здесь, а не наверху: тесты грузят модуль без сети и без него, а человек без
-    установленных зависимостей получает подсказку вместо трейсбека."""
+    """requests is imported here, not at the top: tests load the module without network and without it,
+    and a person without the dependencies installed gets a hint instead of a traceback."""
     try:
         import requests
     except ImportError:
@@ -364,7 +366,7 @@ def _requests():
 def main(argv: list[str] | None = None) -> int:
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
-    except SystemExit as e:          # argparse: неверные аргументы — 2, --help — 0
+    except SystemExit as e:          # argparse: wrong arguments -> 2, --help -> 0
         return e.code if isinstance(e.code, int) else 2
     mode, token = args.mode, None
     try:

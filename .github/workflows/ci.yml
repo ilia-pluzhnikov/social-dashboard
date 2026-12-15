@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 3.11 — минимальная версия (tomllib); Windows — отдельно: там свои пути и кодировка вывода
+          # 3.11 is the minimum version (tomllib); Windows separately: its own paths and output encoding
           - {os: ubuntu-24.04, python: "3.11"}
           - {os: ubuntu-24.04, python: "3.13"}
           - {os: windows-latest, python: "3.12"}
@@ -18,20 +18,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0   # secret scan --history читает все коммиты
+          fetch-depth: 0   # secret scan --history reads every commit
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: secret scan (рабочее дерево, индекс — им проверяет хук pre-commit, и вся история)
+      - name: secret scan (working tree, index as the pre-commit hook checks it, whole history)
         shell: bash
         run: python scripts/secret_scan.py && python scripts/secret_scan.py --staged && python scripts/secret_scan.py --history
       - uses: actions/setup-node@v4
         with:
-          # tests/test_web.py исполняет web/app.js в node; без node эти тесты молча пропускаются
+          # tests/test_web.py runs web/app.js in node; without node these tests are silently skipped
           node-version: 22
       - name: pytest
         shell: bash
-        # requests и telethon сюда не ставятся намеренно: сборщики импортируют их внутри функций,
-        # и тесты обязаны грузить модули без них. cryptography — только тестам: ею проверяется
-        # подпись JWT, которую сборщик GA4 ставит на стандартной библиотеке.
+        # requests and telethon are left out on purpose: collectors import them inside functions,
+        # and the tests must load the modules without them. cryptography is for tests only: it checks
+        # the JWT signature that the GA4 collector makes with the standard library.
         run: pip install "pytest>=8" "cryptography>=42" && python -m pytest -q -rs -W error -p no:cacheprovider tests

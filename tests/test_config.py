@@ -9,7 +9,7 @@ from socialdash.config import ConfigError
 
 def test_defaults_without_sources(tmp_path):
     cfg = config.from_dict({}, base=tmp_path)
-    assert cfg.title == config.DEFAULT_TITLE and cfg.utc_offset_hours == 0
+    assert cfg.title == config.DEFAULT_TITLE and cfg.utc_offset_hours == 0 and cfg.language == "en"
     assert (cfg.data_dir, cfg.out_dir, cfg.secrets_dir) == (tmp_path / "data", tmp_path / "out", tmp_path / "secrets")
     assert (cfg.daily_at, cfg.site_at) == ("00:45", "12:45")
     assert cfg.platforms() == [] and not cfg.enabled("telegram") and cfg.source("telegram") == {}
@@ -19,24 +19,24 @@ def test_source_is_on_when_its_table_exists():
     cfg = config.from_dict({"sources": {"telegram": {"channel": "x"}, "habr": {"enabled": False, "login": "y"},
                                         "youtube": {"enabled": True}, "site": {"property": "1"}}})
     assert cfg.enabled("telegram") and cfg.enabled("youtube") and cfg.enabled("site")
-    assert not cfg.enabled("habr") and cfg.source("habr") == {}          # выключенный не отдаёт настроек
-    assert cfg.platforms() == ["telegram", "youtube"]                   # site — не площадка
+    assert not cfg.enabled("habr") and cfg.source("habr") == {}          # a disabled source gives no settings
+    assert cfg.platforms() == ["telegram", "youtube"]                   # site is not a platform
 
 
 def test_platform_order_defaults_and_override():
     sources = {name: {} for name in ("habr", "threads", "telegram", "youtube")}
     assert config.from_dict({"sources": sources}).platforms() == ["threads", "telegram", "youtube", "habr"]
     ordered = config.from_dict({"sources": sources, "order": ["youtube", "instagram", "threads"]})
-    assert ordered.platforms() == ["youtube", "threads", "telegram", "habr"]   # выключенный instagram пропущен
+    assert ordered.platforms() == ["youtube", "threads", "telegram", "habr"]   # disabled instagram is skipped
 
 
 def test_paths_are_relative_to_config_file(tmp_path):
     path = tmp_path / "cfg" / "config.toml"
     path.parent.mkdir()
-    path.write_text('title = "Панель"\nutc_offset_hours = 5.5\n[paths]\ndata = "../d"\nsecrets = "keys"\n'
+    path.write_text('title = "Panel"\nutc_offset_hours = 5.5\n[paths]\ndata = "../d"\nsecrets = "keys"\n'
                     '[schedule]\ndaily_at = "03:10"\n[sources.habr]\nlogin = "example_user"\n', encoding="utf-8")
     cfg = config.load(path)
-    assert cfg.title == "Панель" and cfg.utc_offset_hours == 5.5 and cfg.daily_at == "03:10"
+    assert cfg.title == "Panel" and cfg.utc_offset_hours == 5.5 and cfg.daily_at == "03:10"
     assert cfg.data_dir == (tmp_path / "d").resolve() and cfg.secrets_dir == (tmp_path / "cfg" / "keys").resolve()
     assert cfg.out_dir == (tmp_path / "cfg" / "out").resolve() and cfg.path == path.resolve()
     assert cfg.secret("habr.json") == cfg.secrets_dir / "habr.json"
@@ -45,15 +45,16 @@ def test_paths_are_relative_to_config_file(tmp_path):
 @pytest.mark.parametrize("raw, text", [
     ({"utc_offset_hours": "3"}, "utc_offset_hours"),
     ({"utc_offset_hours": True}, "utc_offset_hours"),
-    ({"utc_offset_hours": 15}, "вне диапазона"),
+    ({"utc_offset_hours": 15}, "out of range"),
     ({"title": ""}, "title"),
-    ({"sources": {"twitter": {}}}, "неизвестные источники: twitter"),
+    ({"sources": {"twitter": {}}}, "unknown sources: twitter"),
     ({"sources": {"habr": "user"}}, "sources.habr"),
-    ({"sources": []}, "таблицами"),
+    ({"sources": []}, "must be tables"),
     ({"order": ["site"]}, "order"),
     ({"schedule": {"daily_at": "25:00"}}, "schedule.daily_at"),
     ({"schedule": {"site_at": 1245}}, "schedule.site_at"),
     ({"paths": {"data": ""}}, "paths.data"),
+    ({"language": "xx"}, "language: unknown language 'xx'; available: en, "),
 ])
 def test_bad_config_is_explained(raw, text):
     with pytest.raises(ConfigError, match=text):
@@ -65,30 +66,30 @@ def test_load_explains_missing_and_broken_file(tmp_path):
         config.load(tmp_path / "config.toml")
     broken = tmp_path / "broken.toml"
     broken.write_text("title = \n", encoding="utf-8")
-    with pytest.raises(ConfigError, match="ошибка TOML"):
+    with pytest.raises(ConfigError, match="TOML error"):
         config.load(broken)
 
 
 @pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])
 def test_load_reads_config_saved_by_notepad_or_powershell(tmp_path, encoding):
-    """BOM в начале пишут Блокнот и `Set-Content -Encoding UTF8` в PowerShell 5.1, а `>` там же — UTF-16:
-    tomllib сам такой файл не читает (ошибка TOML в первой строке)."""
+    """Notepad and `Set-Content -Encoding UTF8` in PowerShell 5.1 write a BOM, and `>` there writes UTF-16:
+    tomllib cannot read such a file by itself (a TOML error in the first line)."""
     path = tmp_path / "config.toml"
-    path.write_text('title = "Панель — ё"\n[sources.habr]\nlogin = "example_user"\n', encoding=encoding)
+    path.write_text('title = "Café — Zürich"\n[sources.habr]\nlogin = "example_user"\n', encoding=encoding)
     cfg = config.load(path)
-    assert cfg.title == "Панель — ё" and cfg.source("habr") == {"login": "example_user"}
+    assert cfg.title == "Café — Zürich" and cfg.source("habr") == {"login": "example_user"}
 
 
 def test_load_explains_config_not_in_utf8(tmp_path):
     path = tmp_path / "config.toml"
-    path.write_bytes('title = "Панель"\n'.encode("cp1251"))
-    with pytest.raises(ConfigError, match="UnicodeDecodeError — файл не в UTF-8, пересохраните его в UTF-8"):
+    path.write_bytes('title = "Café"\n'.encode("cp1252"))      # a legacy Windows code page, not UTF-8
+    with pytest.raises(ConfigError, match="UnicodeDecodeError — the file is not UTF-8, save it as UTF-8"):
         config.load(path)
 
 
 def test_example_config_is_valid_and_covers_every_source():
-    """config.example.toml — то, что копирует новый человек: он обязан разбираться, а каждое
-    задание каждого источника — получать из него все обязательные настройки."""
+    """config.example.toml is what a new person copies: it must parse, and every job of every
+    source must get all its required settings from it."""
     cfg = config.load(Path(config.ROOT) / "config.example.toml")
     assert sorted(cfg.sources) == sorted(config.SOURCES)
     for job in jobs.JOBS:
@@ -96,7 +97,7 @@ def test_example_config_is_valid_and_covers_every_source():
         assert all(name in table for name, _ in job.settings), job.key
 
 
-# --- задания ---
+# --- jobs ---
 
 def test_every_job_has_a_collector_and_a_known_source():
     keys = [job.key for job in jobs.JOBS]
@@ -104,7 +105,7 @@ def test_every_job_has_a_collector_and_a_known_source():
     for job in jobs.JOBS:
         assert job.source in config.SOURCES and job.plan in jobs.PLANS and job.timeout > 0
         assert (Path(config.ROOT) / "collectors" / job.script).is_file(), job.script
-        # каждый нужный файл — это путь, который задание передаёт флагом (сессии Telethon дописывает .session)
+        # every needed file is a path the job passes in a flag (Telethon appends .session to the session)
         assert set(job.needs) <= {name for _, name in job.files} | {f"{name}.session" for _, name in job.files}
 
 
@@ -145,9 +146,9 @@ def test_missing_settings_and_files(tmp_path):
 
 
 def test_every_collector_accepts_its_job_args(tmp_path):
-    """Раннер и сборщик договариваются только через командную строку: аргументы, которые
-    jobs.args собирает из конфига, обязан принимать parse_args сборщика. Разошлись — задание
-    падало бы с кодом 2 у человека, а не в тестах."""
+    """The runner and a collector agree only through the command line: the collector's parse_args
+    must accept the arguments jobs.args builds from the config. If they drift apart, the job fails
+    with code 2 on the person's machine instead of in the tests."""
     from conftest import load_collector
     cfg = make_config(tmp_path, {
         "threads": {}, "telegram": {"channel": "example_channel"}, "instagram": {}, "youtube": {},
@@ -156,13 +157,13 @@ def test_every_collector_accepts_its_job_args(tmp_path):
         "site": {"property": "123456789", "events": ["sign_up", "lead"]}})
     for job in jobs.JOBS:
         module = load_collector(job.script.removesuffix(".py"))
-        parsed = module.parse_args(jobs.args(job, cfg))      # лишний или неизвестный флаг -> SystemExit
+        parsed = module.parse_args(jobs.args(job, cfg))      # an extra or unknown flag -> SystemExit
         assert parsed is not None, job.key
 
 
 def test_all_code_parses_as_python_311():
-    """Минимальная версия — 3.11 (tomllib). Локальный python новее: синтаксис, которого в 3.11
-    нет, прошёл бы здесь и упал у человека."""
+    """The minimum version is 3.11 (tomllib). The local python is newer: syntax that 3.11 lacks
+    would pass here and fail on the person's machine."""
     import ast
     root = Path(config.ROOT)
     files = [root / "run.py", root / "render.py", *sorted((root / "socialdash").rglob("*.py")),

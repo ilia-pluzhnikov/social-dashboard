@@ -1,57 +1,59 @@
-"""Telegram-канал: снимки `telegram` и `telegram-stats`.
+"""Telegram channel: the `telegram` and `telegram-stats` snapshots.
 
-- telegram (раз в час) — data.participants, подписчики сейчас;
-- telegram-stats (раз в сутки) — графики Telegram, уже разобранные сборщиком в
-  {серия: {UTC-дата: значение}}, views_per_post и посты за POSTS_DAYS сборщика (91 сутки).
+- telegram (hourly): data.participants, subscribers now;
+- telegram-stats (daily): Telegram graphs, already parsed by the collector into
+  {series: {UTC date: value}}, views_per_post and the posts of the collector's POSTS_DAYS (91 days).
 
-Канал — настройка `channel` источника: из неё подпись карточки «@канал» и ссылки на посты
-https://t.me/<канал>/<id>. Нет настройки — подпись пустая, посты без ссылок, остальное строится.
+The channel is the source's `channel` setting: it gives the card's "@channel" handle and the post links
+https://t.me/<channel>/<id>. No setting: an empty handle, posts without links, the rest is built.
 
-График, views_per_post и посты берутся из последнего снимка; если там части нет
-(сбой в суточном прогоне), — из более раннего, но не старше 48 ч: сбой одной части
-не стирает её со страницы на сутки и не замораживает её надолго.
-Строка с неразборчивой меткой времени пропускается, а не роняет весь блок.
+A graph, views_per_post and posts come from the latest snapshot; if a part is missing there
+(a failed daily run), from an earlier one, but not older than 48 h: a failed part does not
+vanish from the page for a day and does not freeze there for long.
+A row with an unparsable timestamp is skipped instead of taking the whole block down.
 
-История глубже окна API. Сколько дней отдать в графиках, решает Telegram: диапазона в запросе нет.
-Поэтому каждая серия свежего графика продолжается в прошлое днями из прежних снимков — только днями
-раньше её первого дня: свежие данные прежние не перекрывают и дыр внутри свежего ряда не латают.
-Так копятся 180 суток просмотров, нужные для сравнения окна 90 дней с прошлыми 90.
+History deeper than the API window. Telegram decides how many days the graphs hold: the request has no range.
+So every series of the fresh graph is extended into the past with days from earlier snapshots, only with days
+before its first day: older data never overrides fresh data and does not patch gaps inside the fresh series.
+This is how the 180 days of views needed to compare the 90-day window with the previous 90 build up.
 
-Окна (blocks.WINDOWS). Сумма просмотров и репостов за окно — только когда в ряду есть каждый день окна:
-сумма части окна выдавала бы себя за всё окно. Ряд начинается позже первого дня окна — None и заметка, с какого
-дня ряд и что дальше он копится снимками; так же — у сравнения с прошлым окном. Ряд старше окна, но в окне дни
-без точки (график склеен из снимков с разрывом: машина не собирала дольше, чем отдаёт Telegram) — None и подсказка
-«нет данных за ДД.ММ — окно заполнится к ДД.ММ». Прирост подписчиков — ровно за сутки окна (series.delta): ряд
-короче окна — та же заметка, нет точки на первый день окна или ряд устарел — подсказка blocks.delta_gap.
+Windows (blocks.WINDOWS). Views and forwards over a window are summed only when the series has every day of the
+window: a sum over part of the window would pose as the whole window. A series that starts after the first day of
+the window gives None and a note saying which day it starts and that it builds up with snapshots; the same for
+the comparison with the previous window. A series older than the window but with days missing inside it (a graph
+stitched from snapshots with a gap: the machine was off longer than Telegram keeps) gives None and the hint
+"no data for {day}, the window fills up on {day}". Subscriber growth covers exactly the window's days
+(series.delta): a series shorter than the window gets the same note; no point on the window's first day or a
+stale series gets the blocks.delta_gap hint.
 """
 import re
 from datetime import date, datetime
 
 from .. import series
 from ..ctx import Ctx
+from ..i18n import N_, day_list, day_short, number, t, tn
 from . import (SPARK_DAYS, WINDOWS, captured_at, card_base, days_since_post, delta_gap, post_streak, is_day,
-               latest_part, metric, no_posts, num, parse_time, plural, posts_in_window, safe_part, views_part,
+               latest_part, metric, no_posts, num, parse_time, posts_in_window, safe_part, views_part,
                views_total, window_sum)
 
 TITLE = "Telegram"
 POST_URL = "https://t.me/{}/{}"
-USERNAME = re.compile(r"[A-Za-z0-9_]{1,64}")   # публичное имя: только оно безопасно ложится в ссылку
-BLANK_POST = "пост без текста"
+USERNAME = re.compile(r"[A-Za-z0-9_]{1,64}")   # a public name: the only thing that is safe in a link
+BLANK_POST = N_("post without text")
 GROWTH = "Total followers"
 JOINED, LEFT = "Joined", "Left"
 VIEWS, SHARES = "Views", "Shares"
-VIEWS_LABEL = "просмотры"       # режим «просмотры» карточки — Views графика взаимодействий
-PULSE = "охват поста"
-POSTS = "постов"
-BEST = "лучший пост"
+VIEWS_LABEL = N_("views")       # the card's "views" mode: Views of the interactions graph
+PULSE = N_("post reach")
+POSTS = N_("posts")
+BEST = N_("best post")
 TOP_SOURCES = 3
 STATS = "telegram-stats"
-GAP_HINT = "нет данных за {} — окно заполнится к {}"   # в окне дни без точки графика; текст — как у Хабра
 
 
 def channel(ctx: Ctx) -> str | None:
-    """Публичное имя канала из настройки channel. Принимает и «@имя», и ссылку t.me/имя: так его
-    чаще всего и копируют. Нет настройки или в ней не имя (приглашение, id) -> None."""
+    """The channel's public name from the channel setting. Takes "@name" and a t.me/name link too:
+    that is how it is usually copied. No setting, or not a name there (an invite, an id) -> None."""
     raw = ctx.settings("telegram").get("channel")
     if not isinstance(raw, str):
         return None
@@ -61,21 +63,21 @@ def channel(ctx: Ctx) -> str | None:
 
 
 def _latest_stats(ctx: Ctx, pick):
-    """pick(data) последнего снимка telegram-stats с фолбэком на снимок не старше 48 ч (blocks.latest_part)."""
+    """pick(data) of the latest telegram-stats snapshot, else of one not older than 48 h (blocks.latest_part)."""
     return latest_part(ctx, STATS, pick)
 
 
 def _points(raw) -> dict[str, float]:
-    """Серия графика: только числовые точки с ключом-датой."""
+    """A graph series: only numeric points keyed by a date."""
     if not isinstance(raw, dict):
         return {}
     return {day: value for day, value in raw.items() if is_day(day) and num(value) is not None}
 
 
 def _graph(ctx: Ctx, name: str) -> dict[str, dict[str, float]]:
-    """График {серия: {UTC-дата: значение}}: свежий (blocks.latest_part), каждая серия продолжена в прошлое
-    днями прежних снимков, которые уже выпали из окна API. Свежего графика нет -> {}: давний снимок
-    не выдаёт себя за текущий, сколько бы истории в нём ни было."""
+    """Graph {series: {UTC date: value}}: the fresh one (blocks.latest_part), each series extended into the past
+    with days of earlier snapshots that have already left the API window. No fresh graph -> {}: an old snapshot
+    does not pose as the current one, however much history it holds."""
     def pick(data):
         graphs = data.get("graphs")
         graph = graphs.get(name) if isinstance(graphs, dict) else None
@@ -84,7 +86,7 @@ def _graph(ctx: Ctx, name: str) -> dict[str, dict[str, float]]:
     if not fresh:
         return {}
     graph = {label: _points(raw) for label, raw in fresh.items()}
-    # от новых к старым: день берётся из самого свежего снимка, где он ещё был
+    # newest to oldest: a day comes from the freshest snapshot that still had it
     for snap in reversed(ctx.snapshots(STATS)):
         data = snap.get("data")
         older = pick(data) if isinstance(data, dict) else None
@@ -98,13 +100,13 @@ def _graph(ctx: Ctx, name: str) -> dict[str, dict[str, float]]:
 
 
 def _series(graph: dict, name: str | None) -> dict[str, float]:
-    """Серия графика по имени; нет такой -> {}."""
+    """A graph series by name; no such series -> {}."""
     return _points(graph.get(name)) if name is not None else {}
 
 
 def followers_daily(ctx: Ctx) -> dict[str, float]:
-    """Подписчики по дням: Total followers графика роста (нет такой серии — первая),
-    поверх — закрытие своих суток по снимкам participants (свои точки перекрывают график)."""
+    """Subscribers by day: Total followers of the growth graph (no such series: the first one), with the
+    local-day closes of the participants snapshots on top (own points override the graph)."""
     growth = _graph(ctx, "growth")
     daily = _series(growth, GROWTH if GROWTH in growth else next(iter(growth), None))
     points = []
@@ -119,8 +121,8 @@ def followers_daily(ctx: Ctx) -> dict[str, float]:
 
 
 def joined_left(ctx: Ctx) -> list[list]:
-    """charts.telegram_joined_left: [[дата, пришли, ушли]] за SPARK_DAYS дней (страница режет по окну);
-    ушли — неотрицательное число (знак в графике Telegram не документирован), вниз его рисует страница."""
+    """charts.telegram_joined_left: [[date, joined, left]] over SPARK_DAYS days (the page cuts it to the window);
+    left is a non-negative number (the sign in the Telegram graph is undocumented), the page draws it downwards."""
     graph = _graph(ctx, "followers")
     joined, left = _series(graph, JOINED), _series(graph, LEFT)
     return [[day, joined.get(day), abs(left[day]) if day in left else None]
@@ -128,7 +130,7 @@ def joined_left(ctx: Ctx) -> list[list]:
 
 
 def _posts(ctx: Ctx) -> list[tuple[datetime, dict]] | None:
-    """Посты свежего снимка с разобранной датой, новые первыми; постов нет ни в одном снимке -> None."""
+    """Posts of the fresh snapshot with a parsed date, newest first; no posts in any snapshot -> None."""
     rows = _latest_stats(ctx, lambda data: data.get("posts") if isinstance(data.get("posts"), list) else None)
     if rows is None:
         return None
@@ -137,24 +139,24 @@ def _posts(ctx: Ctx) -> list[tuple[datetime, dict]] | None:
 
 
 def post_times(ctx: Ctx) -> list[datetime] | None:
-    """Время постов свежего снимка (выход контента по неделям); постов нет ни в одном снимке -> None."""
+    """Times of the fresh snapshot's posts (posting activity by week); no posts in any snapshot -> None."""
     return None if (posts := _posts(ctx)) is None else [ts for ts, _ in posts]
 
 
 def _url(post: dict, name: str | None) -> str | None:
-    """https://t.me/<канал>/<id>; канал не задан или id не число -> None."""
+    """https://t.me/<channel>/<id>; no channel set or the id is not a number -> None."""
     pid = post.get("id")
     return POST_URL.format(name, pid) if name and isinstance(pid, int) and not isinstance(pid, bool) else None
 
 
 def _text(post: dict) -> str:
     text = post.get("text")
-    return (text.strip() if isinstance(text, str) else "")[:80] or BLANK_POST
+    return (text.strip() if isinstance(text, str) else "")[:80] or t(BLANK_POST)
 
 
 def recent_posts(ctx: Ctx, n: int = 5) -> list[dict] | dict:
-    """Последние n постов (Post): просмотры, репосты, реакции; пустой текст -> «пост без текста».
-    Постов нет ни в одном снимке -> плитка no_posts(): неизвестно, а не «постов нет»."""
+    """The last n posts (Post): views, forwards, reactions; empty text -> "post without text".
+    No posts in any snapshot -> the no_posts() tile: unknown, not "no posts"."""
     posts = _posts(ctx)
     if posts is None:
         return no_posts()
@@ -162,36 +164,38 @@ def recent_posts(ctx: Ctx, n: int = 5) -> list[dict] | dict:
     return [{"date": ts.isoformat(timespec="seconds"),
              "text": _text(post),
              "url": _url(post, name),
-             "metrics": [metric("просмотры", num(post.get("views"))),
-                         metric("репосты", num(post.get("forwards"))),
-                         metric("реакции", num(post.get("reactions")))]}
+             "metrics": [metric(t("views"), num(post.get("views"))),
+                         metric(t("forwards"), num(post.get("forwards"))),
+                         metric(t("reactions"), num(post.get("reactions")))]}
             for ts, post in posts[:n]]
 
 
 def _covers(daily: dict[str, float], end: str, days: int) -> bool:
-    """Ряд начинается не позже первого дня окна из days суток по end."""
+    """The series starts no later than the first day of the days-long window ending on end."""
     return bool(daily) and min(daily) <= series.date_add(end, -(days - 1))
 
 
 def _missing(daily: dict[str, float], end: str, days: int) -> list[str]:
-    """Дни окна из days суток по end, которых нет в ряду daily, по возрастанию."""
+    """Days of the days-long window ending on end that the series daily lacks, ascending."""
     return [day for day in series.date_range(end, days) if day not in daily]
 
 
 def _window_total(daily: dict[str, float], end: str, days: int) -> int | float | None:
-    """Сумма ряда за окно по end — только когда в ряду есть каждый день окна, иначе None: ряд короче окна
-    или в нём разрыв, и сумма за меньший срок легла бы под подпись всего окна."""
+    """Sum of the series over the window ending on end, only when the series has every day of the window,
+    otherwise None: the series is shorter or has a gap, and a sum over less time would carry the whole
+    window's label."""
     return None if _missing(daily, end, days) else window_sum(daily, end, days)
 
 
 def _gap_hint(daily: dict[str, float], end: str, days: int, today: str) -> str | None:
-    """Подсказка к сумме окна из days суток по end, которой нет из-за разрыва в ряду: ряд начался не позже первого
-    дня окна, а в окне есть дни без точки — «нет данных за ДД.ММ [и ещё N дн.] — окно заполнится к ДД.ММ».
+    """Hint for the sum of the days-long window ending on end that is missing because of a gap: the series
+    starts no later than the window's first day, but some days of the window have no point:
+    "no data for {day} [and N more days], the window fills up on {day}" (the same text as Habr's).
 
-    Разрыв склеенного ряда остаётся навсегда: дни старше свежего графика Telegram больше не отдаст. Окно станет
-    полным, когда его первый день уйдёт за последний пропущенный день u, то есть когда конец окон дойдёт до
-    u + days; конец отстаёт от сегодня на столько же суток, что и сейчас, — отсюда дата. Окно полное или ряд
-    короче окна -> None: короткий ряд объясняет заметка карточки (_history_notes)."""
+    A gap in the stitched series stays forever: Telegram never returns days older than the fresh graph again.
+    The window becomes complete once its first day moves past the last missing day u, that is, when the end of
+    the windows reaches u + days; the end lags behind today by as many days as now, hence the date. A complete
+    window or a series shorter than the window -> None: the card note explains a short series (_history_notes)."""
     if not _covers(daily, end, days):
         return None
     missing = _missing(daily, end, days)
@@ -199,14 +203,18 @@ def _gap_hint(daily: dict[str, float], end: str, days: int, today: str) -> str |
         return None
     more = len(missing) - 1
     lag = (date.fromisoformat(today) - date.fromisoformat(end)).days
-    ready = series.date_add(missing[-1], days + lag)
-    return GAP_HINT.format(_dm(missing[0]) + (f" и ещё {more} дн." if more else ""), _dm(ready))
+    full = day_short(series.date_add(missing[-1], days + lag))
+    if more:
+        return tn(more, "no data for {day} and {n} more day, the window fills up on {full}",
+                  "no data for {day} and {n} more days, the window fills up on {full}",
+                  day=day_short(missing[0]), full=full)
+    return t("no data for {day}, the window fills up on {full}", day=day_short(missing[0]), full=full)
 
 
 def _views(daily: dict[str, float], today: str) -> dict | None:
-    """Режим «просмотры» (blocks.views_part), но total окна, в котором ряд знает не каждый день, — None:
-    views_part складывает известные дни окна."""
-    v = views_part(VIEWS_LABEL, daily, today)
+    """The "views" mode (blocks.views_part), but the total of a window in which the series lacks a day is None:
+    views_part sums the known days of the window."""
+    v = views_part(t(VIEWS_LABEL), daily, today)
     if v is not None:
         for w in WINDOWS:
             if _missing(daily, v["end"], int(w)):
@@ -215,44 +223,33 @@ def _views(daily: dict[str, float], today: str) -> dict | None:
 
 
 def _post_count(posts, today: str, days: int) -> int | None:
-    """Постов за окно. Список снимка уходит на POSTS_DAYS сборщика (91 сутки) назад от времени снимка —
-    раньше первого дня любого окна, поэтому счёт за 90 дней полный."""
+    """Posts in the window. The snapshot's list reaches the collector's POSTS_DAYS (91 days) back from the
+    snapshot time, before the first day of any window, so the 90-day count is complete."""
     return None if posts is None else len(posts_in_window(posts, today, days))
 
 
 def _best_post(posts, today: str, days: int, name: str | None) -> dict:
-    """«Лучший пост» окна: max просмотров среди постов окна, hint — ссылка на пост."""
+    """The window's "best post": the most views among the window's posts, hint: a link to the post."""
     found = [post for post in posts_in_window(posts or [], today, days) if num(post.get("views")) is not None]
     if not found:
-        return metric(BEST, None)
+        return metric(t(BEST), None)
     best = max(found, key=lambda post: post["views"])
-    return metric(BEST, best["views"], _url(best, name))
+    return metric(t(BEST), best["views"], _url(best, name))
 
 
 def _pulse(ctx: Ctx) -> dict:
-    """Охват поста: views_per_post.current, hint — previous (неделя к неделе)."""
+    """Post reach: views_per_post.current, hint: previous (week over week)."""
     vpp = _latest_stats(ctx, lambda data: data.get("views_per_post")
                         if isinstance(data.get("views_per_post"), dict) else None) or {}
     current, previous = num(vpp.get("current")), num(vpp.get("previous"))
-    return metric(PULSE, round(current) if current is not None else None,
-                  f"неделя назад: {round(previous)}" if previous is not None else None)
-
-
-def _dm(day: str) -> str:
-    """YYYY-MM-DD -> ДД.ММ, как даты под линиями страницы."""
-    return f"{day[8:10]}.{day[5:7]}"
-
-
-def _days_text(windows: list[str]) -> str:
-    """["30", "90"] -> «30 и 90 дней»."""
-    head = ", ".join(windows[:-1])
-    last = windows[-1]
-    return f"{head + ' и ' if head else ''}{last} {plural(int(last), 'день', 'дня', 'дней')}"
+    return metric(t(PULSE), round(current) if current is not None else None,
+                  t("a week ago: {value}", value=number(round(previous))) if previous is not None else None)
 
 
 def _sources_note(ctx: Ctx) -> str | None:
-    """«откуда новые: …» — доли серий графика источников, топ-3, %, за самое длинное окно (SPARK_DAYS).
-    Заметка одна на все окна, поэтому период назван в ней: «за 90 дней», а если график короче — «с ДД.ММ»."""
+    """The note "new subscribers by source": shares of the sources graph series, top 3, %, over the longest
+    window (SPARK_DAYS). One note for all windows, so it names its period: "last 90 days", or "since {day}"
+    when the graph is shorter."""
     graph = _graph(ctx, "sources")
     window = series.date_range(ctx.today, SPARK_DAYS)
     in_window = set(window)
@@ -261,60 +258,69 @@ def _sources_note(ctx: Ctx) -> str | None:
     if total <= 0:
         return None
     first = min(day for name in graph for day in _series(graph, name))
-    period = f"за {_days_text([str(SPARK_DAYS)])}" if first <= window[0] else f"с {_dm(first)}"
     top = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)[:TOP_SOURCES]
-    return f"откуда новые {period}: " + ", ".join(f"{name} {round(v / total * 100)} %" for name, v in top if v > 0)
+    shares = ", ".join(t("{name} {percent}%", name=name, percent=number(round(v / total * 100)))
+                       for name, v in top if v > 0)
+    if first <= window[0]:
+        return t("new subscribers by source, last {days}: {sources}", days=day_list([str(SPARK_DAYS)]),
+                 sources=shares)
+    return t("new subscribers by source since {day}: {sources}", day=day_short(first), sources=shares)
 
 
 def _history_notes(daily: dict[str, float], views: dict[str, float], end: str, today: str) -> list[str]:
-    """Почему у окна «—»: ряд короче окна. Без заметки «—» за 90 дней читалось бы как сбой.
-    - прирост: ряд подписчиков начинается позже первого дня окна прироста. Окно — по его последнему дню
-      (series.delta_end: сегодня, а пока сегодняшней точки нет — вчера), как считает сам прирост: иначе до
-      сегодняшнего снимка окно, которому не хватает одного дня, осталось бы «—» без объяснения. Ряд устарел
-      (ни сегодняшней, ни вчерашней точки) — заметки нет: причину называет подсказка blocks.delta_gap;
-    - просмотры и репосты: график взаимодействий начинается позже первого дня окна (по end);
-    - сравнение с прошлым окном: нужны два полных окна подряд, а ряд короче — когда он дорастёт, если снимки
-      будут сниматься каждые сутки. Считаются дни ряда подряд по end: дни до разрыва (график склеен из снимков
-      с пропуском) сравнению не помогут, пока разрыв не уйдёт из двух окон.
-    Ряда нет совсем (статистика каналу недоступна) — заметки о нём нет: причина видна в строке здоровья."""
+    """Why a window shows "—": the series is shorter than the window. Without a note "—" for 90 days would read
+    as a failure.
+    - growth: the subscriber series starts after the first day of the growth window. The window ends on its last
+      day (series.delta_end: today, or yesterday while there is no point for today), as growth itself is counted:
+      otherwise, until today's snapshot, a window short of one day would stay "—" without explanation. A stale
+      series (no point today or yesterday) gets no note: the blocks.delta_gap hint names the reason;
+    - views and forwards: the interactions graph starts after the first day of the window (by end);
+    - comparison with the previous window: it needs two full windows in a row, and the series is shorter; the
+      note says when it will be long enough if snapshots are taken every day. Only days of the series in a row
+      up to end count: days before a gap (a graph stitched from snapshots with a gap) do not help the
+      comparison until the gap leaves both windows.
+    No series at all (statistics unavailable to the channel): no note about it, the health row shows the reason."""
     notes = []
     growth_end = series.delta_end(daily, today)
     short = [w for w in WINDOWS if growth_end and min(daily) > series.date_add(growth_end, -int(w))]
     if short:
-        notes.append(f"прирост за {_days_text(short)} — нет: ряд подписчиков начинается {_dm(min(daily))}, "
-                     "дальше копится снимками")
+        notes.append(t("no growth over {days} yet: subscriber history starts {day} and builds up with snapshots",
+                       days=day_list(short), day=day_short(min(daily))))
     if not views:
         return notes
     first = min(views)
     short = [w for w in WINDOWS if not _covers(views, end, int(w))]
     if short:
-        notes.append(f"просмотры и репосты за {_days_text(short)} — нет: график Telegram начинается {_dm(first)}, "
-                     "дальше копится снимками")
-    have = 0                                   # дней ряда подряд по end включительно
+        notes.append(t("no views and forwards over {days} yet: the Telegram graph starts {day} and builds up "
+                       "with snapshots", days=day_list(short), day=day_short(first)))
+    have = 0                                   # days of the series in a row up to end inclusive
     while series.date_add(end, -have) in views:
         have += 1
     for w in WINDOWS:
         days = int(w)
         if days <= have < 2 * days:
             ready = series.date_add(today, 2 * days - have)
-            notes.append(f"сравнение с прошлыми {days} {plural(days, 'днём', 'днями', 'днями')} появится "
-                         f"≈ {_dm(ready)}: нужно {2 * days} дней просмотров, накоплено {have}")
+            notes.append(tn(days, "comparison with the previous {n} day appears around {day}: it needs {need} days "
+                                  "of views, {have} so far",
+                            "comparison with the previous {n} days appears around {day}: it needs {need} days "
+                            "of views, {have} so far",
+                            day=day_short(ready), need=number(2 * days), have=number(have)))
     return notes
 
 
 def card(ctx: Ctx, daily: dict[str, float]) -> dict:
-    """Карточка Telegram: аудитория, режим «просмотры» (просмотры канала по дням), «за период» (прирост,
-    просмотры канала, репосты, посты, лучший пост — по каждому окну WINDOWS), пульс (охват поста),
-    откуда новые, заметки о короткой истории, свежесть. Второстепенные части — через safe_part.
-    Значения окна, которого нет не из-за короткой истории (о ней — заметки _history_notes), — с подсказкой:
-    у прироста — blocks.delta_gap, у просмотров и репостов — _gap_hint; одинаковая подсказка у репостов
-    не повторяется: страница пишет подсказки строками под числами."""
+    """The Telegram card: audience, the "views" mode (channel views by day), the period block (growth, channel
+    views, forwards, posts, best post for each window of WINDOWS), the pulse (post reach), where new subscribers
+    come from, notes on short history, freshness. Secondary parts go through safe_part.
+    A window value missing for a reason other than short history (the _history_notes cover that) gets a hint:
+    growth from blocks.delta_gap, views and forwards from _gap_hint; forwards do not repeat the same hint:
+    the page writes hints as lines under the numbers."""
     name = channel(ctx)
     c = card_base(TITLE, f"@{name}" if name else "", daily, ctx.today)
     interactions = safe_part(_graph, ctx, "interactions") or {}
     views, shares = _series(interactions, VIEWS), _series(interactions, SHARES)
     c["views"] = safe_part(_views, views, ctx.today)
-    # репосты — из того же графика, что и просмотры: то же окно по последний полный день
+    # forwards come from the same graph as views: the same window up to the last complete day
     graph_end = c["views"]["end"] if c["views"] else ctx.today
     posts = safe_part(_posts, ctx)
     for w in WINDOWS:
@@ -324,13 +330,13 @@ def card(ctx: Ctx, daily: dict[str, float]) -> dict:
         view_hint = safe_part(_gap_hint, views, graph_end, days, ctx.today) if viewed is None and c["views"] else None
         share_hint = safe_part(_gap_hint, shares, graph_end, days, ctx.today) if shared is None else None
         c["period"][w] = [
-            metric("прирост", growth, safe_part(delta_gap, daily, ctx.today, days) if growth is None else None),
-            metric("просмотры канала", viewed, view_hint),
-            metric("репосты", shared, share_hint if share_hint != view_hint else None),
-            metric(POSTS, safe_part(_post_count, posts, ctx.today, days)),
-            safe_part(_best_post, posts, ctx.today, days, name) or metric(BEST, None),
+            metric(t("growth"), growth, safe_part(delta_gap, daily, ctx.today, days) if growth is None else None),
+            metric(t("channel views"), viewed, view_hint),
+            metric(t("forwards"), shared, share_hint if share_hint != view_hint else None),
+            metric(t(POSTS), safe_part(_post_count, posts, ctx.today, days)),
+            safe_part(_best_post, posts, ctx.today, days, name) or metric(t(BEST), None),
         ]
-    c["pulse"] = safe_part(_pulse, ctx) or metric(PULSE, None)
+    c["pulse"] = safe_part(_pulse, ctx) or metric(t(PULSE), None)
     note = safe_part(_sources_note, ctx)
     if note:
         c["notes"].append(note)

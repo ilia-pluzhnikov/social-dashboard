@@ -1,87 +1,90 @@
-# AGENTS.md — как настроить дашборд
+# AGENTS.md: setting up the dashboard
 
-Этот файл — для ИИ-агента (Claude Code, Codex и подобных), которого человек попросил настроить
-дашборд: «прочитай AGENTS.md и настрой». Прочитайте его целиком до первой команды, затем идите по шагам.
-У каждого шага есть проверка: не переходите дальше, пока она не прошла.
+This file is for an AI coding agent (Claude Code, Codex and the like) that a person has asked to set up the
+dashboard: "read AGENTS.md and set it up". Read it in full before the first command, then go step by step.
+Each step has a check: do not move on until it passes.
 
-## Кто вы и что должно получиться
+## Who you are and what the result should be
 
-Вы настраиваете дашборд на машине человека (Windows, macOS или Linux). Это одна статическая страница:
-как растут его соцсети и сайт за 7, 30 и 90 дней. Данные собирает планировщик на этой же машине, сервера
-у проекта нет. Версия только показывает данные: прогнозов, оценок и рекомендаций в ней нет. На цель похожа
-одна необязательная настройка — `posts_per_week_target` у Threads: число человека рисуется пунктиром
-«ориентир» на графиках постов как есть, по нему ничего не считается.
+You are setting up the dashboard on the person's machine (Windows, macOS or Linux). It is one static page:
+how their social media and website grow over 7, 30 and 90 days. A scheduler on the same machine collects
+the data; the project has no server. This version only shows data: it has no forecasts, ratings or
+recommendations. One optional setting looks like a goal: `posts_per_week_target` of Threads. The person's
+number is drawn as is, as a dashed "target" line on the post charts, and nothing is computed from it.
 
-Готово, когда:
+Done when:
 
-1. Python-окружение в `.venv`, зависимости из `requirements.txt` стоят.
-2. В `config.toml` включены площадки, которые выбрал человек, и только они.
-3. У каждого включённого источника прошёл `run.py one <ключ>` с ответом `ok` (исключение — Хабр с
-   `HTTP 403`, шаг 6).
-4. `run.py check` выходит с кодом 0.
-5. Планировщик раз в час запускает `run.py auto`.
-6. Человек открыл страницу и видит в «Здоровье источников» «в норме».
-7. Вы рассказали человеку, что подключено, что появится позже и где что лежит (раздел «Итог для человека»).
+1. The Python environment is in `.venv`, and the dependencies from `requirements.txt` are installed.
+2. `config.toml` enables the platforms the person chose, and only those.
+3. Every enabled source has passed `run.py one <key>` with the answer `ok` (the exception is Habr with
+   `HTTP 403`, step 6).
+4. `run.py check` exits with code 0.
+5. The scheduler runs `run.py auto` once an hour.
+6. The person has opened the page and sees "ok" in "Source health".
+7. You have told the person what is connected, what will appear later and where everything is (section
+   "Summary for the person").
 
-## Правила безопасности
+## Safety rules
 
-1. **Секреты не читать вслух.** Не печатайте, не пересказывайте и не цитируйте содержимое `secrets/`,
-   токены, ключи, `api_hash`, файлы сессий — ни в ответах, ни в командах, ни в коммитах. Не открывайте их
-   командами вроде `cat` или `type`. Наличие файлов проверяет `run.py check` (он их не читает), формат —
-   команда, которая печатает только имена полей (шаг 6).
-2. **Ключи человек кладёт в файл сам.** Создайте файл-шаблон с заглушками и попросите человека открыть
-   его в своём редакторе и вставить значения. Ключи не нужно присылать в чат. Если человек всё же прислал
-   ключ в чат — запишите его в файл инструментом записи файлов и больше нигде не повторяйте. Команды,
-   где секреты вводятся с клавиатуры (вход в Telegram, вход в YouTube, обмен кода Threads и токена
-   Instagram через `curl`), человек запускает в своём терминале; вы их не выполняете. Для Instagram
-   сначала предложите Access Token Debugger — там секрет приложения не нужен (docs/sources/instagram.md,
-   шаг 4). Не предлагайте открывать адрес с секретом приложения в адресной строке браузера: он останется
-   в истории браузера и уйдёт в её синхронизацию.
-3. **Не коммитить личное.** `config.toml`, `data/`, `out/`, `secrets/`, `demo/` в корне репозитория закрыты
-   `.gitignore` — и только они из папок; ещё он закрывает где угодно файлы-ключи по маске (`*.session`,
-   `*.login.json`, `client_secret*.json`). Папки из `[paths]` под другим именем, скрипты и данные своих
-   метрик кладите вне репозитория: папку из `[paths]` внутри репозитория `run.py check` назовёт строкой
-   «внимание: …». Не меняйте `.gitignore` и не делайте `git add -f`. Не делайте коммитов и push без просьбы
-   человека.
-4. **Страница — личная статистика.** Не выкладывайте `out/` в открытый доступ (GitHub Pages, публичное
-   хранилище, открытый порт) без явного согласия человека. `http.server` запускайте только с
-   `--bind 127.0.0.1`. Для доступа из интернета — только пароль поверх HTTPS (docs/setup.md).
-5. **Платное — только с согласия.** LinkedIn работает через платный скрейпер Apify: около 0,02 $ за
-   суточный прогон, около 0,72 $ в месяц, затравка истории — до 0,20 $. Не включайте его и не запускайте
-   `run.py one linkedin`, `linkedin-posts` без явного «да» человека на эти суммы. `run.py one apify`
-   бесплатен.
-6. **Сессия Telegram — это доступ к аккаунту.** `secrets/telegram.session` позволяет читать переписку и
-   писать от имени человека. Не копируйте её, не отправляйте, не открывайте другими программами.
-7. **Ничего глобально.** Пакеты — только в `.venv`. `sudo`, установка системных пакетов и Python —
-   только с согласия человека.
-8. **Код не правьте без просьбы.** Сначала найдите причину по таблице «Если что-то не так».
+1. **Never read secrets out loud.** Do not print, retell or quote the contents of `secrets/`, tokens, keys,
+   `api_hash` or session files: not in answers, not in commands, not in commits. Do not open them with
+   commands like `cat` or `type`. `run.py check` checks that the files exist (it does not read them); a
+   command that prints only the field names checks the format (step 6).
+2. **The person puts the keys into the file.** Create a template file with placeholders and ask the person
+   to open it in their editor and paste the values. There is no need to send keys in the chat. If the
+   person sends a key in the chat anyway, write it to the file with your file-writing tool and never repeat
+   it anywhere else. Commands where secrets are typed in (the Telegram sign-in, the YouTube sign-in,
+   exchanging the Threads code and the Instagram token through `curl`) are run by the person in their own
+   terminal; you do not run them. For Instagram, first suggest the Access Token Debugger: it needs no app
+   secret (docs/sources/instagram.md, step 4). Do not suggest opening an address with the app secret in
+   the browser's address bar: it would stay in the browser history and go into its sync.
+3. **Never commit personal files.** `.gitignore` covers `config.toml` and the folders `data/`, `out/`,
+   `secrets/`, `demo/` at the repository root, and only those folders; anywhere in the tree it also covers
+   key files by pattern (`*.session`, `*.login.json`, `client_secret*.json`). Keep `[paths]` folders with
+   other names, and the scripts and data of custom metrics, outside the repository: for a `[paths]` folder
+   inside the repository, `run.py check` prints the line "warning: …". Do not change `.gitignore` and do
+   not run `git add -f`. Do not commit or push unless the person asks.
+4. **The page is personal statistics.** Do not publish `out/` (GitHub Pages, a public bucket, an open port)
+   without the person's explicit consent. Start `http.server` only with `--bind 127.0.0.1`. For access from
+   the internet, only a password over HTTPS (docs/setup.md).
+5. **Paid things only with consent.** LinkedIn works through the paid Apify scraper: about $0.02 per daily
+   run, about $0.72 a month, and up to $0.20 to seed the history. Do not enable it and do not run
+   `run.py one linkedin` or `linkedin-posts` without the person's explicit "yes" to these amounts.
+   `run.py one apify` is free.
+6. **A Telegram session is access to the account.** `secrets/telegram.session` lets anyone read the
+   person's messages and write on their behalf. Do not copy it, send it or open it with other programs.
+7. **Nothing global.** Packages go only into `.venv`. `sudo`, system packages and installing Python only
+   with the person's consent.
+8. **Do not change the code unless asked.** First look for the cause in the table "If something goes
+   wrong".
 
-## Как писать команды
+## How to write commands
 
-- Все команды — из корня репозитория (там лежат `run.py` и `config.example.toml`).
-- Python окружения в командах ниже — `.venv/bin/python` (macOS, Linux). В Windows замените его на
-  `.venv\Scripts\python.exe` (PowerShell, cmd) или `.venv/Scripts/python.exe` (Git Bash); остальная часть
-  команды та же — пути с `/` Python в Windows понимает. Окружение не активируйте: зовите Python по пути.
-- `run.py` и `render.py` принимают `--config ПУТЬ` (перед командой: `run.py --config ПУТЬ check`); без
-  него — `config.toml` в корне репозитория или путь из переменной `SOCIALDASH_CONFIG`.
-- `python -m http.server` не завершается сам: запускайте его в фоне или попросите человека запустить его
-  в своём терминале.
+- Run every command from the repository root (where `run.py` and `config.example.toml` are).
+- The environment's Python in the commands below is `.venv/bin/python` (macOS, Linux). On Windows, replace
+  it with `.venv\Scripts\python.exe` (PowerShell, cmd) or `.venv/Scripts/python.exe` (Git Bash); the rest of
+  the command stays the same: Python on Windows understands paths with `/`. Do not activate the
+  environment: call Python by its path.
+- `run.py` and `render.py` take `--config PATH` (before the command: `run.py --config PATH check`); without
+  it, they use `config.toml` at the repository root or the path in the `SOCIALDASH_CONFIG` variable.
+- `python -m http.server` does not exit by itself: run it in the background or ask the person to run it in
+  their own terminal.
 
-## Шаг 1. Окружение
+## Step 1. Environment
 
 ```bash
 python3 --version      # macOS, Linux
-py -3 --version        # Windows; если py нет — python --version
+py -3 --version        # Windows; if there is no py: python --version
 git --version
 ```
 
-Нужен Python **3.11 или новее**. Нет Python или он старше — попросите человека установить 3.11+ (python.org,
-пакетный менеджер); сами не ставьте. Если в Windows `python` пишет «Python was not found» или открывает
-Microsoft Store — Python не установлен. Node не нужен.
+You need Python **3.11 or newer**. If there is no Python or it is older, ask the person to install 3.11+
+(python.org, a package manager); do not install it yourself. If `python` on Windows says "Python was not
+found" or opens the Microsoft Store, Python is not installed. Node is not needed.
 
-Проверка: версия 3.11+, в текущей папке есть `run.py` и `config.example.toml`.
+Check: version 3.11+, and the current folder has `run.py` and `config.example.toml`.
 
-## Шаг 2. Виртуальное окружение и зависимости
+## Step 2. Virtual environment and dependencies
 
 ```bash
 python3 -m venv .venv                                  # Windows: py -3 -m venv .venv
@@ -89,170 +92,178 @@ python3 -m venv .venv                                  # Windows: py -3 -m venv 
 .venv/bin/python -c "import requests, telethon; print('ok')"
 ```
 
-На Debian и Ubuntu ответ «ensurepip is not available» значит, что нужен пакет `python3-venv`
-(`sudo apt install python3-venv` — с согласия человека).
+On Debian and Ubuntu, the answer "ensurepip is not available" means the `python3-venv` package is needed
+(`sudo apt install python3-venv`, with the person's consent).
 
-Проверка: последняя команда печатает `ok`.
+Check: the last command prints `ok`.
 
-## Шаг 3. Демо
+## Step 3. Demo
 
-Покажите человеку, как выглядит страница, до того как просить ключи:
+Show the person what the page looks like before you ask for keys:
 
 ```bash
 .venv/bin/python scripts/demo.py
 .venv/bin/python -m http.server -d demo/out 8765 --bind 127.0.0.1
 ```
 
-Демо создаёт выдуманную историю всех источников и одной своей метрики в `demo/data` и страницу в
-`demo/out`, без сети и ключей. Попросите человека открыть http://127.0.0.1:8765/. Сервер остановите,
-когда он посмотрит.
+The demo creates an invented history of every source and one custom metric in `demo/data` and the page in
+`demo/out`, with no network and no keys; `scripts/demo.py --language ru` builds the same page in Russian.
+Ask the person to open http://127.0.0.1:8765/. Stop the server when they have looked.
 
-Проверка: `demo/out/index.html` и `demo/out/data.json` существуют.
+Check: `demo/out/index.html` and `demo/out/data.json` exist.
 
-## Шаг 4. Вопросы человеку
+## Step 4. Questions for the person
 
-Задайте их одним сообщением:
+Ask them in one message:
 
-1. **Какие площадки подключаем?** Покажите таблицу:
+1. **Which platforms do we connect?** Show the table:
 
-   | Площадка | Что понадобится от вас | Платно |
+   | Platform | What you will need | Paid |
    |---|---|---|
-   | Хабр | логин | нет |
-   | Сайт (Google Analytics 4) | доступ к ресурсу GA4, проект Google Cloud, сервисный аккаунт | нет |
-   | YouTube | проект Google Cloud, вход в браузере на этой машине | нет |
-   | Telegram | ключи с my.telegram.org, вход своим аккаунтом по коду; статистика — только админу канала | нет |
-   | Threads | приложение Meta, обмен кода на токен в терминале | нет |
-   | Instagram | профессиональный аккаунт, привязанный к странице Facebook; приложение Meta; токен обновлять руками (пользовательский живёт около 60 суток; страница предупредит за 21 сутки) | нет |
-   | LinkedIn | аккаунт Apify и его токен | да: около 0,72 $ в месяц |
-   | Своя метрика | адрес, отдающий JSON с числом, или своя команда | — |
+   | Habr (a Russian-language tech publishing platform) | the login | no |
+   | Site (Google Analytics 4) | access to the GA4 property, a Google Cloud project, a service account | no |
+   | YouTube | a Google Cloud project, a sign-in in the browser on this machine | no |
+   | Telegram | keys from my.telegram.org, a sign-in with your account by code; statistics only for a channel admin | no |
+   | Threads | a Meta app, exchanging a code for a token in the terminal | no |
+   | Instagram | a professional account linked to a Facebook Page; a Meta app; a token you renew by hand (a user token lives about 60 days; the page warns 21 days ahead) | no |
+   | LinkedIn | an Apify account and its token | yes: about $0.72 a month |
+   | Custom metric | an address that returns JSON with a number, or a command of your own | — |
 
-2. **Свои сутки** — `utc_offset_hours`: смещение от UTC, по которому считаются «сегодня», дни и недели.
-   Одно число без перехода на летнее время (Москва 3, Берлин 1, Нью-Йорк −5). Если подключаем сайт — лучше
-   как у ресурса GA4.
-3. **Заголовок страницы** (`title`), по умолчанию «Мой дашборд».
-4. **Где будет работать:** ноутбук (собирает, пока включён: пропущенный суточный сбор уйдёт первым
-   запуском после включения, но дни, когда ноутбук был выключен, у источников без истории в API останутся
-   пропуском) или сервер (работает всегда; страницу смотреть через SSH-туннель или с паролем).
-   На сервере без браузера вход в YouTube делается на ноутбуке, файл ключей копируется на сервер.
-5. **Если выбран LinkedIn:** согласны ли на расходы Apify (около 0,02 $ в сутки) и на разовую затравку
-   истории постов (около 0,08 $)?
+2. **The local day**: `utc_offset_hours`, the offset from UTC by which "today", days and weeks are counted.
+   One number, with no daylight saving time (London 0, Berlin 1, Moscow 3, New York -5). If the site is
+   connected, better take the same zone as the GA4 property.
+3. **The page title** (`title`), "My dashboard" by default.
+4. **The page language** (`language`): `en` by default, or `ru` for Russian. Errors, logs and `run.py`
+   output stay in English in any language.
+5. **Where it will run:** a laptop (collects while it is on: a missed daily run goes out on the first start
+   after the laptop wakes up, but the days when it was off stay gaps for sources whose API has no history)
+   or a server (always on; view the page through an SSH tunnel or with a password). On a server without a
+   browser, the YouTube sign-in is done on the laptop, and the key file is copied to the server.
+6. **If LinkedIn is chosen:** do they agree to the Apify costs (about $0.02 a day) and to a one-time seeding
+   of the post history (about $0.08)?
 
-## Шаг 5. config.toml
+## Step 5. config.toml
 
-Скопируйте образец (инструментом работы с файлами или командой) и создайте папку ключей:
+Copy the example (with your file tool or a command) and create the keys folder:
 
 ```bash
 cp config.example.toml config.toml          # PowerShell: Copy-Item config.example.toml config.toml
 mkdir -p secrets && chmod 700 secrets       # PowerShell: New-Item -ItemType Directory -Force secrets
 ```
 
-В `config.toml`:
+In `config.toml`:
 
-- `title`, `utc_offset_hours` — по ответам человека.
-- В образце у всех источников `enabled = false`. Пока включите **только Хабр** (`enabled = true`, `login`),
-  если человек его выбрал; остальные включайте по одному на шаге 6. Не выбранные человеком оставьте с
-  `enabled = false`. Источник включён, если таблица `[sources.<имя>]` есть и в ней нет `enabled = false`.
-- `[schedule]` и `[paths]` не трогайте без причины.
+- `title`, `language`, `utc_offset_hours`: from the person's answers.
+- In the example every source has `enabled = false`. For now, enable **only Habr** (`enabled = true`,
+  `login`) if the person chose it; enable the rest one by one in step 6. Leave the sources the person did
+  not choose with `enabled = false`. A source is enabled if its `[sources.<name>]` table exists and has no
+  `enabled = false`.
+- Do not touch `[schedule]` and `[paths]` without a reason.
 
 ```bash
 .venv/bin/python run.py check
 ```
 
-Проверка: конфиг читается (нет строки `run.py: …` с ошибкой конфига). Код выхода 1 с «не хватает» или с
-«включённых источников нет» (Хабра среди выбранных нет, остальные ещё выключены) — нормально, пока
-источники не подключены.
+Check: the config is read (no `run.py: …` line with a config error). Exit code 1 with "missing" or with
+"no sources enabled" (Habr is not among the chosen ones, and the rest are still off) is normal while the
+sources are not connected.
 
-## Шаг 6. Источники по одному
+## Step 6. Sources one by one
 
-Порядок: **сначала Хабр** — он без ключей и проверяет весь конвейер (сборщик → `data/` → рендер → `out/`).
-Если Хабра среди выбранных нет, начните с самого простого из выбранных: своей метрики или сайта.
+Order: **Habr first**. It needs no keys and tests the whole pipeline (collector → `data/` → render →
+`out/`). If Habr is not among the chosen ones, start with the simplest of the chosen: a custom metric or the
+site.
 
-Если Хабр ответил `HTTP 403` (строка в таблице «Если что-то не так»), это защита сайта от ботов, а не
-ошибка настройки. Не повторяйте `run.py one habr` раз за разом: ограничение от этого не снимется. Оставьте
-Хабр включённым, переходите к следующему источнику (конвейер проверит он) и повторите `run.py one habr`
-один раз в конце настройки. Не прошёл и тогда — скажите человеку, что Хабр начнёт собираться по
-расписанию, когда сайт снимет ограничение, а до того в здоровье у него будет ошибка.
+If Habr answered `HTTP 403` (a row in the table "If something goes wrong"), that is the site's bot
+protection, not a setup error. Do not repeat `run.py one habr` again and again: that will not lift the
+limit. Leave Habr enabled, go on to the next source (it will test the pipeline) and repeat `run.py one
+habr` once at the end of the setup. If it fails then too, tell the person that Habr will start collecting
+on schedule once the site lifts the limit, and until then its health row will show an error.
 
-Для каждого источника:
+For each source:
 
-1. Прочитайте его документ целиком: там шаги получения ключей, формат файла, настройки и ошибки.
-2. Включите таблицу источника в `config.toml` и заполните настройки.
-3. Создайте файл ключей — шаблон из раздела «Файл ключей» документа, с заглушками вместо значений.
-   Попросите человека открыть файл в редакторе (дайте полный путь) и вставить свои значения, следуя шагам
-   документа. Файлы, которые создают скрипты (`youtube.json`, `telegram.session`), человек создаёт сам,
-   запуская скрипт в своём терминале.
-4. Проверьте формат файла, не печатая значений (файл читается байтами, как его читают сборщики: UTF-8 с
-   BOM и без и UTF-16 подходят, `UnicodeDecodeError` — файл в другой кодировке, пересохраните в UTF-8):
+1. Read its document in full: it has the steps to get the keys, the file format, the settings and the
+   errors.
+2. Enable the source's table in `config.toml` and fill in the settings.
+3. Create the key file from the template in the document's "Key file" section, with placeholders instead
+   of values. Ask the person to open the file in their editor (give the full path) and paste their values,
+   following the document's steps. Files that scripts create (`youtube.json`, `telegram.session`) the
+   person creates by running the script in their own terminal.
+4. Check the file format without printing the values (the file is read as bytes, as the collectors read
+   it: UTF-8 with or without a BOM and UTF-16 work; `UnicodeDecodeError` means the file is in another
+   encoding, save it as UTF-8):
 
    ```bash
-   .venv/bin/python -c "import json,sys; print(sorted(json.load(open(sys.argv[1], 'rb'))))" secrets/<файл>.json
+   .venv/bin/python -c "import json,sys; print(sorted(json.load(open(sys.argv[1], 'rb'))))" secrets/<file>.json
    ```
 
-5. `.venv/bin/python run.py check` — у заданий источника нет «не хватает».
-6. Команды проверки из таблицы. Успех — строка `<время> <ключ>: ok` и код выхода 0. Затем
-   `.venv/bin/python render.py` и в `out/health.json` у строк источника `"status": "ok"`,
-   `"last_error": null`. `"partial"` — часть данных не пришла, снимок годен: разберите по документу
-   источника, но это не провал. Ошибка — таблица «Если что-то не так» и раздел ошибок документа.
+5. `.venv/bin/python run.py check`: the source's jobs have no "missing".
+6. The check commands from the table. Success is the line `<time> <key>: ok` and exit code 0. Then run
+   `.venv/bin/python render.py`; in `out/health.json` the source's rows have `"status": "ok"` and
+   `"last_error": null`. `"partial"` means a part of the data did not arrive, but the snapshot is usable:
+   look into it with the source's document, but it is not a failure. For an error, see the table "If
+   something goes wrong" and the errors section of the document.
 
-| Источник | Документ | Файл в `secrets/` | Настройки | Проверка |
+| Source | Document | File in `secrets/` | Settings | Check |
 |---|---|---|---|---|
-| Хабр | [docs/sources/habr.md](docs/sources/habr.md) | — | `login` | `run.py one habr` |
-| Сайт (GA4) | [docs/sources/site.md](docs/sources/site.md) | `ga4.json` | `property`, `url` | `run.py one ga4` |
-| YouTube | [docs/sources/youtube.md](docs/sources/youtube.md) | `youtube.json` — создаёт `scripts/youtube_login.py` | — | `run.py one youtube` |
-| Telegram | [docs/sources/telegram.md](docs/sources/telegram.md) | `telegram.json`; `telegram.session` — создаёт `collectors/tg_login.py` | `channel` | `run.py one telegram`, `run.py one telegram-stats` |
+| Habr | [docs/sources/habr.md](docs/sources/habr.md) | — | `login` | `run.py one habr` |
+| Site (GA4) | [docs/sources/site.md](docs/sources/site.md) | `ga4.json` | `property`, `url` | `run.py one ga4` |
+| YouTube | [docs/sources/youtube.md](docs/sources/youtube.md) | `youtube.json`, created by `scripts/youtube_login.py` | — | `run.py one youtube` |
+| Telegram | [docs/sources/telegram.md](docs/sources/telegram.md) | `telegram.json`; `telegram.session`, created by `collectors/tg_login.py` | `channel` | `run.py one telegram`, `run.py one telegram-stats` |
 | Threads | [docs/sources/threads.md](docs/sources/threads.md) | `threads.json` | — | `run.py one threads`, `run.py one threads-posts` |
 | Instagram | [docs/sources/instagram.md](docs/sources/instagram.md) | `instagram.json` | — | `run.py one instagram`, `run.py one instagram-daily` |
-| LinkedIn | [docs/sources/linkedin.md](docs/sources/linkedin.md) | `apify.json` | `profile_url` | `run.py one apify` (бесплатно); с согласия — `run.py one linkedin`, `run.py one linkedin-posts` |
-| Своя метрика | [docs/metrics.md](docs/metrics.md) | файл из `secret`, если он задан | таблица `[[metrics]]` | `run.py one metric-<key>` |
+| LinkedIn | [docs/sources/linkedin.md](docs/sources/linkedin.md) | `apify.json` | `profile_url` | `run.py one apify` (free); with consent: `run.py one linkedin`, `run.py one linkedin-posts` |
+| Custom metric | [docs/metrics.md](docs/metrics.md) | the file from `secret`, if it is set | a `[[metrics]]` table | `run.py one metric-<key>` |
 
-В таблице `run.py` — сокращение: полностью `.venv/bin/python run.py one habr`.
+`run.py` in the table is short for the full command: `.venv/bin/python run.py one habr`.
 
-Вход в Telegram по шагам (`send-code`, `sign-in`) проводите сами, только если человек не может запустить
-вход в своём терминале и согласен, что номер и код пройдут через вашу командную строку (docs/sources/telegram.md).
+Run the step-by-step Telegram sign-in (`send-code`, `sign-in`) yourself only if the person cannot run the
+sign-in in their own terminal and agrees that the number and the code will pass through your command line
+(docs/sources/telegram.md).
 
-## Шаг 7. Общая проверка
+## Step 7. Overall check
 
 ```bash
 .venv/bin/python run.py check
 ```
 
-Проверка: код 0, ни у одного задания нет «не хватает», выключены только те источники, которые человек не
-выбирал, нет строки «внимание: paths.…» (папка из `[paths]` внутри репозитория).
+Check: exit code 0, no job has "missing", only the sources the person did not choose are disabled, and
+there is no "warning: paths.…" line (a `[paths]` folder inside the repository).
 
-## Шаг 8. Первый полный прогон
+## Step 8. The first full run
 
 ```bash
 .venv/bin/python run.py hourly
 .venv/bin/python run.py daily
-.venv/bin/python run.py site        # только если подключён сайт
+.venv/bin/python run.py site        # only if the site is connected
 ```
 
-Каждая команда собирает свой план и пересобирает страницу. Ручной `daily` и `site` отмечают план
-выполненным за сутки, в которые запущены, — `run.py auto` в эти сутки план не повторит. Упавшие задания
-плана `auto` повторит в следующих ходах тех же суток (после `daily_at` или `site_at`), всего до 3 запусков.
+Each command collects its plan and rebuilds the page. A manual `daily` or `site` marks the plan done for
+the local day it was started on, and `run.py auto` will not repeat the plan that day. Failed jobs of the
+plan `auto` retries in the next runs of the same day (after `daily_at` or `site_at`), up to 3 runs in all.
 
-Необязательно, по желанию человека:
+Optional, if the person wants:
 
-- `.venv/bin/python run.py one ga4 --days 400` — история сайта по дням до 400 суток назад;
-- `.venv/bin/python run.py one linkedin-posts --max-posts 40` — затравка истории постов LinkedIn
-  (около 0,08 $, только с согласия).
+- `.venv/bin/python run.py one ga4 --days 400`: the site's daily history up to 400 days back;
+- `.venv/bin/python run.py one linkedin-posts --max-posts 40`: seeding the LinkedIn post history (about
+  $0.08, only with consent).
 
-Проверка: все три команды выходят с кодом 0; в `out/` есть `index.html`, `data.json`, `health.json`.
+Check: all three commands exit with code 0; `out/` has `index.html`, `data.json` and `health.json`.
 
-## Шаг 9. Расписание
+## Step 9. Schedule
 
-Одна задача: раз в час `<Python из .venv> <корень>/run.py auto`. `auto` сам решает, чему пора: почасовой
-план — каждый раз, суточные (`daily`, `site`) — раз в свои сутки после `[schedule] daily_at` и `site_at`.
-Пропущенный срок догоняется первым же запуском: план, у которого в `data/schedule.json` нет отметки за
-этот срок (её ставят шаг 8 и каждый суточный прогон), уходит сразу. Если вчера после `site_at` машина не
-работала, сайт соберётся утром за вчерашний срок и ещё раз после сегодняшнего `site_at`. Упавшие задания
-суточного плана `auto` повторяет в следующих ходах тех же суток, всего до 3 запусков. Два прогона
-одновременно не идут (замок `data/.run.lock`).
+One task: once an hour, `<Python from .venv> <root>/run.py auto`. `auto` decides itself what is due: the
+hourly plan every time, the daily ones (`daily`, `site`) once per local day after `[schedule] daily_at` and
+`site_at`. A missed time is caught up on the first run after it: a plan with no mark for that time in
+`data/schedule.json` (step 8 and every daily run set the mark) goes out at once. If the machine was off
+yesterday after `site_at`, the site is collected in the morning for yesterday's time and once more after
+today's `site_at`. Failed jobs of a daily plan `auto` retries in the next runs of the same day, up to 3
+runs in all. Two runs never go at the same time (the lock `data/.run.lock`).
 
-Узнайте абсолютный путь корня (`pwd` в macOS и Linux, `(Get-Location).Path` в PowerShell) и подставьте его
-вместо `/home/you/social-dashboard`, `/Users/you/social-dashboard`, `C:\Users\you\social-dashboard`.
-Покажите человеку, что ставите, и поставьте один вариант под его систему. Подробности и удаление задачи —
-[docs/setup.md](docs/setup.md#расписание).
+Find the absolute path of the root (`pwd` on macOS and Linux, `(Get-Location).Path` in PowerShell) and put
+it in place of `/home/you/social-dashboard`, `/Users/you/social-dashboard` or
+`C:\Users\you\social-dashboard`. Show the person what you are setting up, and set up one variant for their
+system. Details and how to remove the task: [docs/setup.md](docs/setup.md#schedule).
 
 **Linux, cron:**
 
@@ -261,7 +272,7 @@ mkdir -p secrets && chmod 700 secrets       # PowerShell: New-Item -ItemType Dir
 crontab -l
 ```
 
-**Linux, systemd-таймер** (вместо cron): создайте два файла.
+**Linux, a systemd timer** (instead of cron): create two files.
 
 `~/.config/systemd/user/social-dashboard.service`:
 
@@ -292,11 +303,11 @@ WantedBy=timers.target
 systemctl --user daemon-reload
 systemctl --user enable --now social-dashboard.timer
 systemctl --user list-timers social-dashboard.timer
-loginctl enable-linger "$USER"        # на сервере, чтобы таймер шёл без входа в систему
+loginctl enable-linger "$USER"        # on a server, so that the timer runs without a login
 ```
 
-**macOS, launchd:** файл `~/Library/LaunchAgents/local.social-dashboard.plist` — содержимое в
-[docs/setup.md](docs/setup.md#macos-launchd) с путями человека, затем:
+**macOS, launchd:** the file `~/Library/LaunchAgents/local.social-dashboard.plist`, with the content from
+[docs/setup.md](docs/setup.md#macos-launchd) and the person's paths, then:
 
 ```bash
 plutil -lint ~/Library/LaunchAgents/local.social-dashboard.plist
@@ -304,11 +315,11 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.social-dashboard.p
 launchctl kickstart gui/$(id -u)/local.social-dashboard
 ```
 
-Если репозиторий лежит в «Документах», «Рабочем столе» или «Загрузках», macOS может не пустить туда
-фоновую задачу — предложите человеку перенести папку (например, в `~/social-dashboard`).
+If the repository is in Documents, Desktop or Downloads, macOS may not let a background task in there:
+suggest that the person moves the folder (for example, to `~/social-dashboard`).
 
-**Windows, Планировщик заданий** — в PowerShell (агенту с bash: запишите строки в файл `.ps1` вне
-репозитория и выполните `powershell -NoProfile -ExecutionPolicy Bypass -File <файл>`):
+**Windows, Task Scheduler**, in PowerShell (an agent with bash: write the lines to a `.ps1` file outside the
+repository and run `powershell -NoProfile -ExecutionPolicy Bypass -File <file>`):
 
 ```powershell
 $repo = "C:\Users\you\social-dashboard"
@@ -322,153 +333,163 @@ while ((Get-ScheduledTask -TaskName "social-dashboard").State -in "Queued", "Run
 (Get-ScheduledTaskInfo -TaskName "social-dashboard").LastTaskResult
 ```
 
-`pythonw.exe` — Python из `.venv` без окна консоли. Прогон идёт от десятков секунд до нескольких минут,
-поэтому цикл ждёт, пока задача не закончит. `LastTaskResult` — код выхода `run.py auto`:
+`pythonw.exe` is the Python from `.venv` without a console window. A run takes from tens of seconds to a
+few minutes, so the loop waits until the task finishes. `LastTaskResult` is the exit code of
+`run.py auto`:
 
-- `0` — прогон успешен (или пропущен: шёл другой прогон);
-- `1` — какое-то задание упало или страница не собралась: «последняя ошибка» в `run.py check`; так же
-  выходит прогон, у которого замок перехватил другой (например, машина уснула посреди прогона больше чем
-  на 2 ч);
-- `2` — ошибка конфига: `pythonw.exe` её текст не показывает, его напечатает `run.py check`;
-- `267009` (0x41301) — задача ещё идёт: подождите и спросите снова;
-- `267011` (0x41303) — задача ещё ни разу не запускалась.
+- `0`: the run succeeded (or was skipped: another run was going);
+- `1`: some job failed or the page was not built: see "last error" in `run.py check`; a run whose lock
+  another run took over exits the same way (for example, the machine slept in the middle of a run for more
+  than 2 h);
+- `2`: a config error: `pythonw.exe` does not show its text, `run.py check` prints it;
+- `267009` (0x41301): the task is still running: wait and ask again;
+- `267011` (0x41303): the task has never run yet.
 
-Запустить задачу сейчас, не дожидаясь :50: systemd — `systemctl --user start social-dashboard.service`,
-launchd — `launchctl kickstart …` (выше), Windows — `Start-ScheduledTask` (выше); у cron такой команды нет —
-дождитесь :50.
+To start the task now without waiting for :50: systemd, `systemctl --user start social-dashboard.service`;
+launchd, `launchctl kickstart …` (above); Windows, `Start-ScheduledTask` (above). cron has no such command:
+wait for :50.
 
-Проверка: после запуска задачи в `out/health.json` обновился `generated_at` (рендер идёт при каждом
-запуске, даже если собирать нечего); если есть почасовые источники — у них обновился «последний снимок»
-в `.venv/bin/python run.py check`.
+Check: after the task runs, `generated_at` in `out/health.json` is updated (the render runs on every start,
+even if there is nothing to collect); if there are hourly sources, their "last snapshot" in
+`.venv/bin/python run.py check` is updated.
 
-## Шаг 10. Где смотреть страницу
+## Step 10. Where to view the page
 
-На своём компьютере:
+On your own computer:
 
 ```bash
 .venv/bin/python -m http.server -d out 8765 --bind 127.0.0.1
 ```
 
-Адрес — http://127.0.0.1:8765/. Страница открывается только по HTTP: двойной щелчок по `out/index.html`
-не работает. Сервер нужен только на время просмотра; страница сама не перезагружается.
+The address is http://127.0.0.1:8765/. The page opens only over HTTP: double-clicking `out/index.html`
+does not work. The server is needed only while you look; the page does not reload by itself.
 
-На сервере — SSH-туннель (без открытых портов) или веб-сервер с паролем: команды и примеры Caddy и nginx в
-[docs/setup.md](docs/setup.md#где-смотреть-страницу). Открывать страницу в интернет — только с согласия
-человека и с паролем.
+On a server: an SSH tunnel (no open ports) or a web server with a password: commands and examples for
+Caddy and nginx are in [docs/setup.md](docs/setup.md#where-to-view-the-page). Open the page to the internet
+only with the person's consent and with a password.
 
-## Шаг 11. Как понять, что всё работает
+## Step 11. How to tell that everything works
 
-- `.venv/bin/python run.py check` — код 0; «последний снимок» почасовых заданий не старше часа, суточных —
-  не старше суток; нет «последняя ошибка».
-- `out/health.json` — у каждой строки `"status": "ok"` (`stale` — снимок старше порога, обычно 26 ч;
-  `missing` — снимков нет), `last_error` — текст последней ошибки, `partial` — части, которые не пришли,
-  `token_days_left` — дни до конца токена (Threads, Instagram; у Instagram — до самого раннего из двух
-  сроков: самого токена и доступа к данным). На странице это «токен: N дн.», «токен истекает сегодня» или
-  «токен истёк».
-- На странице — «Здоровье источников» с «в норме», «устарело», «нет снимка» и «Обновлено N назад» в шапке:
-  оранжевое — страница не обновлялась больше 2 ч, планировщик не работает.
-- `data/status.json` — итог последнего прогона каждого задания (`last_ok`, `last_error`, `last_error_at`).
+- `.venv/bin/python run.py check`: exit code 0; the "last snapshot" of hourly jobs is at most an hour old,
+  of daily ones at most a day; no "last error".
+- `out/health.json`: every row has `"status": "ok"` (`stale` means the snapshot is older than the
+  threshold, usually 26 h; `missing` means there are no snapshots); `last_error` is the text of the last
+  error, `partial` lists the parts that did not arrive, `token_days_left` is the days until the token
+  expires (Threads, Instagram; for Instagram, until the earlier of two dates: the token itself and its data
+  access). On the page this is "token: N days", "token expires today" or "token expired".
+- On the page: "Source health" with "ok", "stale" or "no snapshot", and "Updated … ago" in the header. It
+  is orange when the page has not been updated for more than 2 h: the scheduler is not running.
+- `data/status.json`: the result of the last run of each job (`last_ok`, `last_error`, `last_error_at`).
 
-## Итог для человека
+## Summary for the person
 
-В конце расскажите коротко:
+At the end, tell the person briefly:
 
-- какие источники подключены и какие задания у них в расписании;
-- что появится не сразу: прирост подписчиков за 7, 30 и 90 дней у большинства площадок копится своими
-  снимками — через 7, 30 и 90 суток, у Хабра так же копятся просмотры и комментарии; до того у окна «—»
-  с подсказкой, с какого дня копится история (подробно — раздел «Окно 90 дней» каждого документа
-  источника);
-- где лежат ключи (`secrets/`), конфиг (`config.toml`), данные (`data/`), страница (`out/`) и как её открыть;
-- что продлевать руками: токен Instagram — автопродления нет; срок — самый ранний из двух: сам токен
-  (пользовательский живёт около 60 суток) и доступ к данным (около 90 суток с последнего входа); он виден в
-  здоровье, а заметка на карточке появляется за 21 сутки до него. Токен Threads продлевается сам, пока
-  дашборд запускается хотя бы раз в 60 суток и планировщику можно писать в папку ключей;
-- как остановить расписание (docs/setup.md, раздел «Расписание»);
-- что источники кроме Хабра в этом репозитории ещё не проверялись на живых ключах (README): если что-то
-  не собирается, ошибка будет в здоровье.
+- which sources are connected and which of their jobs are on the schedule;
+- what will not appear right away: follower growth over 7, 30 and 90 days builds up from the dashboard's
+  own snapshots for most platforms, so it appears after 7, 30 and 90 days; Habr views and comments build up
+  the same way; until then the window shows "—" with a hint on the day the history starts (details in the
+  section "The 90-day window" of each source's document);
+- where the keys (`secrets/`), the config (`config.toml`), the data (`data/`) and the page (`out/`) are, and
+  how to open the page;
+- what to renew by hand: the Instagram token has no auto-renewal; its expiry is the earlier of two dates:
+  the token itself (a user token lives about 60 days) and its data access (about 90 days from the last
+  login); it shows in source health, and the card gets a note 21 days before it. The Threads token renews
+  itself as long as the dashboard runs at least once in 60 days and the scheduler can write to the keys
+  folder;
+- how to stop the schedule (docs/setup.md, section "Schedule");
+- that the sources other than Habr have not yet been tested with live keys in this repository (README): if
+  something does not collect, the error will show in source health.
 
-## Если что-то не так
+## If something goes wrong
 
-Текст ошибки сборщика — последняя строка его stderr; её видно в выводе `run.py one`, в `data/status.json`
-(`last_error`), в `run.py check` и в здоровье на странице.
+A collector's error text is the last line of its stderr; you see it in the output of `run.py one`, in
+`data/status.json` (`last_error`), in `run.py check` and in source health on the page.
 
-| Симптом (текст) | Причина | Что делать |
+| Symptom (text) | Cause | What to do |
 |---|---|---|
-| `run.py: нет файла конфига: … — скопируйте config.example.toml в config.toml` | нет `config.toml` | шаг 5 |
-| `run.py: ошибка TOML в …` | синтаксис TOML | исправить строку из сообщения (кавычки, скобки) |
-| `run.py: конфиг не прочитан (…): UnicodeDecodeError — файл не в UTF-8, пересохраните его в UTF-8` | `config.toml` сохранён в другой кодировке (ANSI); UTF-8 с BOM и без и UTF-16 с BOM читаются | пересохранить файл в UTF-8 |
-| `run.py: неизвестные источники: …; есть: …` | опечатка в `[sources.<имя>]` | имена: `threads`, `telegram`, `linkedin`, `instagram`, `youtube`, `habr`, `site` |
-| `run.py: utc_offset_hours: нужно число, а не '3'` | число в кавычках | `utc_offset_hours = 3` без кавычек |
-| `run.py: metrics.<key>: …` | ошибка в таблице `[[metrics]]` | текст говорит, какое поле; docs/metrics.md |
-| `включённых источников нет — поставьте enabled = true в нужной таблице [sources.<имя>] или добавьте [[metrics]] в config.toml` | у всех источников `enabled = false`, своих метрик нет | до шага 6 — норма (шаг 5); дальше — включить выбранные (шаг 6) |
-| `run.py: источник X выключен — поставьте enabled = true в [sources.X] конфига` | `run.py one` для выключенного источника | поставить `enabled = true` в его таблице (шаг 6) |
-| `в конфиге не задано: sources.habr.login` (и другие `sources.…`) | нет обязательной настройки | заполнить в `config.toml` |
-| `нет файлов в папке секретов: …` | файла ключей нет в `secrets/` (или в папке из `[paths] secrets`) | создать по документу источника |
-| `внимание: paths.<key> = … — внутри репозитория, а .gitignore закрывает в его корне только data, out, secrets и demo: …` (`run.py check`) | папка из `[paths]` лежит в репозитории под другим именем: `git add .` унесёт её в коммит | полный путь вне репозитория или имя по умолчанию; код выхода `check` предупреждение не меняет |
-| `run.py: идёт другой прогон (…/.run.lock) — повторите через минуту` (код 3) | идёт прогон по расписанию | подождать; прогон обновляет замок перед каждым заданием, замок без обновления 2 ч снимается сам |
-| `… пропуск: идёт другой прогон (…)` в журнале | то же для `auto` и планов | ничего, следующий ход соберёт |
-| `… остановка: замок перехватил другой прогон (…)` в журнале, код 1 | прогон простоял больше 2 ч (например, машина уснула посреди него), и следующий прогон забрал замок | ничего: отметку суточного плана и страницу сделает прогон, который держит замок |
-| `timeout 140s` и подобное | сборщик не уложился в срок | сеть или API медленные; повторить; если постоянно — разобрать по документу |
-| `ModuleNotFoundError: No module named 'requests'`, `нет библиотеки requests — запускайте Python из .venv; …`, `нет библиотеки telethon — запускайте Python из .venv; …` | запущен не Python из `.venv` | в планировщике и командах — путь к Python из `.venv`; шаг 2 |
-| `файл ключей не прочитан: UnicodeDecodeError` и другие ошибки чтения файла ключей с `UnicodeDecodeError` | файл ключей сохранён не в Юникоде (ANSI); UTF-8 с BOM и без и UTF-16 сборщики читают | пересохранить файл в UTF-8 |
-| `stdout не JSON-объект` | сборщик напечатал не снимок | запустить сборщик напрямую (`--help` у каждого) и посмотреть вывод |
-| `сессия Telegram не авторизована — войдите: … collectors/tg_login.py --creds … --session …` | сессию завершили в «Устройствах» или вход не выполнен | вход заново (docs/sources/telegram.md) |
-| `файл сессии занят другим процессом (database is locked) — …` | два процесса на одной сессии | не запускать `tg_login.py` и сборщик напрямую во время `run.py`; повторить |
-| `creds: в файле ключей нужны "api_id" (число) и "api_hash" (строка) с my.telegram.org` | `telegram.json` не того формата | шаблон в docs/sources/telegram.md |
-| `частично: stats — статистика недоступна (can_view_stats = false): …` | аккаунт не админ со статистикой или каналу её не дают | норма для такого канала: подписчики и посты будут |
-| `token: refresh HTTP 400: invalid_grant (токен отозван или истёк — войдите заново: … scripts/youtube_login.py --client …)` | приложение Google в статусе Testing (токен на 7 дней) или доступ отозван | перевести в In production, войти заново |
-| `channel: нет канала` | при входе в YouTube выбран аккаунт без канала | войти заново, выбрать аккаунт канала |
-| `частично: analytics — … HTTP 403 …` (YouTube) | не включён YouTube Analytics API или не дан доступ | docs/sources/youtube.md, шаг 2 |
-| `creds: нет полей: client_email, private_key, private_key_id, token_uri` (GA4) | в `ga4.json` не ключ сервисного аккаунта — например, JSON клиента OAuth (`{"installed": …}`) | docs/sources/site.md, шаги 3–4 |
-| `creds: поле type: не service_account` | для GA4 скачан не ключ сервисного аккаунта | docs/sources/site.md, шаги 3–4 |
-| `argument --property: номер ресурса GA4 (Property ID) — только цифры, например 123456789` | в `property` записан `G-…` | Property ID из настроек ресурса |
-| HTTP 403 «User does not have sufficient permissions for this property» (GA4) | сервисный аккаунт не добавлен в ресурс или номер не тот | docs/sources/site.md, шаг 5 |
-| `token: HTTP 400: invalid_grant` (GA4) | ключ удалён или неверные часы компьютера | новый ключ; синхронизировать время |
-| `файл ключей …: ig_user_id — числовой id аккаунта в Graph API, а не имя пользователя` | в `ig_user_id` имя | id из `me/accounts` (docs/sources/instagram.md) |
-| «токен истёк» на карточке Instagram или в здоровье, ошибки HTTP 400 от Meta | истёк токен Instagram (пользовательский живёт около 60 суток) или его доступ к данным (около 90 суток) | новый токен (docs/sources/instagram.md, шаги 2 и 4), заменить `access_token` |
-| `файл ключей …: нет access_token` / `нет user_id` (Threads) | `threads.json` не того формата | шаблон в docs/sources/threads.md |
-| `частично: token — продлённый токен не записан в файл ключей (нужна запись в папку ключей): …` (Threads) | планировщику нельзя писать в папку ключей: новый токен пишется туда tmp-файлом и заменяет старый | дать пользователю, от которого работает планировщик, запись в папку ключей; до того в здоровье — срок токена, который лежит в файле |
-| `частично: token — …` (Threads) | продление токена не удалось | работает на старом токене; если истёк («токен истёк» в здоровье) — шаги 5–8 docs/sources/threads.md |
-| `linkedin.py: error: --max-usd 0.1 ниже ожидаемой цены запуска (~0.2 $): …` | потолок расхода ниже цены запуска | поднять `max_usd` или `--max-usd` (с согласия) |
-| HTTP 402 (LinkedIn) | на Apify кончились деньги | раздел «Лимит Apify»; ждать сброса цикла или пополнить |
-| `profile: HTTP 404: нет пользователя …` (Хабр) | неверный логин | логин из адреса профиля |
-| `profile: HTTP 403: Хабр временно ограничил запросы с этого адреса (защита от ботов) — повторите через несколько часов; publications: HTTP 403: …` (Хабр), или `частично: publications — HTTP 403: Хабр временно ограничил запросы …` | защита Хабра от ботов временно не пускает запросы с этого адреса; логин и настройка ни при чём | не повторять раз за разом; продолжить с другими источниками, `run.py one habr` — один раз позже (шаг 6, docs/sources/habr.md) |
-| `Не удалось загрузить data.json: Failed to fetch — страницу нужно открыть через HTTP-сервер …` | страница открыта как файл | шаг 10 |
-| `снимков ещё нет — первый появится после ближайшего прогона run.py` на карточке | задания источника ещё не запускались | `run.py one <ключ>` (шаг 6) или дождаться расписания; `снимков ещё нет: …` — чего не хватает (настройки, файла ключей) |
-| «ни одной площадки и своей метрики: включите источник в config.toml» на странице | ничего не включено, и сайт тоже (при одном сайте ряд карточек просто скрыт) | шаг 5 |
-| «устарело» в здоровье | планировщик не запускается или сборщик падает | `last_error` в строке; шаг 9 и журнал планировщика |
-| «Обновлено …» оранжевое | страница не пересобиралась больше 2 ч | расписание не работает: шаг 9 |
-| LastTaskResult 267009, 267011, 1 или 2 (Планировщик заданий Windows) | задача ещё идёт, ещё не запускалась, упало задание (или замок перехватил другой прогон) или ошибка конфига | шаг 9, список кодов под командами Windows |
-| `Python was not found…` или открывается Microsoft Store (Windows) | Python не установлен | установить с python.org; `py -3` |
-| `ensurepip is not available` (Debian, Ubuntu) | нет пакета `python3-venv` | `sudo apt install python3-venv` с согласия |
-| Вместо русского текста в выводе — нечитаемые символы (Windows PowerShell) | вывод читается в кодировке консоли | в этом окне `[Console]::OutputEncoding = [Text.Encoding]::UTF8` или Git Bash |
+| `run.py: no config file: … — copy config.example.toml to config.toml` | no `config.toml` | step 5 |
+| `run.py: TOML error in …` | TOML syntax | fix the line named in the message (quotes, brackets) |
+| `run.py: cannot read the config (…): UnicodeDecodeError — the file is not UTF-8, save it as UTF-8` | `config.toml` is saved in another encoding (ANSI); UTF-8 with or without a BOM and UTF-16 with a BOM are read | save the file as UTF-8 |
+| `run.py: unknown sources: …; available: …` | a typo in `[sources.<name>]` | the names: `threads`, `telegram`, `linkedin`, `instagram`, `youtube`, `habr`, `site` |
+| `run.py: utc_offset_hours: expected a number, got '3'` | the number is in quotes | `utc_offset_hours = 3` without quotes |
+| `run.py: language: unknown language 'xx'; available: en, ru` | no file for this language in `locales/` | a code from the list, or `language = "en"` |
+| `run.py: metrics.<key>: …` | an error in a `[[metrics]]` table | the text names the field; docs/metrics.md |
+| `no sources enabled — set enabled = true in the right [sources.<name>] table or add [[metrics]] to config.toml` | every source has `enabled = false`, and there are no custom metrics | normal before step 6 (step 5); after that, enable the chosen ones (step 6) |
+| `run.py: source X is disabled — set enabled = true in [sources.X] of the config` | `run.py one` for a disabled source | set `enabled = true` in its table (step 6) |
+| `not set in the config: sources.habr.login` (and other `sources.…`) | a required setting is missing | fill it in `config.toml` |
+| `missing in the secrets folder: …` | the key file is not in `secrets/` (or in the `[paths] secrets` folder) | create it as the source's document says |
+| `warning: paths.<key> = … is inside the repository, and .gitignore covers only data, out, secrets and demo at its root: …` (`run.py check`) | a `[paths]` folder with another name is inside the repository: `git add .` would put it into a commit | a full path outside the repository, or the default name; the warning does not change the exit code of `check` |
+| `run.py: another run is in progress (…/.run.lock) — try again in a minute` (exit code 3) | a scheduled run is going | wait; a run refreshes the lock before every job, and a lock not refreshed for 2 h is released by itself |
+| `… skipped: another run is in progress (…)` in the log | the same for `auto` and the plans | nothing: the next run will collect |
+| `… stopped: another run took over the lock (…)` in the log, exit code 1 | the run stood still for more than 2 h (for example, the machine slept in the middle of it), and the next run took the lock | nothing: the run that holds the lock marks the daily plan and builds the page |
+| `timeout 140s` and similar | the collector did not finish in time | a slow network or API; repeat; if it keeps happening, look into the source's document |
+| `ModuleNotFoundError: No module named 'requests'`, `requests is not installed: run Python from .venv; …`, `telethon is not installed: run Python from .venv; …` | the Python that ran is not the one from `.venv` | the path to the Python from `.venv` in the scheduler and the commands; step 2 |
+| `cannot read the key file: UnicodeDecodeError` and other key file read errors with `UnicodeDecodeError` | the key file is not saved in Unicode (ANSI); the collectors read UTF-8 with or without a BOM and UTF-16 | save the file as UTF-8 |
+| `stdout is not a JSON object` | the collector printed something other than a snapshot | run the collector directly (each has `--help`) and look at the output |
+| `the Telegram session is not authorized; sign in with … collectors/tg_login.py --creds … --session …` | the session was ended in "Devices", or the sign-in was not done | sign in again (docs/sources/telegram.md) |
+| `the session file is in use by another process (database is locked); …` | two processes on one session | do not run `tg_login.py` or the collector directly while `run.py` is running; repeat |
+| `creds: the key file needs "api_id" (a number) and "api_hash" (a string) from my.telegram.org` | `telegram.json` has the wrong format | the template in docs/sources/telegram.md |
+| `partial: stats — statistics unavailable (can_view_stats = false): …` | the account is not an admin with statistics, or the channel does not get them | normal for such a channel: subscribers and posts still come |
+| `token: refresh HTTP 400: invalid_grant (the token was revoked or has expired — sign in again: … scripts/youtube_login.py --client …)` | the Google app is in Testing (a token for 7 days), or access was revoked | switch the app to In production and sign in again |
+| `channel: the account has no channel` | an account without a channel was chosen at the YouTube sign-in | sign in again and choose the channel's account |
+| `partial: analytics — … HTTP 403 …` (YouTube) | the YouTube Analytics API is not enabled, or access was not granted | docs/sources/youtube.md, step 2 |
+| `creds: missing fields: client_email, private_key, private_key_id, token_uri` (GA4) | `ga4.json` is not a service account key: for example, the JSON of an OAuth client (`{"installed": …}`) | docs/sources/site.md, steps 3–4 |
+| `creds: field type: not service_account` | the file downloaded for GA4 is not a service account key | docs/sources/site.md, steps 3–4 |
+| `argument --property: the GA4 property number (Property ID) — digits only, e.g. 123456789` | `property` holds a `G-…` ID | the Property ID from the property settings |
+| HTTP 403 "User does not have sufficient permissions for this property" (GA4) | the service account was not added to the property, or the number is wrong | docs/sources/site.md, step 5 |
+| `token: HTTP 400: invalid_grant` (GA4) | the key was deleted, or the computer's clock is wrong | a new key; sync the clock |
+| `key file …: ig_user_id must be the numeric account id in the Graph API, not a username` | `ig_user_id` holds a username | the id from `me/accounts` (docs/sources/instagram.md) |
+| "token expired" on the Instagram card or in source health, HTTP 400 errors from Meta | the Instagram token has expired (a user token lives about 60 days), or its data access has (about 90 days) | a new token (docs/sources/instagram.md, steps 2 and 4), replace `access_token` |
+| `key file …: no access_token` / `no user_id` (Threads) | `threads.json` has the wrong format | the template in docs/sources/threads.md |
+| `partial: token — renewed token not saved to the key file (needs write access to the keys folder): …` (Threads) | the scheduler cannot write to the keys folder: the new token is written there as a tmp file that replaces the old one | give the user the scheduler runs as write access to the keys folder; until then, source health shows the expiry of the token in the file |
+| `partial: token — …` (Threads) | the token renewal failed | it works on the old token; if that has expired ("token expired" in source health), steps 5–8 of docs/sources/threads.md |
+| `linkedin.py: error: --max-usd 0.1 is below the expected run price (~$0.2): …` | the spend cap is below the run price | raise `max_usd` or `--max-usd` (with consent) |
+| HTTP 402 (LinkedIn) | Apify is out of money | the "Apify limit" section; wait for the cycle to reset or top up |
+| `profile: HTTP 404: no such user …` (Habr) | wrong login | the login from the profile address |
+| `profile: HTTP 403: Habr is temporarily limiting requests from this address (bot protection) — try again in a few hours; publications: HTTP 403: …` (Habr), or `partial: publications — HTTP 403: Habr is temporarily limiting requests …` | Habr's bot protection temporarily blocks requests from this address; the login and the settings have nothing to do with it | do not repeat again and again; go on with the other sources and run `run.py one habr` once later (step 6, docs/sources/habr.md) |
+| `Could not load data.json: Failed to fetch — open the page through an HTTP server …` | the page was opened as a file | step 10 |
+| `no snapshots yet: the first one appears after the next run of run.py` on a card | the source's jobs have not run yet | `run.py one <key>` (step 6) or wait for the schedule; `no snapshots yet: …` names what is missing (settings, a key file) |
+| "no platforms or custom metrics: enable a source in config.toml" on the page | nothing is enabled, not even the site (with only the site, the card row is simply hidden) | step 5 |
+| "stale" in source health | the scheduler does not start, or the collector fails | `last_error` in the row; step 9 and the scheduler's log |
+| "Updated …" in orange | the page has not been rebuilt for more than 2 h | the schedule is not working: step 9 |
+| `i18n: …; the page stays in English` (from `render.py`) | the catalog `locales/<code>.json` of the page language is broken | fix the file as the reason says, or set `language = "en"`; README.md, "Add a language" |
+| LastTaskResult 267009, 267011, 1 or 2 (Windows Task Scheduler) | the task is still running, has never run, a job failed (or another run took over the lock), or a config error | step 9, the list of codes under the Windows commands |
+| `Python was not found…` or the Microsoft Store opens (Windows) | Python is not installed | install it from python.org; `py -3` |
+| `ensurepip is not available` (Debian, Ubuntu) | no `python3-venv` package | `sudo apt install python3-venv` with consent |
+| Garbled characters in the output, for example in place of dashes, "…" or post texts (Windows PowerShell) | the output is read in the console encoding | in this window, `[Console]::OutputEncoding = [Text.Encoding]::UTF8`, or Git Bash |
 
-## Доработка кода
+## Changing the code
 
-Если человек просит изменить дашборд, а не только настроить:
+If the person asks to change the dashboard, not just to set it up:
 
-- Устройство — [docs/architecture.md](docs/architecture.md); новый источник —
-  [docs/new-source.md](docs/new-source.md); если нужно одно число — своя метрика,
+- How it works: [docs/architecture.md](docs/architecture.md); a new source:
+  [docs/new-source.md](docs/new-source.md); if one number is enough, a custom metric:
   [docs/metrics.md](docs/metrics.md).
-- Тесты и сканер секретов:
+- Tests and the secret scanner:
 
   ```bash
   .venv/bin/python -m pip install -r requirements-dev.txt
   .venv/bin/python -m pytest -q -W error -p no:cacheprovider tests
-  .venv/bin/python scripts/secret_scan.py          # --staged — индекс, --history — вся история git
-  git config core.hooksPath .githooks              # один раз: сканер перед каждым коммитом
+  .venv/bin/python scripts/secret_scan.py          # --staged: the index, --history: the whole git history
+  git config core.hooksPath .githooks              # once: the scanner before every commit
   ```
 
-  Тесты страницы исполняют `web/app.js` в node; без node они пропускаются. Хук проверяет индекс
-  (`secret_scan.py --staged` — ровно то, что уйдёт в коммит) и останавливает коммит при находке (код
-  сканера 1) и при сбое сканера (код 2); ему нужен Python 3.11+ под именем `python`, `python3` или `py -3`.
-- Сборщик в `collectors/` — самодостаточный файл: соседей не импортирует, в stdout — одна строка JSON
-  снимка, `scrub_error`/`emit`/`redact` скопированы дословно из `collectors/common_snippet.md`, в текст
-  ошибки — никогда `str(e)`, сторонние библиотеки — импорт внутри функции.
-- `run.py`, `render.py` и `socialdash/` — только стандартная библиотека, совместимо с Python 3.11.
-- Меняете текст сообщения, которое цитирует таблица «Если что-то не так», — поправьте и строку таблицы:
-  `tests/test_docs.py` сверяет цитаты с кодом.
-- Страница: чужой текст — только через `textContent`, ссылки — только https, внешних запросов нет.
-- Фикстуры в `tests/fixtures` — только выдуманные данные.
-- Прогнозы, модели, оценки и рекомендации в эту версию не добавляются: неизвестное остаётся «—» с
-  объяснением.
+  The page tests run `web/app.js` in node; without node they are skipped. The hook checks the index
+  (`secret_scan.py --staged`: exactly what goes into the commit) and stops the commit on a hit (scanner
+  exit code 1) and on a scanner failure (exit code 2); it needs Python 3.11+ under the name `python`,
+  `python3` or `py -3`.
+- A collector in `collectors/` is a self-contained file: it imports none of its neighbours, prints one JSON
+  line of the snapshot to stdout, has `scrub_error`/`emit`/`redact` copied verbatim from
+  `collectors/common_snippet.md`, never puts `str(e)` into an error text, and imports third-party
+  libraries inside functions.
+- `run.py`, `render.py` and `socialdash/`: the standard library only, compatible with Python 3.11.
+- Page texts are English in the code and go through `t()` / `tn()` (`socialdash/i18n.py`, `web/app.js`);
+  their Russian is in `locales/ru.json`, and `tests/test_i18n.py` checks that every key is there. Error
+  messages, logs and `run.py` output are English only and never go through `t()`.
+- If you change the text of a message that the table "If something goes wrong" quotes, fix the table row
+  too: `tests/test_docs.py` compares the quotes with the code.
+- The page: other people's text only through `textContent`, links only https, no external requests.
+- Fixtures in `tests/fixtures` hold invented data only.
+- Forecasts, models, ratings and recommendations are not added to this version: the unknown stays "—" with
+  an explanation.

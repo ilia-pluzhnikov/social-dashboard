@@ -1,100 +1,147 @@
 # social-dashboard
 
-Одна страница о том, как растут ваши соцсети и сайт за 7, 30 и 90 дней: подписчики, просмотры, посты и
-посещаемость. Сбор идёт на вашей машине раз в час, данные лежат у вас в папке. Сервера у проекта нет.
-Запросы уходят только сюда: в API самих площадок; в Apify, если включён LinkedIn — его скрейперы получают
-адрес профиля и ваш токен Apify ([linkedin.md](docs/sources/linkedin.md)); на адреса, которые вы указали в
-своих метриках.
+One page that shows how your social media and your website grow over 7, 30 and 90 days: followers, views,
+posts and site traffic. Collection runs on your own machine once an hour, and the data stays in your
+folder. The project has no server. Requests go only to these places: the platforms' own APIs; Apify, if
+LinkedIn is on (its scrapers get the profile address and your Apify token, see
+[linkedin.md](docs/sources/linkedin.md)); the addresses you set in your custom metrics.
 
-> **Состояние.** Логика сбора перенесена из работающего личного дашборда автора, но в этом репозитории
-> на живых данных проверен только Хабр. Сбор постов Threads, продление токена Threads, вход YouTube
-> (`scripts/youtube_login.py`), локальный вход Telegram, окно 90 дней и своя метрика — новые и на живых
-> ключах не проверены. Что именно не проверено — в документе каждого источника.
+> **Status.** The collection logic comes from the author's working personal dashboard, but in this
+> repository only Habr has run on live data. Threads post collection, the Threads token renewal, the
+> YouTube sign-in (`scripts/youtube_login.py`), the local Telegram sign-in, the 90-day window and the custom
+> metric are new and have not been tested with live keys. Each source's document says what exactly is
+> untested.
 
-## Что на странице
+## What the page shows
 
-- **Сводка:** аудитория всего (сумма подписчиков площадок) с приростом за период и выход контента по
-  неделям.
-- **Карточка каждой площадки:** подписчики и прирост, «вчера» и «сегодня» (у площадок, которые собираются
-  раз в сутки, — «сутками раньше» и «за сутки»: разница двух последних суточных снимков), линия за
-  выбранный период, переключатель «подписчики | просмотры», «за период» (просмотры, реакции, публикации —
-  у каждой площадки свои), серия дней с постами.
-- **Сайт** (Google Analytics 4): посетители, сессии, вовлечённость, просмотры страниц, свои события,
-  источники трафика и популярные страницы.
-- **Графики:** подписчики день ко дню по всем площадкам, просмотры Threads по неделям, «пришли и ушли» в
-  Telegram, охват Instagram по дням, выход контента по неделям.
-- **Последние посты** по площадкам со ссылками.
-- **Здоровье источников:** когда был последний снимок, ошибки, срок токенов.
+- **Summary:** total audience (the followers of all platforms added up) with its growth over the period,
+  and posting activity by week.
+- **A card for each platform:** followers and their growth, "yesterday" and "today" (for platforms that
+  are collected once a day, "day before" and "last day": the difference between the two latest daily
+  snapshots), a line over the chosen period, a "followers | views" switch, a period block (views,
+  reactions, publications: each platform has its own) and a streak of days with posts.
+- **Site** (Google Analytics 4): visitors, sessions, engagement, page views, your own events, traffic
+  sources and top pages.
+- **Charts:** followers day by day across platforms, Threads views by week, Telegram "joined and left",
+  Instagram reach by day, posting activity by week.
+- **Latest posts** of each platform, with links.
+- **Source health:** when the last snapshot was taken, errors, how long the tokens have left.
 
-Период переключается: 7, 30 или 90 дней. Где у площадки нет данных за весь период (история копится позже
-начала окна, в окне пропущенный день), стоит «—» и пояснение — с какого дня копится история или за какой
-день нет снимка. Ничего не досчитывается.
+The period switches between 7, 30 and 90 days. Where a platform has no data for the whole period (its
+history starts later than the window, or a day inside the window has no snapshot), the page shows "—"
+with a note: the day the history starts, or the day without a snapshot. Nothing is filled in by guesswork.
 
-## Источники
+## Sources
 
-| Источник | Что показывает | Что нужно | Платно | Состояние |
+| Source | What it shows | What you need | Cost | Status |
 |---|---|---|---|---|
-| [Хабр](docs/sources/habr.md) | подписчики, карма, публикации, просмотры и комментарии за сутки (копятся с подключения) | логин | нет | проверен вживую в этом репозитории |
-| [Telegram](docs/sources/telegram.md) | подписчики, посты; админу со статистикой — просмотры, репосты, пришли и ушли, откуда новые | ключи с my.telegram.org, вход своим аккаунтом | нет | перенесён; локальный вход новый; вживую не проверен |
-| [Threads](docs/sources/threads.md) | подписчики, просмотры по дням, реакции, клики, посты | приложение Meta, токен Threads | нет | перенесён; сбор постов и продление токена новые; вживую не проверен |
-| [Instagram](docs/sources/instagram.md) | подписчики, охват по дням, просмотры, взаимодействия, публикации, сторис | профессиональный аккаунт со страницей Facebook, приложение Meta, токен | нет | перенесён; вживую не проверен |
-| [YouTube](docs/sources/youtube.md) | подписчики, просмотры и минуты по дням, подписки − отписки по Analytics, видео | проект Google Cloud, вход в браузере | нет | перенесён; вход новый; вживую не проверен |
-| [LinkedIn](docs/sources/linkedin.md) | подписчики или контакты, посты с реакциями и комментариями | аккаунт и токен Apify | да, около 0,72 $ в месяц | экспериментальный: чужой скрейпер, формат может сломаться; вживую не проверен |
-| [Сайт — Google Analytics 4](docs/sources/site.md) | посетители, сессии, вовлечённость, события, источники, страницы | сервисный аккаунт Google с доступом к ресурсу | нет | перенесён; вживую не проверен |
-| [Своя метрика](docs/metrics.md) | одно число из любого своего сервиса | адрес с JSON или своя команда | по сервису | новая; проверена на локальном сервере и открытом API |
+| [Habr](docs/sources/habr.md), a Russian-language tech publishing platform | followers, karma, publications, views and comments per day (they build up from the day you connect it) | the login | free | tested live in this repository |
+| [Telegram](docs/sources/telegram.md) | subscribers, posts; for an admin with statistics: views, forwards, joined and left, new subscribers by source | keys from my.telegram.org, a sign-in with your account | free | from the author's dashboard; the local sign-in is new; not tested live here |
+| [Threads](docs/sources/threads.md) | followers, views by day, reactions, link clicks, posts | a Meta app, a Threads token | free | from the author's dashboard; post collection and token renewal are new; not tested live here |
+| [Instagram](docs/sources/instagram.md) | followers, reach by day, views, interactions, publications, stories | a professional account linked to a Facebook Page, a Meta app, a token | free | from the author's dashboard; not tested live here |
+| [YouTube](docs/sources/youtube.md) | subscribers, views and minutes watched by day, subscribers gained − lost from Analytics, videos | a Google Cloud project, a sign-in in the browser | free | from the author's dashboard; the sign-in is new; not tested live here |
+| [LinkedIn](docs/sources/linkedin.md) | followers or connections, posts with reactions and comments | an Apify account and its token | about $0.72 a month | experimental: a third-party scraper whose format may break; not tested live here |
+| [Site: Google Analytics 4](docs/sources/site.md) | visitors, sessions, engagement, events, traffic sources, pages | a Google service account with access to the GA4 property | free | from the author's dashboard; not tested live here |
+| [Custom metric](docs/metrics.md) | one number from any service of yours | an address that returns JSON, or a command of your own | depends on the service | new; tested on a local server and a public API |
 
-## Быстрый старт: демо
+## Quick start: the demo
 
-Нужен Python 3.11 или новее. Демо работает без сети и без ключей, на выдуманных данных:
+You need Python 3.11 or newer. The demo works with no network and no keys, on invented data:
 
 ```bash
-git clone <адрес репозитория> social-dashboard
+git clone <repository address> social-dashboard
 cd social-dashboard
 python3 scripts/demo.py                                        # Windows: py -3 scripts/demo.py
 python3 -m http.server -d demo/out 8765 --bind 127.0.0.1       # Windows: py -3 -m http.server …
 ```
 
-Откройте http://127.0.0.1:8765/. Страница открывается только через HTTP-сервер, двойной щелчок по файлу не
-сработает.
+Open http://127.0.0.1:8765/. The page opens only through an HTTP server: double-clicking the file will
+not work. `scripts/demo.py --language ru` builds the same page in Russian.
 
-## Подключить свои источники
+## Connect your own sources
 
-**С агентом.** Откройте папку в Claude Code, Codex или другом агенте и попросите: «прочитай AGENTS.md и
-настрой дашборд». В [AGENTS.md](AGENTS.md) — пошаговая инструкция для агента: окружение, вопросы к вам,
-ключи по одному источнику, расписание, проверка. Ключи вы кладёте в файлы сами — в чат их отправлять не
-нужно.
+**With a coding agent.** Open the folder in Claude Code, Codex or another coding agent and give it
+[AGENTS.md](AGENTS.md): "read AGENTS.md and set up the dashboard". The file is a step-by-step guide for the
+agent: the environment, the questions to ask you, the keys one source at a time, the schedule, the checks.
+You put the keys into files yourself: there is no need to send them in the chat.
 
-**Руками.** [docs/setup.md](docs/setup.md): установка, конфиг, расписание на Windows, macOS и Linux,
-размещение страницы, обновление и перенос. Ключи каждого источника — в [docs/sources/](docs/sources/).
+**By hand.** [docs/setup.md](docs/setup.md): installing, the config, the schedule on Windows, macOS and
+Linux, serving the page, updating and moving to another machine. The keys of each source are described in
+[docs/sources/](docs/sources/).
 
-Страница содержит вашу личную статистику. Не выкладывайте её в открытый доступ без пароля.
+## Custom metric
 
-## Своя метрика
+One number from any service of yours, without code: newsletter subscribers, chat members, repository
+stars, revenue. A `[[metrics]]` table in `config.toml` holds an address that returns JSON and the path to
+the number in it, or a command of your own that prints the number. Each metric is its own card with growth
+over 7, 30 and 90 days, which builds up from the first snapshot. Details: [docs/metrics.md](docs/metrics.md).
 
-Число из любого своего сервиса без кода: подписчики рассылки, участники чата, звёзды репозитория, выручка.
-Таблица `[[metrics]]` в `config.toml` — адрес, который отдаёт JSON, и путь к числу в нём, или своя команда,
-которая печатает число. Каждая метрика — отдельная карточка с приростом за 7, 30 и 90 дней (он копится с
-первого снимка). Подробно — [docs/metrics.md](docs/metrics.md).
+## Privacy
 
-## Что будет дальше
+- Everything runs on your machine. The project has no server and no telemetry: requests go only to the
+  places listed at the top of this page.
+- Keys and tokens live in `secrets/`, one file per source. `.gitignore` covers `secrets/`, `config.toml`,
+  `data/`, `out/` and `demo/` at the repository root. Anywhere else it covers only a few key-file patterns
+  (`*.session`, `*.login.json`, `client_secret*.json`), so keep every key file in `secrets/`.
+- The page loads nothing from outside: no fonts, no CDN, no trackers. Text from posts is shown only as
+  text, and links only as https.
+- The page holds your personal statistics. Do not publish it without a password: for access from the
+  internet, use a password over HTTPS ([docs/setup.md](docs/setup.md#where-to-view-the-page)).
 
-Сейчас дашборд только показывает данные. Намеренно нет:
+## Language
 
-- целей и прогнозов. Одно исключение похоже на цель: необязательная настройка Threads
-  `posts_per_week_target` — ваше число постов в неделю. Его пунктир «ориентир» стоит на графиках «Постов в
-  неделю» и «Выход контента по неделям»; число рисуется как есть, по нему ничего не считается и не
-  оценивается. Не задано — пунктира нет;
-- рекомендаций;
-- подборки чужих постов;
-- нескольких аккаунтов на одну площадку;
-- оповещений.
+The page is in English by default. For another language, set it at the top of `config.toml`:
 
-## Для разработчиков
+```toml
+language = "ru"
+```
 
-Устройство — [docs/architecture.md](docs/architecture.md), новый источник —
-[docs/new-source.md](docs/new-source.md). Тесты: `python -m pytest -q -W error -p no:cacheprovider tests`
-(зависимости — `requirements-dev.txt`), сканер секретов — `python scripts/secret_scan.py`.
+The page texts, numbers and dates follow the language (Russian: `17 081`, `14.12`). Error messages, logs,
+`run.py` output and the documents stay in English in every language, so that you can search for them and
+paste them. A title you set yourself in `title` is shown as is. Russian is the one language that comes
+with the project; there is a short Russian README: [README.ru.md](README.ru.md).
 
-## Лицензия
+### Add a language
 
-MIT — [LICENSE](LICENSE). Автор — Ilia Pluzhnikov.
+A language is one file, `locales/<code>.json`, where `<code>` is a language code such as `de` or
+`pt-BR`. Copy `locales/ru.json` and change it:
+
+```json
+{"language": "de", "name": "Deutsch",
+ "strings": {"no snapshot on {day}": "kein Snapshot am {day}"},
+ "plurals": {"{n} day": ["{n} Tag", "{n} Tage"]}}
+```
+
+- The keys are the English texts of the code and stay as they are; translate only the values. Keep every
+  `{placeholder}` of the key in its translation.
+- A plural has as many forms as the language's rule in `PLURAL_RULES` of `socialdash/i18n.py`. A language
+  without a rule there uses the English one: two forms, for 1 and for everything else. Numbers and dates
+  follow `FORMATS` in the same file, English by default. A language that needs its own rule or format
+  gets an entry in both `socialdash/i18n.py` and `web/app.js`.
+- A text you leave out is shown in English, so a partial file already works.
+- Set `language = "<code>"` in `config.toml` and run `render.py`. A broken file does not take the page
+  down: the page stays in English and `render.py` prints the reason (`i18n: …; the page stays in
+  English`).
+
+## What it deliberately does not do
+
+The dashboard only shows data. There are deliberately no:
+
+- goals or forecasts. One setting looks like a goal: the optional Threads `posts_per_week_target`, your
+  number of posts per week. It is drawn as a dashed "target" line on the "Posts per week" and "Posting
+  activity by week" charts; the number is drawn as is, and nothing is computed or rated from it. Without
+  it, there is no line;
+- recommendations;
+- a feed of other people's posts;
+- several accounts on one platform;
+- alerts.
+
+## For developers
+
+How it works: [docs/architecture.md](docs/architecture.md); adding a source:
+[docs/new-source.md](docs/new-source.md). Tests: `python -m pytest -q -W error -p no:cacheprovider tests`
+(dependencies in `requirements-dev.txt`); the secret scanner: `python scripts/secret_scan.py`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Author: Ilia Pluzhnikov.

@@ -1,48 +1,51 @@
-"""Раздел «Сайт» (Google Analytics 4): снимок `ga4` раз в сутки, свой план site около полудня своих суток.
+"""The "Site" section (Google Analytics 4): the `ga4` snapshot once a day, in its own plan site around local noon.
 
-Сайт — не площадка: его нет в order и colors, в «аудитории всего» и в выходе контента.
+The site is not a platform: it is not in order and colors, in "total audience" or in posting activity.
 
-Настройки [sources.site] (ctx.settings("site")) — все необязательные для самого раздела:
-- url — адрес сайта: подпись в шапке и ссылки на страницы. Без схемы считается https. Нет или не
-  разобрать — раздел без хоста и ссылок. Ссылки — только https: других страница всё равно не откроет;
-- event_labels — {имя события: подпись плитки}; событие без подписи выходит плиткой со своим именем;
-- timezone — каким должен быть пояс ресурса GA4 (имя IANA, например Europe/Berlin). Задан — сверяется с
-  metadata.timeZone снимка, разошлись — заметка: сутки отчёта GA4 не совпадают с сутками дашборда. Не
-  задан — сверки нет: сопоставить имя пояса со смещением utc_offset_hours без tzdata нельзя, а в Windows
-  её нет.
+Settings of [sources.site] (ctx.settings("site")), all optional for the section itself:
+- url — the site address: the header label and links to pages. No scheme means https. Missing or
+  unparsable — the section has no host and no links. Links are https only: the page would open no others;
+- event_labels — {event name: tile label}; an event without a label gets a tile with its own name;
+- timezone — what the GA4 property time zone should be (an IANA name such as Europe/Berlin). Set — it is
+  compared with metadata.timeZone of the snapshot, and a mismatch gives a note: GA4 report days do not match
+  the dashboard's days. Not set — no comparison: an IANA name cannot be matched with utc_offset_hours without
+  tzdata, and Windows has none.
 
-Снимок (collectors/ga4.py), каждая часть сборщика — в своём try, упавшей нет в data (текст — в errors):
-- data.end — вчера по своим суткам на момент прогона (около полудня суточная обработка GA4 уже прошла;
-  поздние правки GA4 поправит склейка daily следующих снимков);
-- data.windows — итоги окон WINDOWS по end и таких же прошлых окон (cur/prev). Посетители там
-  уникальные за окно, а не сумма дней; счётчики событий (data.events) — внутри окон;
-- data.sources / data.pages — топ-10 источников (source / medium) и страниц (pagePath) за окно;
-- data.daily — каждый день [end − days + 1, end] (по умолчанию 95 суток); дня без строки в ответе GA4 — нули;
-- data.first_day — самый ранний день, за который GA4 вернул хоть одну строку (сборщик смотрит не меньше
-  210 суток назад); null — строк нет вовсе.
+The snapshot (collectors/ga4.py): each collector part is in its own try, a failed one is absent from data
+(its text is in errors):
+- data.end — yesterday by the local day at run time (around noon GA4's daily processing is done; late GA4
+  corrections are fixed by gluing the daily of later snapshots);
+- data.windows — totals of the WINDOWS windows up to end and of the same previous windows (cur/prev).
+  Visitors there are unique over the window, not a sum of days; event counters (data.events) are inside;
+- data.sources / data.pages — top 10 sources (source / medium) and pages (pagePath) per window;
+- data.daily — every day of [end − days + 1, end] (95 days by default); a day without a GA4 row — zeros;
+- data.first_day — the earliest day GA4 returned any row for (the collector looks at least 210 days
+  back); null — no rows at all.
 
-Все окна, 90 тоже, GA4 отдаёт сразу, с первого снимка: история не копится, а запрашивается (90 суток окна и
-ещё 90 прошлого — это GA4 разрешает). Чего GA4 дать не может:
-- окно у ресурса моложе окна: окно начато раньше first_day — за его первые дни тега ещё не было, итог окна
-  вышел бы за меньший срок под подписью полного окна. Тогда у всех плиток окна value, prev и change — None
-  (на странице «—») и подсказка «данные в GA4 с ДД.ММ — окно длиннее»; источники и страницы окна — None
-  (их сессии и просмотры — тоже за меньший срок); заметка называет такие окна и части. Каждая часть
-  проверяется по end своего снимка: часть из прошлого снимка (≤ 48 ч) считана по окну на сутки раньше и
-  бывает неполной, когда то же окно плиток уже полное. Дни ряда раньше first_day — None (пропуск на
-  линии), а не нули сборщика: тега в те дни не было, ноль не измерен;
-- прошлое окно у молодого ресурса: само окно полное, а прошлое начато раньше first_day — за его первые дни
-  данных в GA4 нет, сумма занижена, и изменение вышло бы раздутым. Тогда prev и change окна — None и
-  заметка, с какого дня данные; число окна (cur) — как есть;
-- окно в снимке прежней версии сборщика (до окна 90): на этом окне None, а не исключение, и заметка, что
-  оно придёт со следующим снимком; остальные окна того же снимка показываются как есть. Нет first_day
-  (снимок прежней версии или упала часть daily) или он null (GA4 не вернул ни одной строки) — проверки
-  неполного окна нет: числа, ряды и изменение как в снимке, ничего не угадывается.
+GA4 gives every window, 90 too, at once from the first snapshot: history is requested, not built up (90 days
+of the window and 90 more of the previous one, GA4 allows that). What GA4 cannot give:
+- a window longer than the property's life: the window starts before first_day, the tag did not exist on
+  its first days, and its total would cover a shorter span under the full window's label. Then all tiles of
+  the window have value, prev and change None (the page shows "—") and the hint "GA4 data starts {day}, the
+  window is longer"; the window's sources and pages are None (their sessions and views cover a shorter span
+  too); a note names such windows and parts. Each part is checked against the end of its own snapshot: a
+  part from an earlier snapshot (≤ 48 h) is counted for a window a day earlier and may be incomplete while
+  the same window of the tiles is already full. Days of the series before first_day are None (a gap on the
+  line), not the collector's zeros: there was no tag on those days, a zero was not measured;
+- the previous window of a young property: the window itself is full, but the previous one starts before
+  first_day, GA4 has no data for its first days, the sum is too low and the change would be inflated. Then
+  prev and change of the window are None, with a note from which day the data starts; the window's number
+  (cur) stays as is;
+- a window missing from a snapshot of an older collector (before the 90-day window): None on that window,
+  not an exception, and a note that it comes with the next snapshot; the other windows of the snapshot show
+  as they are. No first_day (an older snapshot or the daily part failed) or null (GA4 returned no rows) —
+  no check for an incomplete window: numbers, series and change as in the snapshot, nothing is guessed.
 
-windows, sources и pages берутся из последнего снимка, где часть есть; нет — из более раннего, но не
-старше 48 ч (blocks.latest_part). Ряды по дням — склейка daily всех снимков, поздний перекрывает: GA4
-дорабатывает свежие дни; длина ряда — SPARK_DAYS суток по end, страница режет его по окну. Мусор вместо
-объекта или числа (битая строка снимка) пропускается, а не роняет раздел; в data.json идут только
-перечисленные поля — лишнее из снимка не проходит.
+windows, sources and pages come from the latest snapshot that has the part; otherwise from an earlier one
+at most 48 h old (blocks.latest_part). Daily series glue the daily of all snapshots, the later one wins: GA4
+refines recent days; the series is SPARK_DAYS days long up to end, the page cuts it to the window. Garbage
+instead of an object or a number (a broken snapshot line) is skipped instead of taking the section down;
+only the listed fields go to data.json, extras from the snapshot do not pass.
 """
 import math
 import re
@@ -50,52 +53,46 @@ from urllib.parse import urlsplit
 
 from .. import series
 from ..ctx import Ctx
-from . import SPARK_DAYS, WINDOWS, _change, captured_at, is_day, latest_part, num, plural, safe_part
+from ..i18n import N_, day_list, day_short, join_and, number, t, tn
+from . import SPARK_DAYS, WINDOWS, _change, captured_at, is_day, latest_part, num, safe_part
 
-TITLE = "Сайт"
-SOURCE = "site"               # таблица [sources.site] конфига
+TITLE = N_("Site")
+SOURCE = "site"               # the [sources.site] config table
 KEY = "ga4"
-NO_SNAPSHOT = "нет снимка ga4"
-TOP = 7                       # строк в списках «откуда пришли» и «популярные страницы»
+NO_SNAPSHOT = N_("no ga4 snapshot")
+TOP = 7                       # rows in the "where they came from" and "popular pages" lists
 TEXT_MAX, PATH_MAX, LABEL_MAX = 80, 200, 40
 MAX_EVENTS = 10
-# Счётчики плиток до «вовлечённости» и после неё; события — отдельными плитками в конце.
-HEAD = (("users", "посетители"), ("new_users", "новые"), ("sessions", "сессии"))
-TAIL = (("page_views", "просмотры страниц"),)
-ENGAGEMENT = ("engagement", "вовлечённость")
-EVENT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")     # имя события GA4: буква, затем буквы, цифры, _
+# Counter tiles before "engagement" and after it; events are separate tiles at the end.
+HEAD = (("users", N_("visitors")), ("new_users", N_("new visitors")), ("sessions", N_("sessions")))
+TAIL = (("page_views", N_("page views")),)
+ENGAGEMENT = ("engagement", N_("engagement"))
+EVENT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")     # GA4 event name: a letter, then letters, digits, _
 
-
-def _listed(items) -> str:
-    """Окна или части для подписи: «90», «30 и 90», «7, 30 и 90»; «итоги, источники и страницы»."""
-    items = list(items)
-    return f"{', '.join(items[:-1])} и {items[-1]}" if len(items) > 1 else items[0]
-
-
-_PERIODS = _listed(WINDOWS)
-# Части сборщика -> слова заметки «не собрались»; текст ошибки в раздел не идёт (он — в здоровье).
-PARTS = {"windows": f"итоги за {_PERIODS} дней", "events_windows": f"события за {_PERIODS} дней",
-         "sources": "источники", "pages": "страницы", "daily": "посетители по дням", "events_daily": "события по дням"}
-# Части раздела по окнам -> слова заметки об окне, начатом раньше first_day (short_cur), в порядке страницы.
-CUT_PARTS = (("kpi", "итоги"), ("sources", "источники"), ("pages", "страницы"))
+# Collector parts -> words of the "not collected" note ({days} — the page windows); the error text does not go
+# into the section (it is in the health row).
+PARTS = {"windows": N_("totals for {days}"), "events_windows": N_("events for {days}"), "sources": N_("sources"),
+         "pages": N_("pages"), "daily": N_("visitors by day"), "events_daily": N_("events by day")}
+# Section parts by window -> words of the note on a window that starts before first_day (short_cur), page order.
+CUT_PARTS = (("kpi", N_("totals")), ("sources", N_("sources")), ("pages", N_("pages")))
 PART_KEY = re.compile(r"[a-z0-9_.]{1,40}")
 TZ_NAME = re.compile(r"[A-Za-z0-9_+\-/]{1,64}")
-# Хост после IDNA: метки из букв, цифр и дефиса через точку.
+# A host after IDNA: labels of letters, digits and hyphens separated by dots.
 HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")
-# Ссылка страницы — только путь от корня из символов URL (RFC 3986 pchar и «/», %XX): не «//хост»,
-# без пробелов, управляющих, обратной косой и не-ASCII. Остальное — текст без ссылки.
+# A page link: only a path from the root made of URL characters (RFC 3986 pchar and "/", %XX): not "//host",
+# no spaces, control characters, backslashes or non-ASCII. Anything else is text without a link.
 URL_PATH = re.compile(r"/(?!/)(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|%[0-9A-Fa-f]{2})*")
 
 
 def _n(value) -> int | float | None:
-    """Конечное число; bool, NaN, бесконечность (json.loads пропускает NaN) и прочее -> None."""
+    """A finite number; bool, NaN, infinity (json.loads lets NaN through) and the rest -> None."""
     v = num(value)
     return v if v is not None and math.isfinite(v) else None
 
 
 def _finite(value: float | None) -> float | None:
-    """Вычисленная доля или изменение; деление на крошечное (субнормальное) число даёт inf -> None:
-    Infinity в data.json — невалидный JSON, страница не загрузилась бы целиком."""
+    """A computed share or change; division by a tiny (subnormal) number gives inf -> None: Infinity in
+    data.json is invalid JSON, and the whole page would fail to load."""
     return value if value is not None and math.isfinite(value) else None
 
 
@@ -103,14 +100,14 @@ def _obj(value) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-# --- настройки ---
+# --- settings ---
 
 def site_address(settings: dict) -> tuple[str | None, str | None, str | None]:
-    """(хост для шапки, ссылка шапки, начало ссылок на страницы) из настройки url.
+    """(host for the header, header link, start of page links) from the url setting.
 
-    «example.com» читается как https://example.com. Не задан, не http(s) или хост не разобрать ->
-    (None, None, None). Сайт на http — хост есть, ссылок нет: страница открывает только https.
-    Логин и пароль в адресе, query и #фрагмент отбрасываются: хост и ссылки собираются заново."""
+    "example.com" reads as https://example.com. Not set, not http(s) or a host that does not parse ->
+    (None, None, None). A site on http gets a host but no links: the page opens only https.
+    A login and password in the address, the query and the #fragment are dropped: host and links are rebuilt."""
     raw = settings.get("url")
     text = raw.strip() if isinstance(raw, str) else ""
     if not text:
@@ -135,7 +132,7 @@ def site_address(settings: dict) -> tuple[str | None, str | None, str | None]:
 
 
 def event_labels(settings: dict) -> dict[str, str]:
-    """Подписи плиток событий из настройки event_labels {имя: подпись}; не таблица — {}, пустая подпись — мимо."""
+    """Event tile labels from the event_labels setting {name: label}; not a table — {}, an empty label is skipped."""
     raw = settings.get("event_labels")
     if not isinstance(raw, dict):
         return {}
@@ -144,16 +141,16 @@ def event_labels(settings: dict) -> dict[str, str]:
 
 
 def expected_zone(settings: dict) -> str | None:
-    """Пояс ресурса GA4 из настройки timezone; не задан или не похож на имя IANA -> None (сверки нет)."""
+    """The GA4 property time zone from the timezone setting; not set or not like an IANA name -> None (no check)."""
     zone = settings.get("timezone")
     zone = zone.strip() if isinstance(zone, str) else ""
     return zone if TZ_NAME.fullmatch(zone) else None
 
 
-# --- снимки ---
+# --- snapshots ---
 
 def _data(ctx: Ctx) -> list[dict]:
-    """data снимков ga4, где это объект, в порядке файла (дописывается по времени)."""
+    """data of ga4 snapshots where it is an object, in file order (appended by time)."""
     return [snap["data"] for snap in ctx.snapshots(KEY) if isinstance(snap.get("data"), dict)]
 
 
@@ -163,7 +160,7 @@ def _end(data: dict | None) -> str | None:
 
 
 def _metrics(windows, w: str, side: str) -> dict:
-    """M окна w (cur или prev); нет или мусор -> {}."""
+    """M of window w (cur or prev); missing or garbage -> {}."""
     return _obj(_obj(_obj(windows).get(w)).get(side))
 
 
@@ -172,12 +169,12 @@ def _event(m: dict, name: str) -> int | float | None:
 
 
 def _windows_data(ctx: Ctx) -> dict | None:
-    """data снимка с окнами (фолбэк ≤ 48 ч): windows, end и список событий — из одного снимка."""
+    """data of the snapshot with windows (fallback ≤ 48 h): windows, end and the event list come from one snapshot."""
     return latest_part(ctx, KEY, lambda data: data if isinstance(data.get("windows"), dict) else None)
 
 
 def _event_names(data: dict | None) -> list[str]:
-    """События снимка (data.events); списка нет — ключи events первого окна. Чужие имена — мимо."""
+    """Events of the snapshot (data.events); no list — the events keys of the first window. Bad names are skipped."""
     raw = data.get("events") if data else None
     if not isinstance(raw, list):
         raw = list(_obj(_metrics(data.get("windows") if data else None, WINDOWS[0], "cur").get("events")))
@@ -189,79 +186,77 @@ def _event_names(data: dict | None) -> list[str]:
 
 
 def _count_k(key: str, label: str, value, prev) -> dict:
-    """K-счётчик: change = cur / prev − 1 (prev ≤ 0 или неизвестен -> None)."""
+    """K counter: change = cur / prev − 1 (prev ≤ 0 or unknown -> None)."""
     return {"key": key, "label": label, "unit": "count", "value": value, "prev": prev,
             "change": _finite(_change(value, prev)), "hint": None}
 
 
 def _share(m: dict) -> float | None:
-    """Вовлечённость окна: engaged_sessions / sessions; сессий нет или числа неизвестны -> None."""
+    """Engagement of a window: engaged_sessions / sessions; no sessions or unknown numbers -> None."""
     engaged, sessions = _n(m.get("engaged_sessions")), _n(m.get("sessions"))
     if engaged is None or sessions is None or sessions <= 0:
         return None
     return _finite(round(engaged / sessions, 4))
 
 
-def _int_text(n: int | float) -> str:
-    return f"{n:,.0f}".replace(",", " ")
-
-
 def _engagement_k(cur: dict, prev: dict) -> dict:
-    """K-доля: change = value − prev в долях (0.05 = +5 п.п.); hint «N из M сессий»."""
+    """K share: change = value − prev in shares (0.05 = +5 pp); hint "N of M sessions"."""
     value, before = _share(cur), _share(prev)
     hint = None
     if value is not None:
         engaged, sessions = cur["engaged_sessions"], cur["sessions"]
-        hint = f"{_int_text(engaged)} из {_int_text(sessions)} {plural(sessions, 'сессии', 'сессий', 'сессий')}"
-    return {"key": ENGAGEMENT[0], "label": ENGAGEMENT[1], "unit": "share", "value": value, "prev": before,
+        hint = tn(sessions, "{engaged} of {n} session", "{engaged} of {n} sessions", engaged=number(engaged))
+    return {"key": ENGAGEMENT[0], "label": t(ENGAGEMENT[1]), "unit": "share", "value": value, "prev": before,
             "change": _finite(round(value - before, 4)) if value is not None and before is not None else None,
             "hint": hint}
 
 
 def _first_day(ctx: Ctx) -> str | None:
-    """С какого дня в GA4 есть данные (data.first_day, фолбэк ≤ 48 ч). День начала данных ресурса от прогона
-    к прогону не меняется, поэтому годится и снимок с другим end. Нет ни в одном -> None."""
+    """The day GA4 has data from (data.first_day, fallback ≤ 48 h). The property's first day of data does not
+    change from run to run, so a snapshot with another end will do. Not in any -> None."""
     return latest_part(ctx, KEY, lambda data: data["first_day"] if is_day(data.get("first_day")) else None)
 
 
 def short_prev(end: str | None, first: str | None) -> list[str]:
-    """Окна WINDOWS, чьё прошлое окно [end − 2w + 1, end − w] начато раньше first_day: за его первые дни
-    данных в GA4 нет. end или first неизвестны -> [] (проверить нечем)."""
+    """WINDOWS whose previous window [end − 2w + 1, end − w] starts before first_day: GA4 has no data for its
+    first days. end or first unknown -> [] (nothing to check with)."""
     if end is None or first is None:
         return []
     return [w for w in WINDOWS if first > series.date_add(end, -(2 * int(w) - 1))]
 
 
 def short_cur(end: str | None, first: str | None) -> list[str]:
-    """Окна WINDOWS, которые сами [end − w + 1, end] начаты раньше first_day: итог такого окна — за меньший
-    срок, чем в подписи. end или first неизвестны -> [] (проверить нечем)."""
+    """WINDOWS that themselves [end − w + 1, end] start before first_day: the total of such a window covers a
+    shorter span than its label. end or first unknown -> [] (nothing to check with)."""
     if end is None or first is None:
         return []
     return [w for w in WINDOWS if first > series.date_add(end, -(int(w) - 1))]
 
 
 def _cut_hint(first: str) -> str:
-    """Подсказка плитки окна, начатого раньше first_day (short_cur)."""
-    return f"данные в GA4 с {_dm(first)} — окно длиннее"
+    """Hint of a tile of a window that starts before first_day (short_cur)."""
+    return t("GA4 data starts {day}, the window is longer", day=day_short(first))
 
 
 def _kpi(data: dict | None, names: list[str], labels: dict[str, str], w: str,
          short: bool = False, cut: str | None = None) -> list[dict] | None:
-    """Плитки окна w: посетители, новые, сессии, вовлечённость, просмотры страниц, затем события.
-    Окон нет — те же плитки с None: страница пишет «—», а не 0. Окна w нет в снимке, где остальные окна
-    есть (снят прежней версией сборщика, до окна 90), -> None: итогов за это окно в снимке не было вовсе.
-    short — прошлое окно неполное (short_prev): prev и change всех плиток окна — None, а не раздутый рост.
-    cut — подсказка окна, начатого раньше first_day (short_cur): value, prev и change всех плиток — None, а
-    не итог за меньший срок; у каждой плитки подсказка cut."""
+    """Tiles of window w: visitors, new visitors, sessions, engagement, page views, then events.
+    No windows — the same tiles with None: the page writes "—", not 0. Window w missing from a snapshot that has
+    the other windows (taken by an older collector, before the 90-day window) -> None: the snapshot had no totals
+    for this window at all.
+    short — the previous window is incomplete (short_prev): prev and change of all tiles of the window are None,
+    not inflated growth.
+    cut — hint of a window that starts before first_day (short_cur): value, prev and change of all tiles are
+    None, not a total for a shorter span; every tile gets the hint cut."""
     windows = data.get("windows") if data else None
     if isinstance(windows, dict) and w not in windows:
         return None
     if cut:
         windows = None
     cur, prev = _metrics(windows, w, "cur"), {} if short else _metrics(windows, w, "prev")
-    out = [_count_k(key, label, _n(cur.get(key)), _n(prev.get(key))) for key, label in HEAD]
+    out = [_count_k(key, t(label), _n(cur.get(key)), _n(prev.get(key))) for key, label in HEAD]
     out.append(_engagement_k(cur, prev))
-    out += [_count_k(key, label, _n(cur.get(key)), _n(prev.get(key))) for key, label in TAIL]
+    out += [_count_k(key, t(label), _n(cur.get(key)), _n(prev.get(key))) for key, label in TAIL]
     out += [_count_k(f"event:{name}", labels.get(name, name), _event(cur, name), _event(prev, name))
             for name in names]
     if cut:
@@ -271,8 +266,8 @@ def _kpi(data: dict | None, names: list[str], labels: dict[str, str], w: str,
 
 
 def daily(ctx: Ctx, field: str) -> dict[str, float]:
-    """Дневной ряд поля (users, sessions, …) — daily всех снимков, поздний перекрывает. Не дата, строка
-    не объект или значение не число — мимо: такой день у раннего снимка остаётся."""
+    """Daily series of a field (users, sessions, …): the daily of all snapshots, the later one wins. Not a date,
+    a row that is not an object or a value that is not a number is skipped: the earlier snapshot keeps that day."""
     out: dict[str, float] = {}
     for data in _data(ctx):
         for day, row in _obj(data.get("daily")).items():
@@ -282,10 +277,10 @@ def daily(ctx: Ctx, field: str) -> dict[str, float]:
 
 
 def _series(ctx: Ctx, end: str | None, first: str | None = None) -> dict[str, list]:
-    """Посетители и сессии за SPARK_DAYS суток по end (страница режет ряд по окну); end неизвестен — по
-    последнему дню склейки. Дня нет ни в одном снимке -> None: разрыв линии, а не ноль. День раньше first
-    (first_day) -> None, хотя сборщик положил туда нули: тега GA4 в тот день не было, ноль не измерен.
-    first неизвестен — дни как в снимках."""
+    """Visitors and sessions over SPARK_DAYS days up to end (the page cuts the series to the window); end
+    unknown — up to the last glued day. A day missing from every snapshot -> None: a break in the line, not a
+    zero. A day before first (first_day) -> None, though the collector put zeros there: there was no GA4 tag
+    on that day, a zero was not measured. first unknown — days as in the snapshots."""
     users, sessions = daily(ctx, "users"), daily(ctx, "sessions")
     if end is None:
         known = set(users) | set(sessions)
@@ -304,9 +299,10 @@ def _text(value) -> str:
 
 
 def _sources(data: dict | None, win: dict | None, w: str) -> list[dict] | None:
-    """Топ-7 источников окна w: «source / medium», сессии, доля от сессий окна. Знаменатель — окна того же
-    снимка; их нет — окна плиток (win), но только с тем же end: окно на сутки старше дало бы долю за
-    другие дни, вплоть до > 100 %. Иначе доля неизвестна. Части нет ни в одном снимке за 48 ч -> None."""
+    """Top 7 sources of window w: "source / medium", sessions, share of the window's sessions. The denominator is
+    the windows of the same snapshot; without them the tiles' windows (win), but only with the same end: a
+    window a day older would give a share over other days, up to > 100%. Otherwise the share is unknown. The
+    part is in no snapshot within 48 h -> None."""
     rows = _obj(data.get("sources")).get(w) if data else None
     if not isinstance(rows, list):
         return None
@@ -326,15 +322,15 @@ def _sources(data: dict | None, win: dict | None, w: str) -> list[dict] | None:
 
 
 def page_url(base: str | None, path) -> str | None:
-    """Ссылка на страницу сайта: base (https://хост) + pagePath. Адреса сайта нет, путь не от корня,
-    «//хост» или с не-URL символами -> None."""
+    """Link to a page of the site: base (https://host) + pagePath. No site address, a path not from the root,
+    "//host" or with non-URL characters -> None."""
     if not base or not isinstance(path, str) or not URL_PATH.fullmatch(path):
         return None
     return base + path
 
 
 def _pages(data: dict | None, base: str | None, w: str) -> list[dict] | None:
-    """Топ-7 страниц окна w по просмотрам: путь, ссылка (только безопасный путь), просмотры, посетители."""
+    """Top 7 pages of window w by views: path, link (only for a safe path), views, visitors."""
     rows = _obj(data.get("pages")).get(w) if data else None
     if not isinstance(rows, list):
         return None
@@ -351,8 +347,9 @@ def _pages(data: dict | None, base: str | None, w: str) -> list[dict] | None:
 
 
 def old_windows(*parts: tuple[dict | None, str]) -> list[str]:
-    """Окна WINDOWS, которых нет в части снимка (data, ключ части), хотя сама часть есть: снимок снят прежней
-    версией сборщика, когда окон было меньше. Упавшей части здесь нет — о ней заметка «не собрались»."""
+    """WINDOWS missing from a snapshot part (data, part key) although the part itself is there: the snapshot was
+    taken by an older collector, when there were fewer windows. A failed part is not here: the "not collected"
+    note covers it."""
     out = []
     for w in WINDOWS:
         for data, key in parts:
@@ -363,36 +360,36 @@ def old_windows(*parts: tuple[dict | None, str]) -> list[str]:
     return out
 
 
-def _dm(day: str) -> str:
-    """YYYY-MM-DD -> ДД.ММ, как даты под линиями страницы."""
-    return f"{day[8:10]}.{day[5:7]}"
-
-
 def _notes(latest: dict, errors, expected: str | None, old: list[str] | None = None,
            short: list[str] | None = None, first: str | None = None,
            cut: dict[str, list[str]] | None = None) -> list[str]:
-    """Пояс ресурса GA4 не тот, что в настройке timezone, — сутки отчёта сдвинуты (настройки нет — сверки
-    нет); упавшие части последнего снимка — без текста ошибки (он виден в строке здоровья); окна old, которых
-    нет в снимке прежней версии сборщика; окна, которые сами начаты раньше first — первого дня данных GA4, —
-    по частям cut {часть CUT_PARTS: окна}, окна с одними и теми же частями — одной заметкой; окна short, где
-    раньше first начато только прошлое окно плиток (у окон cut["kpi"] изменения нет и так)."""
+    """The GA4 property time zone differs from the timezone setting: report days are shifted (no setting — no
+    check); failed parts of the latest snapshot, without the error text (the health row shows it); windows old
+    missing from a snapshot of an older collector; windows that themselves start before first, the first day of
+    GA4 data, by parts cut {CUT_PARTS part: windows}, windows with the same parts in one note; windows short
+    where only the tiles' previous window starts before first (windows of cut["kpi"] have no change anyway)."""
     notes = []
     zone = latest.get("time_zone")
     if expected and isinstance(zone, str) and zone != expected:
-        shown = zone if TZ_NAME.fullmatch(zone) else "другой"
-        notes.append(f"часовой пояс ресурса GA4 — {shown}, а ожидался {expected} (настройка timezone): "
-                     f"сутки отчёта не совпадают с сутками дашборда")
-    failed = [PARTS.get(part, part) for part, text in _obj(errors).items()
+        if TZ_NAME.fullmatch(zone):
+            notes.append(t("the GA4 property time zone is {zone}, but the timezone setting expects {expected}: "
+                           "GA4 report days do not match the dashboard's days", zone=zone, expected=expected))
+        else:
+            notes.append(t("the GA4 property time zone differs from {expected} in the timezone setting: "
+                           "GA4 report days do not match the dashboard's days", expected=expected))
+    days = day_list(WINDOWS)
+    failed = [t(PARTS[part], days=days) if part in PARTS else part for part, text in _obj(errors).items()
               if isinstance(part, str) and text and (part in PARTS or PART_KEY.fullmatch(part))]
     if failed:
-        notes.append(f"в последнем снимке не собрались: {', '.join(failed)} — где можно, взят прошлый снимок "
-                     f"(не старше 48 ч)")
+        notes.append(t("not collected in the latest snapshot: {parts}; where possible, the previous snapshot is used "
+                       "(at most 48 h old)", parts=", ".join(failed)))
     old, cut = old or [], cut or {}
     if old:
-        one = len(old) == 1
-        notes.append(f"за {_listed(old)} дней данных пока нет: снимок ga4 снят прежней версией сборщика, без "
-                     f"{'этого окна — оно придёт' if one else 'этих окон — они придут'} со следующим снимком")
-    groups: list[tuple[list[str], list[str]]] = []          # (части, окна); окна old — уже в заметке выше
+        notes.append(tn(len(old), "no data for {days} yet: the ga4 snapshot was taken by an older collector, "
+                                  "without this window; it comes with the next snapshot",
+                        "no data for {days} yet: the ga4 snapshot was taken by an older collector, "
+                        "without these windows; they come with the next snapshot", days=day_list(old)))
+    groups: list[tuple[list[str], list[str]]] = []          # (parts, windows); old windows are in the note above
     for w in WINDOWS if first else []:
         parts = [label for part, label in CUT_PARTS if w in cut.get(part, [])]
         if not parts or w in old:
@@ -402,23 +399,24 @@ def _notes(latest: dict, errors, expected: str | None, old: list[str] | None = N
         else:
             groups.append((parts, [w]))
     for parts, windows in groups:
-        notes.append(f"{_listed(parts)} за {_listed(windows)} дней — нет: данные в GA4 начинаются {_dm(first)}, "
-                     f"{'окно длиннее' if len(windows) == 1 else 'окна длиннее'}")
+        notes.append(tn(len(windows), "no {parts} for {days}: GA4 data starts {day}, the window is longer",
+                        "no {parts} for {days}: GA4 data starts {day}, the windows are longer",
+                        parts=join_and([t(label) for label in parts]), days=day_list(windows), day=day_short(first)))
     short = [w for w in short or [] if w not in old and w not in cut.get("kpi", [])]
     if short and first:
-        one = len(short) == 1
-        notes.append(f"изменение за {_listed(short)} дней — нет: данные в GA4 начинаются {_dm(first)}, "
-                     f"{'прошлое окно неполное' if one else 'прошлые окна неполные'}")
+        notes.append(tn(len(short), "no change for {days}: GA4 data starts {day}, the previous window is incomplete",
+                        "no change for {days}: GA4 data starts {day}, the previous windows are incomplete",
+                        days=day_list(short), day=day_short(first)))
     return notes
 
 
 def section(ctx: Ctx) -> dict:
-    """Раздел «Сайт» (контракт data.site): шапка, плитки по окнам, ряды SPARK_DAYS суток, источники, страницы,
-    свежесть, заметки. Ни одного снимка ga4 с data-объектом -> плитка {"error"}. Второстепенные части —
-    через safe_part: сбой одной не делает плитку ошибки из всего раздела."""
+    """The "Site" section (the data.site contract): header, tiles per window, SPARK_DAYS-day series, sources,
+    pages, freshness, notes. Not a single ga4 snapshot with a data object -> an {"error"} tile. Secondary parts
+    go through safe_part: a failure of one does not turn the whole section into an error tile."""
     snap = ctx.latest(KEY)
     if snap is None:
-        return {"error": NO_SNAPSHOT}
+        return {"error": t(NO_SNAPSHOT)}
     latest = snap["data"]
     settings = ctx.settings(SOURCE)
     host, url, base = safe_part(site_address, settings) or (None, None, None)
@@ -428,16 +426,16 @@ def section(ctx: Ctx) -> dict:
     names = _event_names(win if win is not None else latest)
     src = safe_part(latest_part, ctx, KEY, lambda data: data if isinstance(data.get("sources"), dict) else None)
     pages = safe_part(latest_part, ctx, KEY, lambda data: data if isinstance(data.get("pages"), dict) else None)
-    # неполное прошлое окно — только по end снимка с окнами: с ним считались cur и prev
+    # an incomplete previous window — only by the end of the snapshot with windows: cur and prev came with it
     first = safe_part(_first_day, ctx)
     short = safe_part(short_prev, _end(win) if win is not None else None, first) or []
-    # окно, начатое раньше first_day, — у каждой части по end её снимка: часть из прошлого снимка считана по
-    # окну на сутки раньше и бывает неполной, когда то же окно плиток уже полное
+    # a window that starts before first_day — each part by the end of its own snapshot: a part from an earlier
+    # snapshot is counted for a window a day earlier and may be incomplete while the tiles' window is full
     cut = {part: safe_part(short_cur, _end(data), first) or []
            for part, data in (("kpi", win), ("sources", src), ("pages", pages))}
     hint = safe_part(_cut_hint, first) if cut["kpi"] else None
     return {
-        "title": TITLE,
+        "title": t(TITLE),
         "host": host,
         "url": url,
         "end": end,

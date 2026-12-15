@@ -1,16 +1,16 @@
-# Эталон для сборщиков: `scrub_error`, `emit` и `redact`
+# Reference for collectors: `scrub_error`, `emit` and `redact`
 
-Не модуль. Сборщик — самодостаточный файл: его можно запустить отдельно от остального кода,
-и соседей он не импортирует. Поэтому каждый сборщик копирует эти две функции к себе
-дословно (нужны `import json` и `from datetime import datetime, timezone`).
-Тест `test_collector_carries_reference_snippet_verbatim` сверяет копию.
-`scrub_error` — правило безопасности, а не алгоритм на выбор: в `str(e)` у
-`requests` лежит URL запроса, поэтому в текст ошибки идут только тип
-исключения, HTTP-код и `error.message` из JSON-ответа.
+Not a module. A collector is a self-contained file: it runs on its own, apart from the rest of the code,
+and imports none of its neighbours. So every collector copies these two functions verbatim
+(they need `import json` and `from datetime import datetime, timezone`).
+The test `test_collector_carries_reference_snippet_verbatim` compares the copy.
+`scrub_error` is a security rule, not an algorithm to choose: `str(e)` of a
+`requests` error holds the request URL, so an error text gets only the exception
+type, the HTTP code and `error.message` from the JSON response.
 
 ```python
 def scrub_error(e) -> str:
-    """Тип + HTTP-код + error.message из JSON-ответа. Никогда str(e): там URL."""
+    """Type + HTTP code + error.message from the JSON response. Never str(e): it holds the URL."""
     resp = getattr(e, "response", None)
     if resp is not None:
         try:
@@ -26,26 +26,26 @@ def emit(source: str, data: dict, errors: dict) -> None:
                       "data": data, "errors": errors}, ensure_ascii=False))
 ```
 
-Ошибки Telethon (`RPCError`) — только `type(e).__name__` + `getattr(e, "seconds", None)`.
+Telethon errors (`RPCError`): only `type(e).__name__` + `getattr(e, "seconds", None)`.
 
-## `redact` — для сборщиков с токеном (Threads, Instagram, YouTube, LinkedIn, Apify)
+## `redact`: for collectors with a token (Threads, Instagram, YouTube, LinkedIn, Apify)
 
-Второй блок, вместе с его константами. Тексты ошибок после `scrub_error` ещё раз чистятся
-от самого секрета: API может процитировать токен в `error.message`, а обрезка до 200
-символов оставляет его начало. Поэтому секрет ищется по началу, а не целиком.
-Константы стоят прямо над функцией, чтобы копия была одним куском; тот же тест сверяет
-и этот блок. Telegram его не несёт: ошибки Telethon — только тип.
+The second block, together with its constants. Error texts are cleaned of the secret itself once more
+after `scrub_error`: an API may quote the token in `error.message`, and the cut at 200 characters
+keeps its start. So the secret is searched by its start, not as a whole.
+The constants sit right above the function so that the copy is one piece; the same test compares
+this block too. Telegram does not carry it: Telethon errors are only the type.
 
 ```python redact
-SECRET_HEAD = 16                # по стольким первым символам секрета узнаётся его цитата в ошибке
-SECRET_MIN = 4                  # обрывок короче не считается секретом: «EAA» в начале у всех токенов Meta
+SECRET_HEAD = 16                # a quote of the secret in an error is recognized by this many first characters
+SECRET_MIN = 4                  # a shorter piece is not a secret: every Meta token starts with "EAA"
 
 
 def redact(text: str, secret: str) -> str:
-    """text без секрета. scrub_error обрезает строку до 200 символов, а токен бывает длиннее
-    остатка строки: ищется начало секрета — первые SECRET_HEAD символов где угодно (с них до
-    конца строки -> ***) или более короткое, не меньше SECRET_MIN, начало, на котором строка
-    оборвана."""
+    """text without the secret. scrub_error cuts the line at 200 characters, and a token may be longer
+    than the rest of the line: the start of the secret is searched, its first SECRET_HEAD characters
+    anywhere (from there to the end of the line -> ***) or a shorter start, at least SECRET_MIN long,
+    on which the line breaks off."""
     if not secret:
         return text
     head = secret[:SECRET_HEAD]

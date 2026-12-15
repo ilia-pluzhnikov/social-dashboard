@@ -1,10 +1,10 @@
-"""Чтение JSONL, устойчивое к обрезанному хвосту."""
+"""Reading JSONL that survives a truncated tail."""
 import json
 from pathlib import Path
 
 
 def read_jsonl(path: Path) -> list[dict]:
-    """Список dict из файла; нет файла -> []. Пустые, битые и не-dict строки пропускаются."""
+    """A list of dicts from the file; no file -> []. Empty, broken and non-dict lines are skipped."""
     path = Path(path)
     if not path.exists():
         return []

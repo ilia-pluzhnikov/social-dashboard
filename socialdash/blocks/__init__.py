@@ -1,4 +1,7 @@
-"""Общее для блоков: fail-open обёртки, разбор значений снимков и общая часть карточки площадки."""
+"""Shared by the blocks: fail-open wrappers, parsing of snapshot values and the common part of a platform card.
+
+Page texts here go through i18n (t, tn, day_short); exception texts in error tiles are diagnostics and stay
+English."""
 import sys
 import traceback
 from collections.abc import Callable
@@ -7,21 +10,22 @@ from typing import Any
 
 from .. import series
 from ..ctx import Ctx
+from ..i18n import N_, day_short, t
 from ..timeutil import local_date, parse_ts
 
-WINDOWS = ("7", "30", "90")              # окна страницы в сутках: единственное место, где они перечислены
-SPARK_DAYS = max(int(w) for w in WINDOWS)   # длина дневных рядов для линий: страница режет ряд по выбранному окну
-FALLBACK_MAX_AGE = timedelta(hours=48)   # давность снимка, из которого ещё можно взять часть
-NO_POSTS_SNAPSHOT = "нет снимка с постами"
+WINDOWS = ("7", "30", "90")              # page windows in days: the only place that lists them
+SPARK_DAYS = max(int(w) for w in WINDOWS)   # length of daily series for the lines: the page cuts it to the window
+FALLBACK_MAX_AGE = timedelta(hours=48)   # how old a snapshot may be to still lend a part
+NO_POSTS_SNAPSHOT = N_("no snapshot with posts")
 
 
 def num(value) -> int | float | None:
-    """Число как есть; bool, строка, null и прочее -> None."""
+    """A number as is; bool, string, null and the rest -> None."""
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def is_day(value) -> bool:
-    """Ключ дневного ряда: строка YYYY-MM-DD."""
+    """Key of a daily series: a YYYY-MM-DD string."""
     try:
         return len(value) == 10 and bool(date.fromisoformat(value))
     except (TypeError, ValueError):
@@ -29,10 +33,10 @@ def is_day(value) -> bool:
 
 
 def parse_time(value) -> datetime | None:
-    """Метка времени из снимка -> aware UTC; не строка или не разобрать -> None.
+    """Timestamp from a snapshot -> aware UTC; not a string or unparsable -> None.
 
-    parse_ts бросает ValueError, OverflowError (год за 9999 после сдвига в UTC) и OSError:
-    строка с такой меткой пропускается, а не роняет блок.
+    parse_ts raises ValueError, OverflowError (a year past 9999 after the shift to UTC) and OSError:
+    a row with such a timestamp is skipped instead of taking the block down.
     """
     if not isinstance(value, str):
         return None
@@ -43,47 +47,39 @@ def parse_time(value) -> datetime | None:
 
 
 def earliest_time(*values) -> datetime | None:
-    """Самая ранняя из разборчивых меток values (parse_time); ни одной -> None.
+    """The earliest parsable timestamp of values (parse_time); none -> None.
 
-    Срок токена Meta — два поля: expires_at (сам токен; null — бессрочный, как у токена страницы) и
-    data_access_expires_at (доступ к данным). Токен перестаёт работать по первому из них: у пользовательского
-    токена expires_at — около 60 суток, а доступ к данным — около 90."""
+    A Meta token expires by two fields: expires_at (the token itself; null — never, like a page token) and
+    data_access_expires_at (access to data). The token stops working at the first of them: for a user
+    token expires_at is about 60 days away, data access about 90."""
     times = [ts for ts in map(parse_time, values) if ts is not None]
     return min(times) if times else None
 
 
 def no_posts() -> dict:
-    """Плитка recent_posts, когда снимка с постами нет: страница пишет «нет данных: …».
-    Пустой список [] оставлен живому снимку без постов — «постов нет» там правда."""
-    return {"error": NO_POSTS_SNAPSHOT}
+    """recent_posts tile when there is no snapshot with posts: the page writes "no data: ...".
+    An empty list [] is for a live snapshot without posts: "no posts" is true there."""
+    return {"error": t(NO_POSTS_SNAPSHOT)}
 
 
 def metric(label: str, value, hint: str | None = None) -> dict:
-    """Metric карточки и поста: {"label", "value", "hint"}."""
+    """Metric of a card or a post: {"label", "value", "hint"}; label and hint are page text."""
     return {"label": label, "value": value, "hint": hint}
 
 
-def plural(n: int, one: str, few: str, many: str) -> str:
-    """Русское склонение при числе — как plural() в web/app.js: 1 голос, 2 голоса, 5 голосов, 11 голосов."""
-    n = abs(int(n))
-    if n % 10 == 1 and n % 100 != 11:
-        return one
-    return few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many
-
-
 def window_sum(daily: dict[str, float], today: str, days: int) -> int | float | None:
-    """Сумма дневного ряда за days суток по today включительно; ни одной точки -> None."""
+    """Sum of a daily series over days days up to today inclusive; no points -> None."""
     values = [daily[d] for d in series.date_range(today, days) if d in daily]
     return sum(values) if values else None
 
 
 def latest_part(ctx: Ctx, key: str, pick: Callable[[dict], Any]) -> Any:
-    """pick(data) последнего снимка key; там None — из более раннего снимка, но не старше
-    FALLBACK_MAX_AGE от ctx.now.
+    """pick(data) of the latest snapshot of key; None there -> from an earlier snapshot, but not older
+    than FALLBACK_MAX_AGE from ctx.now.
 
-    Мост через один упавший суточный прогон: без предела часть, падающая каждые сутки,
-    неделями висела бы замороженной при зелёном health. Сам последний снимок берётся
-    любой давности: его устаревание и так видно в health (порог 26 ч).
+    A bridge over one failed daily run: without the limit a part that fails every day would hang
+    frozen for weeks while health is green. The latest snapshot itself is taken at any age: health
+    already shows it as stale (threshold 26 h).
     """
     snaps = [snap for snap in ctx.snapshots(key) if isinstance(snap.get("data"), dict)]
     for i, snap in enumerate(reversed(snaps)):
@@ -98,16 +94,17 @@ def latest_part(ctx: Ctx, key: str, pick: Callable[[dict], Any]) -> Any:
 
 
 def days_since_post(posts: list[tuple[datetime, dict]] | None, today: str) -> int | None:
-    """Календарных своих суток с первого (самого нового) поста списка; постов нет -> None."""
+    """Calendar local days since the first (newest) post of the list; no posts -> None."""
     if not posts:
         return None
     return (date.fromisoformat(today) - date.fromisoformat(local_date(posts[0][0]))).days
 
 
 def post_streak(posts: list[tuple[datetime, dict]] | None, today: str) -> int | None:
-    """🔥 серия: сколько своих суток подряд выходил хотя бы один пост, считая от сегодня. Сегодня поста ещё
-    нет — от вчера: день не кончился, серия не прервана. Последний пост раньше вчера -> 0; постов нет -> None
-    (как у days_since_post). Серия не длиннее списка постов: у Telegram он за 90 суток, у Instagram — 50 медиа."""
+    """🔥 streak: how many local days in a row had at least one post, counting from today. No post today
+    yet -> from yesterday: the day is not over, the streak is not broken. Last post before yesterday -> 0;
+    no posts -> None (as days_since_post). The streak is no longer than the post list: 90 days for Telegram,
+    50 media for Instagram."""
     if not posts:
         return None
     days = {local_date(ts) for ts, _ in posts}
@@ -120,20 +117,20 @@ def post_streak(posts: list[tuple[datetime, dict]] | None, today: str) -> int | 
 
 
 def posts_in_window(posts: list[tuple[datetime, dict]], today: str, days: int) -> list[dict]:
-    """Посты списка (время, пост), чья дата своих суток — в days сутках по today включительно."""
+    """Posts of a (time, post) list whose local date is within days days up to today inclusive."""
     window = set(series.date_range(today, days))
     return [post for ts, post in posts if local_date(ts) in window]
 
 
 def captured_at(ctx: Ctx, *keys: str) -> str | None:
-    """Самый свежий captured_at среди последних снимков keys (ISO UTC); нет ни одного -> None."""
+    """The newest captured_at among the latest snapshots of keys (ISO UTC); none -> None."""
     stamps = [ts for key in keys
               if (snap := ctx.latest(key)) and (ts := parse_time(snap.get("captured_at")))]
     return max(stamps).isoformat(timespec="seconds") if stamps else None
 
 
 def safe(fn: Callable[..., Any], *args: Any) -> Any:
-    """Результат fn(*args); исключение -> плитка {"error": ...}, трейсбек в stderr."""
+    """fn(*args); an exception -> tile {"error": ...} (a diagnostic, English), traceback to stderr."""
     try:
         return fn(*args)
     except Exception as e:
@@ -142,9 +139,9 @@ def safe(fn: Callable[..., Any], *args: Any) -> Any:
 
 
 def safe_part(fn: Callable[..., Any], *args: Any) -> Any:
-    """Второстепенная часть карточки: исключение -> None, трейсбек в stderr.
+    """A secondary part of a card: an exception -> None, traceback to stderr.
 
-    Сбой пульса, заметки или «дней с поста» не превращает всю карточку в плитку ошибки.
+    A failed pulse, note or "days since post" does not turn the whole card into an error tile.
     """
     try:
         return fn(*args)
@@ -153,28 +150,23 @@ def safe_part(fn: Callable[..., Any], *args: Any) -> Any:
         return None
 
 
-def _dm(day: str) -> str:
-    """YYYY-MM-DD -> ДД.ММ, как даты под линиями страницы."""
-    return f"{day[8:10]}.{day[5:7]}"
-
-
 def delta_gap(daily: dict[str, float], today: str, days: int) -> str | None:
-    """Подсказка к приросту за days суток, которого нет не из-за короткой истории (series.delta):
-    - ряд устарел — ни сегодняшней, ни вчерашней точки: «последний снимок — ДД.ММ»;
-    - на первый день окна точки нет, хотя ряд начался раньше (машина в тот день не собирала):
-      «нет снимка за ДД.ММ».
-    Прирост известен, ряда нет или он моложе окна -> None: короткую историю блок объясняет своей
-    подсказкой («история копится с ДД.ММ»)."""
+    """Hint for growth over days days that is missing for a reason other than short history (series.delta):
+    - the series is stale, no point today or yesterday: "last snapshot: {day}";
+    - no point on the first day of the window although the series started earlier (the machine did not
+      collect that day): "no snapshot on {day}".
+    Growth known, no series or a series younger than the window -> None: the block explains short history
+    with its own hint ("history starts {day}...")."""
     known = sorted(d for d in daily if is_day(d) and d <= today)
     if not known:
         return None
     end = series.delta_end(daily, today)
     if end is None:
-        return f"последний снимок — {_dm(known[-1])}"
+        return t("last snapshot: {day}", day=day_short(known[-1]))
     start = series.date_add(end, -days)
     if start in daily or known[0] > start:
         return None
-    return f"нет снимка за {_dm(start)}"
+    return t("no snapshot on {day}", day=day_short(start))
 
 
 def _diff(daily: dict[str, float], day: str, prev: str) -> float | None:
@@ -184,15 +176,15 @@ def _diff(daily: dict[str, float], day: str, prev: str) -> float | None:
 
 
 def card_base(title: str, handle: str, daily: dict[str, float], today: str) -> dict:
-    """Card без площадочных полей: аудитория, дельты по окнам WINDOWS, сегодня/вчера, ряд на SPARK_DAYS дней.
-    Дельта окна — ровно за его сутки (series.delta): пропуск на границе окна или устаревший ряд дают None,
-    причину для подсказки отдаёт delta_gap.
-    today и yesterday здесь — прирост за сегодняшние и вчерашние свои сутки: close(сегодня) − close(вчера) и
-    close(вчера) − close(позавчера). Так честно только у ряда, который снимается каждый час. render.py после
-    сборки карточки зовёт set_cadence: она ставит cadence (план задания ряда) и step_end, а у суточного ряда
-    (снимок раз в сутки, по умолчанию в 00:45 своих суток) переписывает today и yesterday на два последних
-    суточных шага.
-    views — режим «просмотры» (views_part); None — у площадки ряда просмотров нет, переключателя нет."""
+    """Card without platform fields: audience, deltas per WINDOWS, today/yesterday, a SPARK_DAYS-day series.
+    A window's delta covers exactly its days (series.delta): a gap at the window edge or a stale series gives
+    None, and delta_gap gives the reason for the hint.
+    today and yesterday here are growth over today's and yesterday's local days: close(today) − close(yesterday)
+    and close(yesterday) − close(day before). That is honest only for a series captured every hour. After
+    building the card render.py calls set_cadence: it sets cadence (the plan of the series' job) and step_end,
+    and for a daily series (one snapshot a day, 00:45 local time by default) rewrites today and yesterday as
+    the last two daily steps.
+    views is the "views" mode (views_part); None — the platform has no views series and no switch."""
     yesterday = series.date_add(today, -1)
     return {
         "title": title,
@@ -213,18 +205,17 @@ def card_base(title: str, handle: str, daily: dict[str, float], today: str) -> d
 
 
 def set_cadence(card, plan: str, today: str) -> None:
-    """Дописывает карточке площадки или своей метрики cadence и step_end; плитку ошибки и не словарь не трогает.
+    """Adds cadence and step_end to a platform or custom metric card; leaves an error tile or a non-dict alone.
 
-    plan — план задания, которое собирает ряд аудитории карточки (jobs: у площадки — задание с ключом, равным её
-    имени, у метрики — её plan). cadence — "hourly" для плана hourly, иначе "daily".
-    - "hourly": today и yesterday — как их посчитал card_base (прирост за сегодняшние и вчерашние свои сутки),
-      step_end — None.
-    - "daily": снимок раз в сутки (по умолчанию в 00:45 своих суток), поэтому разница close(сегодня) −
-      close(вчера) — рост за прошлые сутки, а не за сегодняшние. today и yesterday — два последних суточных шага
-      ряда card["spark"]:
-      конец — последний день с точкой из (сегодня, вчера), как series.delta_end; today = точка(конец) −
-      точка(конец − 1), yesterday = точка(конец − 1) − точка(конец − 2); нет любой из точек — None.
-      step_end — дата конца (YYYY-MM-DD); ни сегодняшней, ни вчерашней точки (ряд устарел) — None."""
+    plan is the plan of the job that collects the card's audience series (jobs: for a platform the job whose
+    key is its name, for a metric its plan). cadence is "hourly" for the hourly plan, otherwise "daily".
+    - "hourly": today and yesterday as card_base computed them (growth over today's and yesterday's local
+      days), step_end — None.
+    - "daily": one snapshot a day (00:45 local time by default), so close(today) − close(yesterday) is growth
+      over the previous day, not today. today and yesterday are the last two daily steps of card["spark"]:
+      the end is the last day with a point among (today, yesterday), as series.delta_end; today =
+      point(end) − point(end − 1), yesterday = point(end − 1) − point(end − 2); any point missing — None.
+      step_end is the end date (YYYY-MM-DD); no point today or yesterday (stale series) — None."""
     if not isinstance(card, dict) or "error" in card:
         return
     cadence = "hourly" if plan == "hourly" else "daily"
@@ -242,20 +233,20 @@ def set_cadence(card, plan: str, today: str) -> None:
 
 
 def views_total(card: dict, w: str) -> int | float | None:
-    """«Просмотры» в блоке «за период» — то же число, что сверху в режиме «просмотры»: одна подпись —
-    одно значение на карточке. Режима нет (ряда нет или views_part упал) -> None."""
+    """The "views" figure of the period block: the same number as on top in the "views" mode, so one label
+    has one value on a card. No such mode (no series, or views_part failed) -> None."""
     views = card.get("views")
     return views["total"].get(w) if isinstance(views, dict) else None
 
 
 def _full_sum(daily: dict[str, float], end: str, days: int) -> int | float | None:
-    """Сумма за days суток по end включительно — только когда известен каждый день, иначе None."""
+    """Sum over days days up to end inclusive, only when every day is known; otherwise None."""
     window = series.date_range(end, days)
     return sum(daily[d] for d in window) if all(d in daily for d in window) else None
 
 
 def _change(cur, prev) -> float | None:
-    """Доля изменения к прошлому окну (0.35 = +35 %); неизвестно или прошлое не больше 0 -> None."""
+    """Change vs the previous window as a share (0.35 = +35%); unknown, or the previous is 0 or less -> None."""
     if num(cur) is None or num(prev) is None or prev <= 0:
         return None
     return round(cur / prev - 1, 4)
@@ -263,17 +254,17 @@ def _change(cur, prev) -> float | None:
 
 def views_part(label: str, daily: dict[str, float], today: str, end: str | None = None,
                totals: dict[str, tuple] | None = None) -> dict | None:
-    """Режим «просмотры» карточки по дневному ряду daily (дата -> просмотры за день).
+    """The card's "views" mode from the daily series daily (date -> views that day).
 
-    end — последний день окон. По умолчанию — день перед последним днём ряда, но не позже вчера:
-    последний день источника почти всегда неполный (снимок снят посреди суток), сегодня — тем более.
-    Источник с полными днями (YouTube: data_through) передаёт end сам.
-    - total — сумма за окно (WINDOWS) по end (как window_sum: известные дни);
-    - change — доля к такому же прошлому окну, только если оба окна известны целиком;
-    - days — [[end − 1, v], [end, v]]; spark — SPARK_DAYS суток по end; v неизвестен -> None.
-    totals {окно: (сейчас, прошлое окно)} заменяет total и change, когда сумма дней не годится
-    (Instagram: охват за окно — уникальные аккаунты, он не складывается из дневного).
-    Ни ряда, ни totals -> None: у карточки нет режима «просмотры»."""
+    end is the last day of the windows. By default the day before the series' last day, but not later
+    than yesterday: a source's last day is almost always partial (captured mid-day), today even more so.
+    A source with complete days (YouTube: data_through) passes end itself.
+    - total — sum over the window (WINDOWS) up to end (as window_sum: known days);
+    - change — share vs the same previous window, only when both windows are fully known;
+    - days — [[end − 1, v], [end, v]]; spark — SPARK_DAYS days up to end; v unknown -> None.
+    totals {window: (now, previous window)} replaces total and change when a sum of days does not work
+    (Instagram: reach over a window counts unique accounts, it is not a sum of daily reach).
+    Neither a series nor totals -> None: the card has no "views" mode."""
     known = {d: v for d, v in daily.items() if is_day(d) and num(v) is not None}
     has_totals = any(num((totals.get(w) or (None, None))[0]) is not None for w in WINDOWS) if totals else False
     if not known and not has_totals:

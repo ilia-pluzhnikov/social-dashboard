@@ -1,90 +1,93 @@
-# Скопируйте этот файл в config.toml и включите свои источники: enabled = true.
-# Что нужно каждому источнику и где взять ключи — docs/sources/<источник>.md.
-# Проверка после правок: .venv/bin/python run.py check (в Windows — .venv\Scripts\python.exe run.py check).
+# Copy this file to config.toml and turn your sources on: enabled = true.
+# What each source needs and where to get the keys: docs/sources/<source>.md.
+# Check after editing: .venv/bin/python run.py check (on Windows: .venv\Scripts\python.exe run.py check).
 
-title = "Мой дашборд"
+title = "My dashboard"
 
-# Свои сутки — фиксированное смещение от UTC в часах: Москва 3, Берлин 1, Алматы 5, Нью-Йорк -5.
-# Переход на летнее время не учитывается: выберите одно значение.
+# Page language: "en" (default) or a file in locales/, such as "ru". Errors and logs are always in English.
+language = "en"
+
+# The local day: a fixed offset from UTC in hours: London 0, Berlin 1, Moscow 3, Almaty 5, New York -5.
+# Daylight saving time is not followed: pick one value.
 utc_offset_hours = 3
 
-# Порядок карточек на странице; не названные идут следом в порядке по умолчанию.
+# Card order on the page; cards not named here follow in the default order.
 # order = ["telegram", "threads"]
 
-[schedule]            # для `run.py auto`; время — по своим суткам
-daily_at = "00:45"    # суточные сборщики: к этому часу вчерашний день закрыт
-site_at = "12:45"     # Google Analytics дообрабатывает вчерашний день примерно к полудню
+[schedule]            # for `run.py auto`; times follow the local day
+daily_at = "00:45"    # daily collectors: by this hour yesterday is closed
+site_at = "12:45"     # Google Analytics finishes processing yesterday around noon
 
-# Папки по умолчанию — data, out и secrets рядом с config.toml. .gitignore закрывает только эти имена в
-# корне репозитория (и config.toml). Папку под другим именем держите вне репозитория (полный путь):
-# внутри него `git add .` добавит её в коммит, папку ключей — вместе с ключами; run.py check об этом
-# предупредит.
+# The default folders are data, out and secrets next to config.toml. .gitignore covers only these names at
+# the repository root (and config.toml). Keep a folder with any other name outside the repository (a full
+# path): inside it, `git add .` would add the folder to a commit, the key folder together with the keys;
+# run.py check warns about it.
 # [paths]
-# data = "data"       # снимки и status.json
-# out = "out"         # готовая страница
-# secrets = "secrets" # ключи и токены
+# data = "data"       # snapshots and status.json
+# out = "out"         # the built page
+# secrets = "secrets" # keys and tokens
 
 [sources.telegram]
 enabled = false
-channel = "example_channel"       # публичное имя канала; ссылка-приглашение (t.me/+…) не подойдёт
+channel = "example_channel"       # the channel's public name; an invite link (t.me/+…) will not work
 
 [sources.threads]
 enabled = false
-# posts_per_week_target = 10      # необязательно: ваше число постов в неделю — пунктир на графиках постов,
-#                                 # рисуется как есть, по нему ничего не считается
-# handle = "example_user"         # необязательно: имя на карточке, пока сборщик не узнал его сам
+# posts_per_week_target = 10      # optional: your number of posts per week, a dashed line on the post charts;
+#                                 # drawn as is, nothing is computed from it
+# handle = "example_user"         # optional: the name on the card until the collector learns it
 
 [sources.instagram]
 enabled = false
-# handle = "example_user"         # необязательно: имя на карточке, пока сборщик не узнал его сам
+# handle = "example_user"         # optional: the name on the card until the collector learns it
 
 [sources.youtube]
 enabled = false
-# handle = "@example_channel"     # необязательно: имя на карточке, если YouTube его не отдал
+# handle = "@example_channel"     # optional: the name on the card if YouTube does not return it
 
-[sources.linkedin]                # платный источник: скрейпер Apify, см. docs/sources/linkedin.md
+[sources.linkedin]                # a paid source: the Apify scraper, see docs/sources/linkedin.md
 enabled = false
 profile_url = "https://www.linkedin.com/in/example-person/"
-# max_usd = 0.10                  # необязательно: потолок расхода Apify на один запуск, $
-# handle = "in/example-person"    # необязательно: подпись карточки; по умолчанию — из profile_url
+# max_usd = 0.10                  # optional: the Apify spending cap per run, $
+# handle = "in/example-person"    # optional: the card label; taken from profile_url by default
 
 [sources.habr]
 enabled = false
-login = "example_user"            # логин автора: habr.com/ru/users/<логин>/
+login = "example_user"            # the author's login: habr.com/ru/users/<login>/
 
 [sources.site]
 enabled = false
-property = "123456789"            # номер ресурса GA4 (Property ID)
-url = "https://example.com"       # адрес сайта: подпись и ссылка на странице
-# events = ["sign_up"]            # необязательно: события GA4, которые считать отдельно
-# event_labels = { sign_up = "регистрации" }   # необязательно: подписи этих событий на странице
-# timezone = "Europe/Moscow"      # необязательно: пояс отчётов ресурса GA4; задан — страница
-#                                 # предупредит, если GA4 считает сутки в другом поясе
+property = "123456789"            # the GA4 property number (Property ID)
+url = "https://example.com"       # the site address: a label and a link on the page
+# events = ["sign_up"]            # optional: GA4 events to count separately
+# event_labels = { sign_up = "sign-ups" }   # optional: labels of these events on the page
+# timezone = "Europe/Moscow"      # optional: the report time zone of the GA4 property; when set, the page
+#                                 # warns if GA4 counts days in another zone
 
-# Своя метрика — одно число из любого своего сервиса, без кода: подписчики рассылки, участники
-# чата, звёзды репозитория, выручка. Каждая таблица [[metrics]] — карточка на странице после
-# площадок; с подписчиками площадок метрики не складываются. Сервис отдаёт только «сейчас»,
-# поэтому прирост за 7, 30 и 90 дней появится, когда снимки накопятся за столько суток.
-# Чтобы включить, уберите # в начале строк таблицы.
+# Custom metric: one number from any service of yours, no code needed: newsletter subscribers, chat
+# members, repository stars, revenue. Each [[metrics]] table is a card on the page after the
+# platforms; metrics are never added to platform followers. A service gives only "now",
+# so growth over 7, 30 and 90 days appears once snapshots have piled up for that many days.
+# To turn a metric on, remove the # at the start of its table's lines.
 #
 # [[metrics]]
-# key = "newsletter"                # имя: латиница в нижнем регистре, цифры и _, до 30 символов
-# title = "Рассылка"                # заголовок карточки
-# url = "https://api.example.com/v1/stats"   # GET, ответ — JSON; http:// — только для localhost
-# path = "data.subscribers"         # путь к числу через точку; число в пути — номер элемента
-#                                   # массива ("items.0.count"); "" — ответ сам число
-# header = "Authorization"          # необязательно: заголовок с ключом…
-# secret = "newsletter.txt"         # …и файл в папке секретов с его значением, одна строка,
-#                                   # например: Bearer <ключ>
-# label = "подписчики"              # необязательно: подпись числа; по умолчанию «значение»
-# link = "https://example.com"      # необязательно: ссылка с карточки, только https
-# color = "#7dd3fc"                 # необязательно: цвет карточки; нет — из запасной палитры
-# plan = "daily"                    # hourly или daily (по умолчанию daily)
+# key = "newsletter"                # a name: lowercase Latin letters, digits and _, up to 30 characters
+# title = "Newsletter"              # the card title
+# url = "https://api.example.com/v1/stats"   # GET, the response is JSON; http:// only for localhost
+# path = "data.subscribers"         # a dot-separated path to the number; a number in the path is the index
+#                                   # of an array item ("items.0.count"); "" if the response itself is the number
+# header = "Authorization"          # optional: a header with the key…
+# secret = "newsletter.txt"         # …and a file in the secrets folder with its value, one line,
+#                                   # for example: Bearer <key>
+# label = "subscribers"             # optional: the label of the number; "value" by default
+# link = "https://example.com"      # optional: a link from the card, https only
+# color = "#7dd3fc"                 # optional: the card color; none: from the fallback palette
+# plan = "daily"                    # hourly or daily (daily by default)
 #
-# [[metrics]]                       # вместо url — своя команда: печатает одно число в stdout
+# [[metrics]]                       # a command of your own instead of url: it prints one number to stdout
 # key = "stars"
-# title = "Звёзды репозитория"
+# title = "Repository stars"
 # command = ["/home/you/social-dashboard/.venv/bin/python", "/home/you/dashboard-local/count_stars.py"]
-#                                   # ваш скрипт; запускается без shell из папки config.toml. Пути полные:
-#                                   # под планировщиком PATH короткий, а свой скрипт и его данные лежат вне
-#                                   # репозитория — .gitignore их не закрывает
+#                                   # your script; it runs without a shell from the config.toml folder. Full
+#                                   # paths: under a scheduler PATH is short, and your script and its data
+#                                   # belong outside the repository: .gitignore does not cover them

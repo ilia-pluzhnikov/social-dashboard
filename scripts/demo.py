@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""Демо дашборда: выдуманная история всех источников и готовая страница — без сети и без ключей.
+"""Dashboard demo: an invented history of every source and a ready page, with no network and no keys.
 
-    python scripts/demo.py [--days N] [--out ПАПКА]
+    python scripts/demo.py [--days N] [--out FOLDER] [--language CODE]
 
-В ПАПКА/data — снимки за N суток (по умолчанию 200: окно 90 дней и «к прошлым 90 дням» заполнены)
-в тех же форматах, что пишут сборщики collectors/*.py, и status.json раннера; в ПАПКА/out — страница,
-собранная обычным рендером (render.render). Папка по умолчанию — demo/ в корне репозитория (она в
-.gitignore). В конце команда печатает, как открыть страницу.
+FOLDER/data gets snapshots for N days (200 by default: the 90-day window and "vs previous 90 days" are full)
+in the same formats the collectors/*.py write, plus the runner's status.json; FOLDER/out gets the page built
+by the usual render (render.render). The default folder is demo/ at the repository root (it is in
+.gitignore). At the end the command prints how to open the page.
 
-Конфиг собран в коде: все источники включены, заголовок «Демо», свои сутки — UTC+3, одна своя
-метрика. Имена, тексты и числа выдуманы. Случайность — с фиксированным зерном: при тех же N и том же
-«сейчас» история та же.
+The config is built in code: every source enabled, the title "Demo", the local day UTC+3, one custom
+metric. --language sets the page language (English by default); the invented content stays English.
+Names, texts and numbers are invented. Randomness has a fixed seed: the same N and the same "now" give
+the same history.
 
-Как получаются снимки. Сначала выдумывается «мир»: подписчики, просмотры и публикации каждой площадки
-по дням — с запасом в BACK суток до первого снимка, потому что часть API отдаёт прошлое сразу
-(просмотры Threads за 182 суток, графики Telegram, отчёт YouTube на 186 суток, GA4, охват Instagram
-за 90). Потом по расписанию run.py — суточные задания в 00:45 своих суток, сайт в 12:45, почасовые
-раз в HOURLY_EVERY часа и в последний час — из мира собирается снимок, какой в этот момент вернул бы
-сборщик. Сборщики не запускаются. Последние снимки свежие, поэтому строки здоровья — ok.
+How the snapshots come about. First an invented "world": followers, views and publications of every
+platform by day, starting BACK days before the first snapshot, because some APIs return the past at once
+(Threads views for 182 days, Telegram graphs, a YouTube report for 186 days, GA4, Instagram reach for
+90). Then, on the run.py schedule (daily jobs at 00:45 local, the site at 12:45, hourly ones every
+HOURLY_EVERY hours and in the last hour), each snapshot is taken from the world as the collector would
+return it at that moment. No collector runs. The last snapshots are fresh, so the health rows are ok.
 """
 import argparse
 import json
@@ -32,28 +33,28 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import render  # noqa: E402  (после sys.path)
-from socialdash import jobs  # noqa: E402
+import render  # noqa: E402  (after sys.path)
+from socialdash import i18n, jobs  # noqa: E402
 from socialdash.config import Config, from_dict  # noqa: E402
 
 SEED = 20261215
-DAYS = 200                    # суток своих снимков по умолчанию
+DAYS = 200                    # days of own snapshots by default
 DAYS_MIN = 2
 DAYS_MAX = 730
-BACK = 220                    # суток «мира» до первого снимка: GA4 смотрит на 210 суток назад
-OFFSET_H = 3                  # свои сутки демо: UTC+3
+BACK = 220                    # days of the "world" before the first snapshot: GA4 looks 210 days back
+OFFSET_H = 3                  # the demo's local day: UTC+3
 TZ = timezone(timedelta(hours=OFFSET_H))
-HOURLY_EVERY = 3              # почасовые задания в демо — раз в 3 часа (и в последний час): файлы меньше
+HOURLY_EVERY = 3              # hourly jobs run every 3 hours in the demo (and in the last hour): smaller files
 DAILY_AT, SITE_AT, HOURLY_MINUTE = time(0, 45), time(12, 45), 30
-MARKER = ".demo"              # метка папки демо: в чужую непустую папку демо не пишет
+MARKER = ".demo"              # marks a demo folder: the demo never writes into someone else's non-empty one
 DEFAULT_OUT = ROOT / "demo"
 PORT = 8765
-VENV_PYTHON = r".venv\Scripts\python.exe" if os.name == "nt" else ".venv/bin/python"   # как в подсказках сборщиков
+VENV_PYTHON = r".venv\Scripts\python.exe" if os.name == "nt" else ".venv/bin/python"   # as in the collectors' hints
 VENV_EXE = ROOT / VENV_PYTHON
-SYSTEM_PYTHON = "py -3" if os.name == "nt" else "python3"          # как в быстром старте README
+SYSTEM_PYTHON = "py -3" if os.name == "nt" else "python3"          # as in the README quick start
 
 RAW_CONFIG = {
-    "title": "Демо",
+    "title": "Demo",
     "utc_offset_hours": OFFSET_H,
     "paths": {"data": "data", "out": "out", "secrets": "secrets"},
     "sources": {
@@ -64,29 +65,29 @@ RAW_CONFIG = {
         "youtube": {},
         "habr": {"login": "example_user"},
         "site": {"property": "123456789", "url": "https://example.com", "events": ["sign_up"],
-                 "event_labels": {"sign_up": "регистрации"}},
+                 "event_labels": {"sign_up": "sign-ups"}},
     },
-    "metrics": [{"key": "newsletter", "title": "Рассылка", "url": "https://api.example.com/v1/stats",
-                 "path": "data.subscribers", "label": "подписчики", "link": "https://example.com"}],
+    "metrics": [{"key": "newsletter", "title": "Newsletter", "url": "https://api.example.com/v1/stats",
+                 "path": "data.subscribers", "label": "subscribers", "link": "https://example.com"}],
 }
 
 TITLES = (
-    "Как я веду заметки по проектам", "Пять ошибок в первом лендинге", "Разбор недели: что сработало",
-    "Почему я перестал постить каждый день", "Чек-лист перед запуском рассылки", "Что почитать про аналитику",
-    "Мой рабочий стол: что изменилось за год", "Как считать охват и не обманывать себя", "Короткая заметка про утро",
-    "Итоги месяца в цифрах", "Вопрос к читателям: о чём написать дальше", "Три инструмента для таблиц",
-    "Заметка о дедлайнах и выходных", "Как я выбираю темы для постов", "Ответы на вопросы из комментариев",
-    "Первый опыт с видео: что пошло не так", "Что изменилось за квартал", "Маленький совет про заголовки",
-    "История одного неудачного запуска", "Как не забросить блог через месяц", "Сравнил три сервиса рассылок",
-    "Черновики, которые так и не вышли", "Почему короткие посты читают лучше", "Неделя без соцсетей: итог",
-    "Как я отвечаю на сообщения", "Про редактуру своих текстов", "Что я понял за сто публикаций",
+    "How I keep project notes", "Five mistakes in my first landing page", "Week in review: what worked",
+    "Why I stopped posting every day", "A checklist before launching a newsletter", "What to read about analytics",
+    "My desk setup: what changed in a year", "How to count reach without fooling yourself", "A short note on mornings",
+    "The month in numbers", "A question for readers: what should I write next?", "Three tools for spreadsheets",
+    "On deadlines and weekends", "How I pick topics for posts", "Answering questions from the comments",
+    "My first video: what went wrong", "What changed this quarter", "A small tip on headlines",
+    "The story of a failed launch", "How not to abandon a blog after a month", "I compared three newsletter services",
+    "Drafts that never went out", "Why short posts get read more", "A week without social media: the result",
+    "How I answer messages", "On editing my own writing", "What I learned from a hundred posts",
 )
 SOURCES_GA = (("(direct)", "(none)", 0.34), ("google", "organic", 0.27), ("example.org", "referral", 0.11),
               ("news.example.net", "referral", 0.08), ("newsletter", "email", 0.07),
               ("forum.example.net", "referral", 0.05), ("bing", "organic", 0.04), ("duckduckgo", "organic", 0.02),
               ("video.example.com", "referral", 0.015), ("blog.example.org", "referral", 0.005))
-PAGES_GA = (("/", 0.31), ("/blog/", 0.17), ("/blog/kak-vesti-zametki", 0.13), ("/pricing", 0.11),
-            ("/blog/itogi-mesyaca", 0.09), ("/about", 0.07), ("/blog/tri-instrumenta", 0.05), ("/contacts", 0.04),
+PAGES_GA = (("/", 0.31), ("/blog/", 0.17), ("/blog/project-notes", 0.13), ("/pricing", 0.11),
+            ("/blog/month-in-numbers", 0.09), ("/about", 0.07), ("/blog/three-tools", 0.05), ("/contacts", 0.04),
             ("/docs/start", 0.02), ("/404", 0.01))
 
 
@@ -103,7 +104,7 @@ def at_local(day: date, clock: time) -> datetime:
 
 
 def walk(rng: random.Random, n: int, start: float, drift: float, noise: float) -> list[int]:
-    """Ряд на закрытие суток: рост с дрейфом и шумом, иногда всплеск (удачный пост), не ниже нуля."""
+    """A series at each day's close: growth with drift and noise, sometimes a spike (a lucky post), never below 0."""
     out, value = [], start
     for _ in range(n):
         value += drift + rng.gauss(0, noise) + (drift * rng.uniform(4, 9) if rng.random() < 0.03 else 0)
@@ -113,15 +114,15 @@ def walk(rng: random.Random, n: int, start: float, drift: float, noise: float) -
 
 
 def noisy(rng: random.Random, first: date, n: int, base: float, spread: float, weekly: float = 0.15) -> list[int]:
-    """Дневное значение около base с first: шум и недельный ритм — в субботу и воскресенье на долю weekly
-    меньше (отрицательная доля — больше)."""
+    """A daily value around base from first: noise and a weekly rhythm, Saturday and Sunday lower by the share
+    weekly (a negative share makes them higher)."""
     return [max(0, round(base * (1 - weekly * ((first.weekday() + i) % 7 >= 5)) * rng.uniform(1 - spread, 1 + spread)))
             for i in range(n)]
 
 
 class Post:
-    """Публикация выдуманного мира: время выхода и охват. Просмотры к моменту t набираются к reach за
-    τ часов, плюс медленный хвост — доля tail от охвата в сутки."""
+    """A publication of the invented world: when it went out and its reach. By the moment t its views approach
+    reach over τ hours, plus a slow tail: the share tail of reach per day."""
 
     def __init__(self, n: int, ts: datetime, title: str, reach: float, tau_h: float, tail: float = 0.0):
         self.n, self.ts, self.title, self.reach, self.tau_h, self.tail = n, ts, title, reach, tau_h, tail
@@ -138,12 +139,12 @@ class Post:
 
 
 class World:
-    """Выдуманная история: ряды по своим суткам от first − BACK до суток now и публикации площадок."""
+    """The invented history: series by local day from first − BACK to the day of now, and the publications."""
 
     def __init__(self, rng: random.Random, first: date, now: datetime):
         self.rng = rng
         last = local_day(now)
-        self.token_expires = now + timedelta(days=75)     # Instagram: без заметки «токен: осталось N дн.»
+        self.token_expires = now + timedelta(days=75)     # Instagram: far enough for no "token: N days" note
         self.start = first - timedelta(days=BACK)
         n = (last - self.start).days + 1
         self.days = [self.start + timedelta(days=i) for i in range(n)]
@@ -167,7 +168,7 @@ class World:
         self.ga_signups = [rng.choice((0, 0, 1, 1, 2, 3)) for _ in range(n)]
         counter = iter(range(1, 10**6))
         self.posts = {
-            # площадка: публикаций в сутки, охват, τ набора в часах, хвост — доля охвата в сутки
+            # platform: publications per day, reach, τ of the rise in hours, tail: a share of reach per day
             "threads": self._posts(counter, 0.55, 1500, 16, 0.002, last),
             "telegram": self._posts(counter, 0.45, 900, 30, 0.0, last),
             "instagram": self._posts(counter, 0.3, 1100, 20, 0.0, last),
@@ -181,8 +182,8 @@ class World:
 
     def _posts(self, counter, per_day: float, reach: float, tau_h: float, tail: float, last: date,
                recent: int = 1) -> list[Post]:
-        """Публикации мира, по времени. Свежая гарантирована (recent суток назад): у каждого окна есть посты.
-        Заголовки идут по кругу перемешанного списка: соседние публикации не повторяются."""
+        """The world's publications, by time. A fresh one is guaranteed (recent days ago): every window has posts.
+        Titles go round a shuffled list, so neighbouring publications never repeat."""
         rng, posts = self.rng, []
         titles = rng.sample(TITLES, len(TITLES))
         for day in self.days:
@@ -193,13 +194,13 @@ class World:
                                   reach * rng.lognormvariate(0, 0.45), tau_h, tail))
         return posts
 
-    # --- значения на момент t ---
+    # --- values at the moment t ---
 
     def index(self, day: date) -> int:
         return (day - self.start).days
 
     def value(self, series: list[int], t: datetime) -> int:
-        """Значение ряда в момент t: от закрытия вчера к закрытию сегодня по доле прошедших суток."""
+        """The value of a series at the moment t: from yesterday's close to today's by the share of the day passed."""
         local = t.astimezone(TZ)
         i = self.index(local.date())
         prev = series[i - 1] if i > 0 else series[i]
@@ -222,17 +223,17 @@ class World:
         return self.followers[key][i] - self.followers[key][i - 1] if i > 0 else 0
 
     def published(self, platform: str, t: datetime) -> list[Post]:
-        """Публикации, вышедшие к моменту t, новые первыми."""
+        """Publications out by the moment t, newest first."""
         return [p for p in reversed(self.posts[platform]) if p.ts <= t]
 
 
-# --- снимки сборщиков: data на момент t ---
+# --- collector snapshots: data at the moment t ---
 
 def threads_data(w: World, t: datetime) -> dict:
     today = local_day(t)
     views = w.per_day(w.threads_views, today - timedelta(days=181), today)
     elapsed = (t.astimezone(TZ) - datetime.combine(today, time(0), TZ)).total_seconds() / 86400
-    views[today.isoformat()] = round(views[today.isoformat()] * elapsed)        # сегодняшний день неполный
+    views[today.isoformat()] = round(views[today.isoformat()] * elapsed)        # today is not over yet
     windows = {}
     for days in (7, 30, 90):
         total = w.total(w.threads_views, today - timedelta(days=1), days)
@@ -264,8 +265,8 @@ def telegram_data(w: World, t: datetime) -> dict:
 
 
 def telegram_stats_data(w: World, t: datetime) -> dict:
-    last = t.astimezone(timezone.utc).date()                            # графики Telegram — по UTC-датам
-    days = w.span(last - timedelta(days=91), last)                      # 92 дня — столько обычно отдаёт Telegram
+    last = t.astimezone(timezone.utc).date()                            # Telegram graphs use UTC dates
+    days = w.span(last - timedelta(days=91), last)                      # 92 days: what Telegram usually returns
     joined, left = {}, {}
     for d in days:
         gain = w.gained("telegram", d)
@@ -306,7 +307,7 @@ def apify_data(w: World, t: datetime) -> dict:
     utc = t.astimezone(timezone.utc)
     start = utc.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     end = (start + timedelta(days=32)).replace(day=1) - timedelta(milliseconds=1)
-    used = 0.026 * ((utc - start).total_seconds() / 86400)            # ≈ профиль и посты LinkedIn в сутки
+    used = 0.026 * ((utc - start).total_seconds() / 86400)            # ≈ the LinkedIn profile and posts per day
     return {"main": {"used_usd": round(used, 4), "limit_usd": 5,
                      "cycle_start": start.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                      "cycle_end": end.isoformat(timespec="milliseconds").replace("+00:00", "Z")}}
@@ -318,7 +319,7 @@ def instagram_data(w: World, t: datetime) -> dict:
 
 
 def _ig_time(ts: datetime) -> str:
-    return ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000")    # как отдаёт Meta
+    return ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000")    # as Meta returns it
 
 
 def instagram_daily_data(w: World, t: datetime) -> dict:
@@ -351,7 +352,7 @@ def instagram_daily_data(w: World, t: datetime) -> dict:
         insights["views"] = round(first.views(t) * 1.6)
     stories = [{"id": f"1790{int(ts.timestamp()):011d}", "timestamp": _ig_time(ts),
                 "reach": 150 + int(ts.timestamp()) % 120}
-               for ts in w.stories if t - timedelta(days=1) < ts <= t]                # сторис живут сутки
+               for ts in w.stories if t - timedelta(days=1) < ts <= t]                # stories live for a day
     return {"reach_daily": reach, "totals": totals, "follows": {"follows": follows, "unfollows": unfollows},
             "media": media, "latest_insights": insights, "stories": stories,
             "token": {"data_access_expires_at": iso(w.token_expires), "expires_at": None}}
@@ -359,7 +360,7 @@ def instagram_daily_data(w: World, t: datetime) -> dict:
 
 def youtube_data(w: World, t: datetime) -> dict:
     end = t.astimezone(timezone.utc).date()
-    start, through = end - timedelta(days=185), end - timedelta(days=3)    # Analytics отстаёт на 2–3 дня
+    start, through = end - timedelta(days=185), end - timedelta(days=3)    # Analytics lags 2–3 days behind
     daily = {}
     for d in w.span(start, through):
         gain = w.gained("youtube", d)
@@ -370,7 +371,7 @@ def youtube_data(w: World, t: datetime) -> dict:
     videos = [{"id": f"dmo{p.n:08d}", "published_at": p.ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                "title": p.title[:80], "views": p.views(t)}
               for i, p in enumerate(w.published("youtube", t)) if i < 50 or p.ts >= t - timedelta(days=97)]
-    return {"title": "Пример канала", "custom_url": "@example_channel",
+    return {"title": "Example channel", "custom_url": "@example_channel",
             "subscribers": w.value(w.followers["youtube"], t),
             "views_total": 52000 + w.total(w.yt_views, local_day(t), w.index(local_day(t)) + 1),
             "videos": videos, "daily": daily, "data_from": start.isoformat(), "data_through": through.isoformat()}
@@ -425,7 +426,7 @@ def metric_data(w: World, t: datetime) -> dict:
     return {"value": w.value(w.followers["newsletter"], t)}
 
 
-# задание (socialdash/jobs.py) -> data его снимка на момент t; расписание — план задания
+# job (socialdash/jobs.py) -> the data of its snapshot at the moment t; the schedule is the job's plan
 SNAPSHOTS = {
     "threads": threads_data, "threads-posts": threads_posts_data,
     "telegram": telegram_data, "telegram-stats": telegram_stats_data,
@@ -437,12 +438,12 @@ SNAPSHOTS = {
 
 
 class DemoError(Exception):
-    """Демо не собрать: текст — для человека."""
+    """The demo cannot be built; the text is for a person."""
 
 
 def run_times(plan: str, first: date, now: datetime) -> list[datetime]:
-    """Моменты прогонов плана с первых суток по now: суточные — в своё время, почасовые — раз в
-    HOURLY_EVERY часа и в последний час перед now."""
+    """The run moments of a plan from the first day to now: daily ones at their time, hourly ones every
+    HOURLY_EVERY hours and in the last hour before now."""
     days = World.span(first, local_day(now))
     if plan in ("daily", "site"):
         clock = DAILY_AT if plan == "daily" else SITE_AT
@@ -454,38 +455,43 @@ def run_times(plan: str, first: date, now: datetime) -> list[datetime]:
     return sorted({t for t in times if t <= now} | {last.astimezone(timezone.utc)})
 
 
-def config_for(folder: Path) -> Config:
-    """Конфиг демо: все источники и одна своя метрика; папки data, out и secrets — внутри folder."""
-    return from_dict(json.loads(json.dumps(RAW_CONFIG)), base=Path(folder))
+def config_for(folder: Path, language: str = i18n.DEFAULT) -> Config:
+    """The demo config: all sources and one custom metric, the data, out and secrets folders inside folder,
+    the page in language."""
+    raw = json.loads(json.dumps(RAW_CONFIG))
+    raw["language"] = language
+    return from_dict(raw, base=Path(folder))
 
 
 def _check_folder(folder: Path) -> None:
-    """Демо пишет только в пустую папку или в свою прежнюю (с меткой MARKER): --out, по ошибке
-    направленный на папку с настоящими снимками, их не затрёт."""
+    """The demo writes only into an empty folder or its own earlier one (with the MARKER): an --out pointed
+    at a folder with real snapshots by mistake does not overwrite them."""
     if folder.exists() and (not folder.is_dir() or (any(folder.iterdir()) and not (folder / MARKER).is_file())):
-        raise DemoError(f"папка {folder} не пуста и не похожа на папку демо — укажите в --out пустую или новую")
+        raise DemoError(f"folder {folder} is not empty and does not look like a demo folder — give --out an empty "
+                        "or a new one")
 
 
-def build(folder: Path, days: int = DAYS, now: datetime | None = None, seed: int = SEED) -> dict:
-    """Снимки за days суток в folder/data и страница в folder/out; возвращает data.json."""
+def build(folder: Path, days: int = DAYS, now: datetime | None = None, seed: int = SEED,
+          language: str = i18n.DEFAULT) -> dict:
+    """Snapshots for `days` days in folder/data and the page in folder/out in `language`; returns data.json."""
     folder = Path(folder).resolve()
     _check_folder(folder)
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
-    config = config_for(folder)
+    config = config_for(folder, language)
     planned = {job.key: job.plan for job in jobs.enabled(config)}
-    if set(planned) != set(SNAPSHOTS):   # демо и список заданий разошлись — страница вышла бы со строками missing
-        raise DemoError(f"демо и задания socialdash/jobs.py расходятся: "
+    if set(planned) != set(SNAPSHOTS):   # the demo and the job list differ: the page would get missing rows
+        raise DemoError(f"the demo and the jobs of socialdash/jobs.py differ: "
                         f"{', '.join(sorted(set(planned) ^ set(SNAPSHOTS)))}")
     first = local_day(now) - timedelta(days=days - 1)
     world = World(random.Random(seed), first, now)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / MARKER).write_text("папка демо: python scripts/demo.py\n", encoding="utf-8")
+    (folder / MARKER).write_text("demo folder: python scripts/demo.py\n", encoding="utf-8")
     config.data_dir.mkdir(parents=True, exist_ok=True)
     status = {}
     for key, make in SNAPSHOTS.items():
         lines = []
         for i, run in enumerate(run_times(planned[key], first, now)):
-            captured = min(now, run + timedelta(seconds=4 + i % 40))     # сборщику нужно несколько секунд
+            captured = min(now, run + timedelta(seconds=4 + i % 40))     # a collector takes a few seconds
             lines.append(json.dumps({"v": 1, "source": key, "captured_at": iso(captured),
                                      "data": make(world, captured), "errors": {}}, ensure_ascii=False))
             status[key] = {"last_ok": iso(captured), "last_error": None, "last_error_at": None}
@@ -499,52 +505,55 @@ def _days(text: str) -> int:
     try:
         value = int(text)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"нужно целое число суток, а не {text!r}") from None
+        raise argparse.ArgumentTypeError(f"expected a whole number of days, got {text!r}") from None
     if not DAYS_MIN <= value <= DAYS_MAX:
-        raise argparse.ArgumentTypeError(f"нужно от {DAYS_MIN} до {DAYS_MAX} суток")
+        raise argparse.ArgumentTypeError(f"expected {DAYS_MIN} to {DAYS_MAX} days")
     return value
 
 
 def _shown(path: Path) -> str:
-    """Путь для подсказки: относительно текущей папки, если он внутри неё, иначе полный."""
+    """A path for the hint: relative to the current folder if it is inside it, otherwise full."""
     try:
         return Path(os.path.relpath(path)).as_posix() if not os.path.relpath(path).startswith("..") else str(path)
-    except ValueError:            # другой диск в Windows
+    except ValueError:            # another drive on Windows
         return str(path)
 
 
 def _python() -> str:
-    """Python для подсказки «откройте страницу»: из .venv, как в остальных подсказках проекта (путь — от текущей
-    папки, иначе полный); .venv ещё нет — демо запущено до установки, как в быстром старте README, — системный."""
+    """Python for the "open the page" hint: from .venv, as in the project's other hints (a path from the
+    current folder, otherwise full); no .venv yet (the demo runs before setup, as in the README quick start):
+    the system one."""
     if not VENV_EXE.is_file():
         return SYSTEM_PYTHON
     try:
         shown = os.path.relpath(VENV_EXE)
-    except ValueError:            # другой диск в Windows
+    except ValueError:            # another drive on Windows
         return str(VENV_EXE)
     return str(VENV_EXE) if shown.startswith("..") else shown
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):   # русский текст в перенаправленный вывод Windows
+    for stream in (sys.stdout, sys.stderr):   # non-ASCII text in redirected output on Windows
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(prog="demo.py", description="Демо-страница на выдуманных данных: "
-                                     "без сети и без ключей.")
+    parser = argparse.ArgumentParser(prog="demo.py", description="A demo page on invented data: "
+                                     "no network and no keys.")
     parser.add_argument("--days", type=_days, default=DAYS, metavar="N",
-                        help=f"сколько суток истории выдумать, {DAYS_MIN}..{DAYS_MAX}, по умолчанию {DAYS}")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT, metavar="ПАПКА",
-                        help="куда положить data/ и out/, по умолчанию demo/ в корне репозитория")
+                        help=f"how many days of history to invent, {DAYS_MIN}..{DAYS_MAX}, default {DAYS}")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT, metavar="FOLDER",
+                        help="where to put data/ and out/, default demo/ at the repository root")
+    parser.add_argument("--language", choices=i18n.languages(), default=i18n.DEFAULT,
+                        help=f"page language, default {i18n.DEFAULT}; the invented content stays English")
     args = parser.parse_args(argv)
     try:
-        data = build(args.out, args.days)
+        data = build(args.out, args.days, language=args.language)
     except DemoError as e:
         print(f"demo.py: {e}", file=sys.stderr)
         return 2
     page = Path(args.out).resolve() / "out"
-    print(f"Демо готово: {len(data['order'])} карточек, история за {args.days} суток.")
-    print(f"Снимки: {_shown(page.parent / 'data')}; страница: {_shown(page)}")
-    print("Откройте страницу:")
+    print(f"Demo ready: {len(data['order'])} cards, {args.days} days of history.")
+    print(f"Snapshots: {_shown(page.parent / 'data')}; page: {_shown(page)}")
+    print("Open the page:")
     print(f"  {_python()} -m http.server -d {_shown(page)} {PORT} --bind 127.0.0.1")
     print(f"  http://127.0.0.1:{PORT}/")
     return 0

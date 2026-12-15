@@ -1,4 +1,4 @@
-/* Дашборд — только тёмная тема: палитра площадок и графиков подобрана под тёмную поверхность. */
+/* Dashboard: dark theme only; the palette of platforms and charts is tuned for a dark surface. */
 :root {
   color-scheme: dark;
   --bg: #0f1115;
@@ -7,13 +7,13 @@
   --grid: #2a2f3a;
   --text: #e6e8ec;
   --text-2: #b3b9c4;
-  /* приглушённый текст стоит и на --surface-2 (подсказка пульса, бейдж «нет снимка»): контраст там ≥ 4,5:1
-     (WCAG 1.4.3, тест считает каждую пару текста и фона) */
+  /* muted text also sits on --surface-2 (the pulse hint, the "no snapshot" badge): the contrast there is ≥ 4.5:1
+     (WCAG 1.4.3; a test checks every pair of text and background) */
   --muted: #8b93a3;
-  --up: #4cd38a;        /* рост — хорошо */
-  --down: #c9a26b;      /* падение — приглушённо, без красного */
-  /* цвет площадки приходит из data.json в --pc элемента; сайт (GA4) — не площадка, его тон здесь,
-     app.js держит то же значение SITE для SVG */
+  --up: #4cd38a;        /* growth is good */
+  --down: #c9a26b;      /* a fall is muted, never red */
+  /* a platform color comes from data.json in the element's --pc; the site (GA4) is not a platform, its tone
+     is here, and app.js keeps the same value as SITE for SVG */
   --site: #45fafc;
   --radius: 12px;
   --gap: 12px;
@@ -49,7 +49,7 @@ a:hover { text-decoration-color: var(--text); }
 .stale-text { color: var(--down); }
 .nodata { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; margin: 0; }
 
-/* ── шапка ─────────────────────────────────────────── */
+/* ── header ────────────────────────────────────────── */
 .top { padding: 16px 0 8px; display: grid; gap: 10px; }
 .top-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
 .status { margin: 0; color: var(--down); overflow-wrap: anywhere; }
@@ -70,10 +70,10 @@ a:hover { text-decoration-color: var(--text); }
   padding: 4px 10px; min-height: 30px;
 }
 .chip[aria-pressed="false"] { border-color: var(--grid); color: var(--muted); }
-.chip[aria-pressed="false"] .dot { background: transparent; border: 1.5px solid var(--muted); }   /* кольцо: border-box — размер тот же */
+.chip[aria-pressed="false"] .dot { background: transparent; border: 1.5px solid var(--muted); }   /* a ring: border-box keeps the size */
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pc, var(--muted)); flex: none; }
 
-/* ── сводка ────────────────────────────────────────── */
+/* ── summary ───────────────────────────────────────── */
 .summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); margin: 8px 0 var(--gap); }
 .tile { background: var(--surface); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
 .tile .label { color: var(--text-2); font-size: 13px; }
@@ -81,7 +81,7 @@ a:hover { text-decoration-color: var(--text); }
 .content-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
 .content-row span { display: inline-flex; align-items: center; gap: 6px; }
 
-/* ── карточки площадок ─────────────────────────────── */
+/* ── platform cards ────────────────────────────────── */
 .cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
 @media (min-width: 640px) {
   .cards, .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -90,29 +90,29 @@ a:hover { text-decoration-color: var(--text); }
   .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-/* вертикальный воздух: поля 18 сверху/снизу и 20 между блоками — при 14 и 10 карточка выглядит тесной */
+/* vertical air: 18 at the top and bottom and 20 between blocks; with 14 and 10 the card looks cramped */
 .card { --pc: var(--muted); background: var(--surface); border-radius: var(--radius); padding: 18px 16px; min-width: 0; display: grid; gap: 20px; align-content: start; }
-/* шапка: слева название и под ним аккаунт + 🔥; справа сверху — переключатель, на свою строку не переносится */
+/* the head: the name on the left with the account and 🔥 under it; the toggle top right, never on its own line */
 .card-head { display: flex; align-items: flex-start; gap: 8px 10px; min-width: 0; }
 .card-id { display: grid; gap: 2px; min-width: 0; }
 .card-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
 .card-title { color: var(--pc); font-weight: 650; font-size: 16px; margin: 0; }
 .card-handle { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-/* переключатель «подписчики | просмотры»: фон темнее карточки, иначе его не видно */
+/* the "followers | views" toggle: a background darker than the card, or it cannot be seen */
 .card-head .seg { margin-left: auto; flex: none; flex-wrap: nowrap; background: var(--bg); }
 .card-head .seg button { font-size: 12px; padding: 3px 10px; min-height: 28px; }
 .aud { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .aud .big { font-size: 30px; }
 .days { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-2); }
-/* у суточного источника строка с подсказкой наведения: откуда «за сутки» и «сутками раньше» */
+/* a daily source has a hover hint on the row: where "last day" and "day before" come from */
 .days[title] { cursor: help; }
 
-/* 🔥 серия дней с постом; сегодня поста ещё нет — приглушена (серия жива до конца дня) */
+/* 🔥 the streak of days with a post; no post yet today: muted (the streak lives until the day ends) */
 .streak { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
 .streak.at-risk { opacity: .55; }
 .streak-off { font-size: 12px; color: var(--muted); white-space: nowrap; }
 
-/* «за период» — колонки «подпись над числом» в строку; не влезли — переносятся, ряд тянется на всю ширину */
+/* "over the period": columns of "label above number" in a row; they wrap when they do not fit */
 .metrics { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .metrics .m { flex: 1 1 auto; min-width: 0; }
 .metrics dt { color: var(--muted); font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; hyphens: auto; }
@@ -123,14 +123,14 @@ a:hover { text-decoration-color: var(--text); }
 .notes { margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .card-foot { color: var(--muted); font-size: 12px; }
 
-/* ── сайт (Google Analytics 4) ───────────────────── */
-/* не площадка: акцент --site (заголовки панелей, полоски долей), цифры и подписи — цветами текста */
+/* ── site (Google Analytics 4) ───────────────────── */
+/* not a platform: the --site accent (panel headings, share bars), numbers and labels in text colors */
 .site { display: grid; gap: var(--gap); min-width: 0; }
 .site .panel { --pc: var(--site); }
 .site-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; color: var(--text-2); overflow-wrap: anywhere; }
-/* плитки: на телефоне по две в ряд, на широком — все в одну строку (auto-fit: пустых колонок справа нет) */
+/* tiles: two per row on a phone, all in one row on a wide screen (auto-fit: no empty columns on the right) */
 .site-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--gap); }
-/* minmax(0, 1fr): колонку плитки не растягивает длинная подпись (сырое имя события из «_» не переносится) */
+/* minmax(0, 1fr): a long label does not stretch the tile column (a raw event name with "_" does not wrap) */
 .kpi { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start; }
 .kpi .label { overflow-wrap: anywhere; }
 .kpi .big { font-size: 26px; }
@@ -140,7 +140,7 @@ a:hover { text-decoration-color: var(--text); }
 @media (min-width: 640px) {
   .site-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.caption.site-cap { margin: 0 0 8px; }   /* .caption объявлен ниже и перебил бы отступ */
+.caption.site-cap { margin: 0 0 8px; }   /* .caption comes later and would override the margin */
 .site-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .site-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; }
 .site-label { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
@@ -148,21 +148,21 @@ a:hover { text-decoration-color: var(--text); }
 .site-bar { grid-column: 1 / -1; position: relative; height: 4px; border-radius: 2px; background: var(--surface-2); }
 .site-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--site); }
 
-/* ── лимит Apify ───────────────────────────────────── */
-/* полоска «потрачено из лимита» */
+/* ── Apify limit ───────────────────────────────────── */
+/* the "limit used" bar */
 .progress { position: relative; height: 6px; border-radius: 3px; background: var(--surface-2); }
 .progress .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--pc); }
-/* не площадка, своего тона нет: заливка нейтральная, у предупреждения — --down плюс значок с текстом */
-/* токены в ряд, на телефоне друг под другом; токен один — на всю ширину (auto-fit: пустой колонки нет) */
+/* not a platform, no tone of its own: a neutral fill; a warning gets --down plus an icon and text */
+/* tokens in a row, stacked on a phone; a single token takes the full width (auto-fit: no empty column) */
 .apify-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--gap); }
 .apify { --pc: var(--text-2); display: grid; gap: 8px; align-content: start; }
 .apify h3 { margin: 0; }
 .apify .share { margin-left: auto; }
 .apify.warn { --pc: var(--down); }
 .apify .caption { margin: 0; }
-.apify .caption.stale-text { color: var(--down); }   /* .caption объявлен ниже и перебил бы цвет */
+.apify .caption.stale-text { color: var(--down); }   /* .caption comes later and would override the color */
 
-/* ── графики ──────────────────────────────────────── */
+/* ── charts ───────────────────────────────────────── */
 .block { margin-top: 24px; min-width: 0; }
 .block-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
 .block-head h2 { margin: 0; }
@@ -175,20 +175,20 @@ a:hover { text-decoration-color: var(--text); }
 .chart svg { display: block; width: 100%; height: auto; max-width: 100%; }
 .chart text { fill: var(--muted); font-size: 11px; font-family: inherit; }
 .chart .grid { stroke: var(--grid); stroke-width: 1; }
-/* наведение на линии: вбок палец водит по графику, вертикальная прокрутка остаётся странице */
+/* hover on lines: a finger moves sideways along the chart, vertical scrolling stays with the page */
 .chart svg.hoverable { touch-action: pan-y; cursor: crosshair; }
 .chart .hover-label {
   fill: var(--text); font-size: 12px; font-weight: 600;
-  paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round;   /* ореол поверх линии */
+  paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round;   /* a halo over the line */
 }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-2); margin-top: 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .key-line { width: 14px; height: 0; border-top: 2px solid var(--pc); flex: none; }
 .key-line.dashed { border-top-style: dashed; }
 .caption { font-size: 12px; color: var(--muted); margin: 6px 0 0; overflow-wrap: anywhere; }
-.panel .caption + h3 { margin-top: 16px; }   /* второй график панели (Threads: постов в неделю) — отдельным блоком */
+.panel .caption + h3 { margin-top: 16px; }   /* the second chart of a panel (Threads: posts per week) as a block of its own */
 
-/* ── посты ─────────────────────────────────────────── */
+/* ── posts ─────────────────────────────────────────── */
 .posts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
 @media (min-width: 900px) {
   .posts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -199,9 +199,9 @@ a:hover { text-decoration-color: var(--text); }
 .post-meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .panel h3 { color: var(--pc, var(--text-2)); }
 
-/* ── здоровье ─────────────────────────────────────── */
+/* ── health ───────────────────────────────────────── */
 .health { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-/* колонка бейджа фиксированной ширины: заголовки идут по одной линии при любом статусе */
+/* a fixed-width badge column: the titles line up whatever the status */
 .health li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 2px 10px; align-items: baseline; }
 .health .badge { font-size: 12px; border-radius: 6px; padding: 1px 7px; background: var(--surface-2); white-space: nowrap; text-align: center; }
 .badge.ok { color: var(--up); }

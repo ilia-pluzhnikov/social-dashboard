@@ -1,27 +1,27 @@
-"""Вход в YouTube: один раз получить refresh_token для сборщика collectors/youtube.py.
+"""YouTube sign-in: get a refresh_token for the collectors/youtube.py collector, once.
 
-    python scripts/youtube_login.py --client ПУТЬ [--out ПУТЬ] [--no-browser]
+    python scripts/youtube_login.py --client PATH [--out PATH] [--no-browser]
 
---client — JSON OAuth-клиента типа «Desktop app» из Google Cloud Console (Credentials → Create
+--client is the JSON of a "Desktop app" OAuth client from Google Cloud Console (Credentials → Create
 credentials → OAuth client ID → Desktop app → Download JSON): {"installed": {"client_id",
-"client_secret", "auth_uri", "token_uri", …}}. --out — куда записать ключи сборщика; по умолчанию
-secrets/youtube.json в корне репозитория.
+"client_secret", "auth_uri", "token_uri", …}}. --out is where to write the collector's keys;
+by default secrets/youtube.json in the repository root.
 
-Как идёт вход (OAuth 2.0 для настольных приложений с адресом возврата на 127.0.0.1 и PKCE):
-1. скрипт поднимает HTTP-сервер на 127.0.0.1 со свободным портом — туда браузер вернётся;
-2. печатает ссылку и пробует открыть её в браузере;
-3. вы входите в аккаунт Google, которому принадлежит канал, и разрешаете доступ на чтение;
-4. браузер возвращается на 127.0.0.1 с одноразовым code; скрипт сверяет state — ответ должен
-   прийти именно на эту попытку входа — и меняет code на токены, предъявляя code_verifier: без
-   него перехваченный code бесполезен;
-5. в --out пишется {"refresh_token", "client_id", "client_secret", "token_uri"} — формат сборщика,
-   с правами 0600 там, где они есть (в Windows файл защищают права папки пользователя).
+How sign-in goes (OAuth 2.0 for desktop apps with a loopback redirect to 127.0.0.1 and PKCE):
+1. the script starts an HTTP server on 127.0.0.1 on a free port, where the browser comes back;
+2. prints the link and tries to open it in the browser;
+3. you sign in to the Google account that owns the channel and allow read access;
+4. the browser comes back to 127.0.0.1 with a one-time code; the script checks state (the answer
+   must belong to this sign-in attempt) and exchanges the code for tokens with code_verifier:
+   without it an intercepted code is useless;
+5. --out gets {"refresh_token", "client_id", "client_secret", "token_uri"}, the collector's format,
+   with mode 0600 where it exists (on Windows the user folder's permissions protect the file).
 
-Права — только чтение: youtube.readonly (канал, видео) и yt-analytics.readonly (отчёт по дням) —
-ровно то, что запрашивает сборщик. Токены и секрет клиента не печатаются. Повторный вход
-перезаписывает файл: так заменяют отозванный или истёкший токен.
+Read-only scopes: youtube.readonly (channel, videos) and yt-analytics.readonly (the daily report),
+exactly what the collector requests. Tokens and the client secret are never printed. Signing in
+again overwrites the file: that is how a revoked or expired token is replaced.
 
-Только стандартная библиотека: вход работает на любом Python 3.11+, до установки зависимостей.
+Standard library only: sign-in works on any Python 3.11+, before the dependencies are installed.
 """
 import argparse
 import base64
@@ -43,32 +43,32 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = ROOT / "secrets" / "youtube.json"
-# сборщику нужен requests — в подсказке Python из .venv, как в подсказках сборщиков
+# the collector needs requests: the hint names the Python from .venv, as the collectors' hints do
 VENV_PYTHON = r".venv\Scripts\python.exe" if os.name == "nt" else ".venv/bin/python"
 SCOPES = ("https://www.googleapis.com/auth/youtube.readonly",
           "https://www.googleapis.com/auth/yt-analytics.readonly")
 CLIENT_FIELDS = ("client_id", "client_secret", "auth_uri", "token_uri")
-CREDS_FIELDS = ("refresh_token", "client_id", "client_secret", "token_uri")   # что читает сборщик
-WAIT_S = 300            # столько ждём возврата из браузера
-TIMEOUT = 30            # секунд на обмен code на токены
-OAUTH_ERROR = re.compile(r"[a-z_]{1,40}")    # код ошибки OAuth: invalid_grant, access_denied…
+CREDS_FIELDS = ("refresh_token", "client_id", "client_secret", "token_uri")   # what the collector reads
+WAIT_S = 300            # how long to wait for the browser to come back
+TIMEOUT = 30            # seconds for exchanging the code for tokens
+OAUTH_ERROR = re.compile(r"[a-z_]{1,40}")    # OAuth error code: invalid_grant, access_denied…
 HINTS = {
-    "access_denied": "доступ не разрешён на экране согласия; если приложение в статусе Testing, "
-                     "добавьте свой адрес Google в Test users",
-    "invalid_client": "клиент не найден или удалён — скачайте JSON клиента заново",
-    "invalid_grant": "code устарел или уже использован — запустите вход ещё раз",
-    "redirect_uri_mismatch": "нужен клиент типа «Desktop app», а не «Web application»",
+    "access_denied": "access was not allowed on the consent screen; if the app is in Testing, "
+                     "add your Google address to Test users",
+    "invalid_client": "the client was not found or was deleted — download the client JSON again",
+    "invalid_grant": "the code is stale or already used — run the sign-in again",
+    "redirect_uri_mismatch": "you need a \"Desktop app\" client, not a \"Web application\" one",
 }
-RELOGIN_TESTING = ("Если приложение на экране согласия в статусе Testing, Google отзовёт этот токен "
-                   "через 7 дней: переведите его в In production (Audience → Publish app).")
-PAGE = ("<!doctype html><meta charset=utf-8><title>Вход в YouTube</title>"
+RELOGIN_TESTING = ("If the app on the consent screen is in Testing, Google revokes this token "
+                   "in 7 days: switch it to In production (Audience → Publish app).")
+PAGE = ("<!doctype html><html lang=en><meta charset=utf-8><title>YouTube sign-in</title>"
         "<p style='font:16px sans-serif;margin:3em'>{}</p>")
-PAGE_OK = "Готово: вход выполнен. Вкладку можно закрыть и вернуться в терминал."
-PAGE_FAIL = "Вход не удался — причина напечатана в терминале."
+PAGE_OK = "Done: you are signed in. You can close this tab and go back to the terminal."
+PAGE_FAIL = "Sign-in failed: the reason is printed in the terminal."
 
 
 class LoginError(Exception):
-    """Отказ с текстом для человека: ни токенов, ни секрета клиента в нём нет."""
+    """A failure with a text for a person: it holds no tokens and no client secret."""
 
 
 def _hint(code: str) -> str:
@@ -76,48 +76,50 @@ def _hint(code: str) -> str:
 
 
 def _oauth_code(value) -> str:
-    """Короткий код ошибки OAuth как есть; всё прочее (описание, тело) — пусто: там бывает лишнее."""
+    """A short OAuth error code as is; anything else (description, body) -> empty: it may hold extras."""
     return value if isinstance(value, str) and OAUTH_ERROR.fullmatch(value) else ""
 
 
 def load_client(path: Path) -> dict:
-    """JSON клиента «Desktop app» -> {client_id, client_secret, auth_uri, token_uri}. Значения в текст
-    ошибки не попадают — только имена полей и тип исключения. Файл читается байтами, как файлы ключей
-    сборщиками: json сам узнаёт UTF-8 с BOM и без, UTF-16 и UTF-32 — так пишут Блокнот и PowerShell 5.1."""
+    """JSON of a "Desktop app" client -> {client_id, client_secret, auth_uri, token_uri}. Values never
+    reach the error text, only field names and the exception type. The file is read as bytes, as the
+    collectors read key files: json itself recognizes UTF-8 with and without BOM, UTF-16 and UTF-32,
+    as Notepad and PowerShell 5.1 write."""
     try:
         raw = json.loads(Path(path).read_bytes())
     except FileNotFoundError:
-        raise LoginError(f"нет файла клиента: {path}") from None
+        raise LoginError(f"no client file: {path}") from None
     except (OSError, ValueError) as e:
-        raise LoginError(f"файл клиента не прочитан: {type(e).__name__}") from None
+        raise LoginError(f"cannot read the client file: {type(e).__name__}") from None
     if not isinstance(raw, dict):
-        raise LoginError("файл клиента — не объект JSON")
+        raise LoginError("the client file is not a JSON object")
     if not isinstance(raw.get("installed"), dict):
-        kind = "«Web application»" if "web" in raw else "неизвестного типа"
-        raise LoginError(f"клиент {kind}: нужен JSON клиента типа «Desktop app» (в нём ключ installed)")
+        kind = "\"Web application\"" if "web" in raw else "unknown"
+        raise LoginError(f"the client type is {kind}: you need the JSON of a \"Desktop app\" client "
+                         "(it has an \"installed\" key)")
     client = raw["installed"]
     missing = [name for name in CLIENT_FIELDS if not isinstance(client.get(name), str) or not client[name]]
     if missing:
-        raise LoginError(f"в файле клиента нет полей: {', '.join(missing)}")
+        raise LoginError(f"missing in the client file: {', '.join(missing)}")
     for name in ("auth_uri", "token_uri"):
-        if not client[name].startswith("https://"):     # секрет клиента уходит на token_uri — только https
-            raise LoginError(f"{name} в файле клиента — не https-адрес")
+        if not client[name].startswith("https://"):     # the client secret goes to token_uri: https only
+            raise LoginError(f"{name} in the client file is not an https address")
     return {name: client[name] for name in CLIENT_FIELDS}
 
 
 def code_challenge(verifier: str) -> str:
-    """PKCE S256: base64url(sha256(verifier)) без «=» на конце."""
+    """PKCE S256: base64url(sha256(verifier)) without the trailing "="."""
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 def new_verifier() -> str:
-    """code_verifier: 86 символов из A–Z, a–z, 0–9, «-», «_» (допустимо 43–128)."""
+    """code_verifier: 86 characters of A–Z, a–z, 0–9, "-", "_" (43–128 allowed)."""
     return secrets.token_urlsafe(64)
 
 
 def auth_url(client: dict, redirect_uri: str, state: str, challenge: str) -> str:
-    """Ссылка на экран согласия Google."""
+    """Link to the Google consent screen."""
     query = urllib.parse.urlencode({
         "client_id": client["client_id"],
         "redirect_uri": redirect_uri,
@@ -126,14 +128,15 @@ def auth_url(client: dict, redirect_uri: str, state: str, challenge: str) -> str
         "state": state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
-        "access_type": "offline",     # без него Google не выдаёт refresh_token
-        "prompt": "consent",          # без него при повторном входе refresh_token не приходит
+        "access_type": "offline",     # without it Google gives no refresh_token
+        "prompt": "consent",          # without it a repeated sign-in gets no refresh_token
     })
     return client["auth_uri"] + ("&" if "?" in client["auth_uri"] else "?") + query
 
 
 def parse_callback(target: str, state: str) -> str:
-    """Путь запроса браузера на адрес возврата -> code. Отказ Google, чужой state или нет code -> LoginError."""
+    """Path of the browser's request to the redirect address -> code. Google's refusal, a foreign state
+    or no code -> LoginError."""
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(target).query)
 
     def first(name: str) -> str:
@@ -141,18 +144,19 @@ def parse_callback(target: str, state: str) -> str:
 
     if first("error"):
         code = _oauth_code(first("error"))
-        raise LoginError(f"Google вернул ошибку {code or 'без кода'}{_hint(code)}")
+        raise LoginError(f"Google returned error {code}{_hint(code)}" if code
+                         else "Google returned an error without a code")
     if not secrets.compare_digest(first("state").encode("utf-8"), state.encode("utf-8")):
-        raise LoginError("state не совпал: ответ пришёл не на эту попытку входа — запустите вход ещё раз")
+        raise LoginError("state mismatch: the answer is not for this sign-in attempt — run the sign-in again")
     if not first("code"):
-        raise LoginError("в ответе Google нет code")
+        raise LoginError("no code in the Google response")
     return first("code")
 
 
 class _Callback(http.server.BaseHTTPRequestHandler):
-    """Принимает возврат из браузера на путь «/»; другие пути (favicon.ico) — 404 без последствий."""
+    """Takes the browser's return on the "/" path; other paths (favicon.ico) get a harmless 404."""
 
-    timeout = 10        # секунд на чтение запроса: зависшее соединение не держит вход
+    timeout = 10        # seconds to read a request: a hung connection does not hold up sign-in
 
     def do_GET(self):
         if urllib.parse.urlsplit(self.path).path != "/":
@@ -172,13 +176,13 @@ class _Callback(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, format, *args):
-        """Молчать: стандартный лог печатает строку запроса, а в ней code."""
+        """Stay silent: the default log prints the request line, and it holds the code."""
 
 
 class CallbackServer(http.server.HTTPServer):
-    """HTTP-сервер на 127.0.0.1 со свободным портом; wait() ждёт один возврат из браузера."""
+    """HTTP server on 127.0.0.1 on a free port; wait() waits for one return from the browser."""
 
-    allow_reuse_address = False     # в Windows SO_REUSEADDR дал бы другой программе занять тот же порт
+    allow_reuse_address = False     # on Windows SO_REUSEADDR would let another program take the same port
 
     def __init__(self, state: str):
         super().__init__(("127.0.0.1", 0), _Callback)
@@ -186,7 +190,7 @@ class CallbackServer(http.server.HTTPServer):
         self.result: str | LoginError | None = None
 
     def server_bind(self):
-        # HTTPServer.server_bind зовёт socket.getfqdn — в некоторых сетях Windows это секунды ожидания DNS
+        # HTTPServer.server_bind calls socket.getfqdn: on some Windows networks that is seconds of waiting for DNS
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
@@ -195,12 +199,12 @@ class CallbackServer(http.server.HTTPServer):
         return f"http://127.0.0.1:{self.server_address[1]}/"
 
     def wait(self, seconds: float) -> str:
-        """code из возврата браузера; отказ в возврате или срок вышел -> LoginError."""
+        """code from the browser's return; a refusal in it or time is up -> LoginError."""
         deadline = time.monotonic() + seconds
         while self.result is None:
             left = deadline - time.monotonic()
             if left <= 0:
-                raise LoginError(f"за {int(seconds)} с браузер не вернулся — запустите вход ещё раз")
+                raise LoginError(f"the browser did not come back within {int(seconds)} s — run the sign-in again")
             self.timeout = min(1.0, left)
             self.handle_request()
         if isinstance(self.result, LoginError):
@@ -209,7 +213,7 @@ class CallbackServer(http.server.HTTPServer):
 
 
 def post_form(url: str, form: dict) -> tuple[int, object]:
-    """POST формы -> (HTTP-код, JSON-тело | None). Тело ответа с ошибкой тоже читается: в нём код OAuth."""
+    """POST of a form -> (HTTP code, JSON body | None). An error response body is read too: it holds the OAuth code."""
     request = urllib.request.Request(url, data=urllib.parse.urlencode(form).encode("ascii"),
                                      headers={"Content-Type": "application/x-www-form-urlencoded",
                                               "Accept": "application/json"})
@@ -218,8 +222,8 @@ def post_form(url: str, form: dict) -> tuple[int, object]:
             status, raw = resp.status, resp.read()
     except urllib.error.HTTPError as e:
         status, raw = e.code, e.read()
-    except OSError as e:            # нет сети, DNS, таймаут; URLError — тоже OSError
-        raise LoginError(f"обмен code на токены не удался: {type(e).__name__}") from None
+    except OSError as e:            # no network, DNS, timeout; URLError is an OSError too
+        raise LoginError(f"exchanging the code for tokens failed: {type(e).__name__}") from None
     try:
         return status, json.loads(raw.decode("utf-8"))
     except ValueError:
@@ -227,45 +231,46 @@ def post_form(url: str, form: dict) -> tuple[int, object]:
 
 
 def exchange(client: dict, code: str, verifier: str, redirect_uri: str, post=None) -> dict:
-    """code -> ответ token-эндпоинта с refresh_token. Нет refresh_token или выдан не весь доступ -> LoginError.
-    post по умолчанию — post_form, взятый в момент вызова: так его подменяют тесты."""
+    """code -> the token endpoint response with refresh_token. No refresh_token or not all access granted ->
+    LoginError. post defaults to post_form, taken at call time: that is how tests replace it."""
     status, payload = (post or post_form)(client["token_uri"], {
         "grant_type": "authorization_code",
         "code": code,
-        "redirect_uri": redirect_uri,          # тот же, что в ссылке: Google сверяет
+        "redirect_uri": redirect_uri,          # the same as in the link: Google compares them
         "client_id": client["client_id"],
         "client_secret": client["client_secret"],
         "code_verifier": verifier,
     })
     if status != 200:
         error = _oauth_code(payload.get("error") if isinstance(payload, dict) else None)
-        raise LoginError(f"обмен code на токены: HTTP {status}" + (f": {error}" if error else "") + _hint(error))
+        raise LoginError(f"exchanging the code for tokens: HTTP {status}" + (f": {error}" if error else "")
+                         + _hint(error))
     if not isinstance(payload, dict):
-        raise LoginError("обмен code на токены: ответ — не объект JSON")
+        raise LoginError("exchanging the code for tokens: the response is not a JSON object")
     refresh = payload.get("refresh_token")
     if not isinstance(refresh, str) or not refresh:
-        raise LoginError("в ответе Google нет refresh_token. Его выдают только при access_type=offline и "
-                         "prompt=consent — скрипт их передаёт; если не помогло, отзовите доступ приложения "
-                         "на https://myaccount.google.com/permissions и войдите снова")
+        raise LoginError("no refresh_token in the Google response. Google gives it only with access_type=offline "
+                         "and prompt=consent, and the script sends both; if that did not help, revoke the app's "
+                         "access at https://myaccount.google.com/permissions and sign in again")
     granted = payload.get("scope")
     if isinstance(granted, str):
-        # на экране согласия Google даёт снять галочки: без Analytics карточка останется без просмотров по дням
+        # Google lets you untick boxes on the consent screen: without Analytics the card has no daily views
         lacking = [scope.rsplit("/", 1)[-1] for scope in SCOPES if scope not in granted.split()]
         if lacking:
-            raise LoginError(f"выдан не весь доступ, нет: {', '.join(lacking)} — войдите снова "
-                             "и отметьте все пункты на экране согласия")
+            raise LoginError(f"not all access was granted, missing: {', '.join(lacking)} — sign in again "
+                             "and tick every box on the consent screen")
     return payload
 
 
 def creds_for(client: dict, tokens: dict) -> dict:
-    """Файл ключей сборщика: refresh_token и клиент, которым его меняют на access-токен."""
+    """The collector's key file: refresh_token and the client that exchanges it for an access token."""
     return {"refresh_token": tokens["refresh_token"], "client_id": client["client_id"],
             "client_secret": client["client_secret"], "token_uri": client["token_uri"]}
 
 
 def write_creds(path: Path, creds: dict) -> None:
-    """Файл ключей атомарно: tmp рядом (mkstemp создаёт его с правами 0600) и os.replace —
-    оборванная запись не оставит полфайла вместо рабочего токена."""
+    """The key file, atomically: a tmp file next to it (mkstemp creates it with mode 0600) and os.replace,
+    so an interrupted write never leaves half a file in place of a working token."""
     path = Path(path)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
@@ -288,7 +293,8 @@ def open_browser(url: str) -> bool:
 
 
 def _utf8_output() -> None:
-    """Русский текст в перенаправленный вывод Windows: без этого кодировка консоли роняет print."""
+    """Non-ASCII text (paths, the user's folder name) in redirected Windows output: without this the
+    console encoding breaks print."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -299,13 +305,14 @@ def _utf8_output() -> None:
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="youtube_login.py",
-        description="Вход в YouTube: refresh_token с правами на чтение для collectors/youtube.py.")
-    parser.add_argument("--client", required=True, metavar="ПУТЬ",
-                        help="JSON клиента типа «Desktop app» из Google Cloud Console")
-    parser.add_argument("--out", default=str(DEFAULT_OUT), metavar="ПУТЬ",
-                        help="куда записать ключи сборщика (по умолчанию secrets/youtube.json в корне репозитория)")
+        description="YouTube sign-in: a read-only refresh_token for collectors/youtube.py.")
+    parser.add_argument("--client", required=True, metavar="PATH",
+                        help="JSON of a \"Desktop app\" client from Google Cloud Console")
+    parser.add_argument("--out", default=str(DEFAULT_OUT), metavar="PATH",
+                        help="where to write the collector's keys (default: secrets/youtube.json "
+                             "in the repository root)")
     parser.add_argument("--no-browser", action="store_true",
-                        help="не открывать браузер, только напечатать ссылку")
+                        help="do not open the browser, only print the link")
     return parser.parse_args(argv)
 
 
@@ -313,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     _utf8_output()
     try:
         args = parse_args(argv)
-    except SystemExit as e:             # argparse: неверные аргументы -> 2 и usage в stderr, --help -> 0
+    except SystemExit as e:             # argparse: bad arguments -> 2 and usage on stderr, --help -> 0
         return e.code if isinstance(e.code, int) else 2
     out = Path(args.out)
     try:
@@ -322,28 +329,29 @@ def main(argv: list[str] | None = None) -> int:
         with CallbackServer(state) as server:
             redirect_uri = server.redirect_uri
             url = auth_url(client, redirect_uri, state, code_challenge(verifier))
-            print("Откройте ссылку, войдите в аккаунт Google, которому принадлежит канал, "
-                  "и разрешите доступ на чтение:", flush=True)
+            print("Open the link, sign in to the Google account that owns the channel "
+                  "and allow read access:", flush=True)
             print(url, flush=True)
             if not args.no_browser and not open_browser(url):
-                print("Браузер не открылся — откройте ссылку вручную на этом же компьютере.", flush=True)
-            print(f"Жду возврата из браузера (до {WAIT_S // 60} мин)…", flush=True)
+                print("The browser did not open: open the link by hand on this computer.", flush=True)
+            print(f"Waiting for the browser to come back (up to {WAIT_S // 60} min)…", flush=True)
             code = server.wait(WAIT_S)
         tokens = exchange(client, code, verifier, redirect_uri)
         write_creds(out, creds_for(client, tokens))
     except LoginError as e:
         print(f"youtube_login: {e}", file=sys.stderr)
         return 1
-    except OSError as e:                # порт не открылся, файл не записался
-        print(f"youtube_login: {type(e).__name__}: {e.strerror or 'ошибка ввода-вывода'}", file=sys.stderr)
+    except OSError as e:                # the port did not open, the file was not written
+        print(f"youtube_login: {type(e).__name__}: {e.strerror or 'I/O error'}", file=sys.stderr)
         return 1
-    print(f"Готово: ключи записаны в {out}")
+    print(f"Done: keys written to {out}")
     lifetime = tokens.get("refresh_token_expires_in")
     if isinstance(lifetime, int) and not isinstance(lifetime, bool) and lifetime > 0:
-        print(f"Внимание: Google выдал refresh_token на {max(1, lifetime // 86400)} дн.; по истечении "
-              "сборщик получит invalid_grant и вход придётся повторить.")
+        days = max(1, lifetime // 86400)
+        print(f"Warning: Google issued the refresh_token for {days} day{'' if days == 1 else 's'}; after that "
+              "the collector gets invalid_grant and you have to sign in again.")
     print(RELOGIN_TESTING)
-    print(f"Проверка: {VENV_PYTHON} collectors/youtube.py --creds \"{out}\"")
+    print(f"Check: {VENV_PYTHON} collectors/youtube.py --creds \"{out}\"")
     return 0
 
 

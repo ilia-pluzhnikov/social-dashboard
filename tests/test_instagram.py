@@ -31,14 +31,14 @@ def test_followers_without_history_gives_no_delta(ctx_ig):
 
 def test_reach_is_labelled_organic_plus_ads(ctx_ig):
     c = instagram.card(ctx_ig, instagram.followers_daily(ctx_ig))
-    assert "охват (органика + реклама)" in c["notes"]
-    assert c["pulse"]["hint"] == "органика + реклама"
+    assert "reach (organic + paid)" in c["notes"]
+    assert c["pulse"]["hint"] == "organic + paid"
 
 def test_stories_dedup_across_snapshots(ctx_ig):
     assert sum(instagram.stories_by_week(ctx_ig).values()) == 3
 
 
-# --- блок ---
+# --- block ---
 
 def _m(label, value, hint=None):
     return {"label": label, "value": value, "hint": hint}
@@ -50,38 +50,40 @@ def _empty_ctx(tmp_path, sources=None):
 
 
 def _fixture_daily() -> dict:
-    """data последнего снимка instagram-daily из фикстуры (все части на месте)."""
+    """data of the last instagram-daily snapshot of the fixture (every part in place)."""
     lines = (FIXTURES / "instagram" / "instagram-daily.jsonl").read_text(encoding="utf-8").splitlines()
     return json.loads(lines[-1])["data"]
 
 
 NO_PARTS = {"reach_daily": None, "totals": {w: None for w in blocks.WINDOWS}, "follows": None, "media": None,
             "latest_insights": None, "stories": None, "token": None}
-# первый снимок со сторис — 18.10 09:00 UTC, он видит сутки назад: сторис известны с 17.10 16:00 своих суток,
-# и ни одно окно ими ещё не покрыто — у каждого «—», а не 3 сторис за двое суток под подписью окна
-STORIES_UNKNOWN = {w: _m("сторис", None, f"считаются с 17.10 — окно длиннее, за {w} дней будут {ready}")
-                   for w, ready in (("7", "24.10"), ("30", "16.11"), ("90", "15.01"))}
-REACH_90 = _m("охват", None, "Meta отдаёт его за окно не длиннее 30 дней, а уникальные аккаунты из кусков не сложить")
+# the first snapshot with stories is 18 Oct 09:00 UTC and sees one day back: stories are known from 17 Oct 16:00
+# local time, and no window is covered yet: each shows "—", not 3 stories of two days under the window's label
+STORIES_UNKNOWN = {w: _m("stories", None,
+                         f"counted since 17 Oct, the window is longer; the {w}-day window fills up on {ready}")
+                   for w, ready in (("7", "24 Oct"), ("30", "16 Nov"), ("90", "15 Jan"))}
+REACH_90 = _m("reach", None,
+              "Meta reports it for windows of up to 30 days, and unique accounts cannot be added up across pieces")
 
 
 def test_card_values(ctx_ig):
     c = instagram.card(ctx_ig, instagram.followers_daily(ctx_ig))
     assert (c["title"], c["handle"], c["audience"]) == ("Instagram", "@example_user", 1234)
     assert c["delta"] == {"7": None, "30": None, "90": None}
-    # свой ряд подписчиков — с 19.10: прирост за 7 дней будет 26.10
-    assert c["period"]["7"] == [_m("прирост", None, "история копится с 19.10, за 7 дней будет 26.10"),
-                                _m("просмотры", 5400), _m("взаимодействия", 210), STORIES_UNKNOWN["7"]]
-    # своей истории на 30 суток нет — прирост из follows − unfollows Instagram
-    assert c["period"]["30"] == [_m("прирост", 40 - 12, "по данным Instagram"), _m("просмотры", 21000),
-                                 _m("взаимодействия", 900), STORIES_UNKNOWN["30"]]
-    # 90: просмотры и взаимодействия — сумма сборщика по кускам; подписок за 90 Instagram не отдаёт,
-    # свой ряд — с 19.10; охвата за 90 нет вовсе — строка с причиной, а не 30-дневное число
+    # our follower series starts 19 Oct: the 7-day growth arrives on 26 Oct
+    assert c["period"]["7"] == [_m("growth", None, "history starts 19 Oct, the 7-day window fills up on 26 Oct"),
+                                _m("views", 5400), _m("interactions", 210), STORIES_UNKNOWN["7"]]
+    # no 30 days of own history: growth from Instagram's follows − unfollows
+    assert c["period"]["30"] == [_m("growth", 40 - 12, "according to Instagram"), _m("views", 21000),
+                                 _m("interactions", 900), STORIES_UNKNOWN["30"]]
+    # 90: views and interactions are the collector's sum of pieces; Instagram gives no follows for 90,
+    # our series starts 19 Oct; no reach for 90 at all: a row with the reason, not a 30-day figure
     assert c["period"]["90"] == [
-        _m("прирост", None,
-           "Instagram отдаёт подписки только за 30 дней; история копится с 19.10, за 90 дней будет 17.01"),
-        _m("просмотры", 58000), _m("взаимодействия", 2450), STORIES_UNKNOWN["90"], REACH_90]
-    assert c["pulse"] == _m("охват, 7 дней", 3100, "органика + реклама")
-    assert c["notes"] == ["охват (органика + реклама)"]                  # токен до 20.12 — далеко
+        _m("growth", None, "Instagram reports follows for the last 30 days only; "
+                           "history starts 19 Oct, the 90-day window fills up on 17 Jan"),
+        _m("views", 58000), _m("interactions", 2450), STORIES_UNKNOWN["90"], REACH_90]
+    assert c["pulse"] == _m("reach, 7 days", 3100, "organic + paid")
+    assert c["notes"] == ["reach (organic + paid)"]                  # token until 20 Dec: far away
     assert c["days_since_post"] == 1 and c["captured_at"] == "2026-10-19T11:30:04+00:00"
 
 
@@ -93,40 +95,40 @@ def test_card_windows_are_page_windows(ctx_ig):
 
 
 def test_collector_windows_mirror_page_windows():
-    # сборщик пакет не импортирует — своя копия окон должна совпадать с blocks.WINDOWS
+    # the collector does not import the package: its own copy of the windows must equal blocks.WINDOWS
     assert tuple(str(w) for w in ig.WINDOWS) == blocks.WINDOWS
 
 
 def test_block_media_limit_mirrors_collector():
-    # блок не импортирует сборщик — порог обрезанного списка публикаций в нём своей копией
+    # the block does not import the collector: it keeps its own copy of the cut-list threshold
     assert instagram.MEDIA_LIMIT == ig.MEDIA_LIMIT
 
 
 def _media(n: int, newest: datetime = datetime(2026, 10, 18, 17, 30, tzinfo=timezone.utc)) -> list[dict]:
-    """n публикаций раз в сутки, самая новая — newest (по умолчанию 00:30 пн 19.10 своих суток), новые первыми."""
+    """n posts once a day, the newest at newest (00:30 Mon 19 Oct local time by default), newest first."""
     return [{"id": str(i), "timestamp": (newest - timedelta(days=i)).strftime("%Y-%m-%dT%H:%M:%S+0000"),
              "like_count": 1, "comments_count": 0} for i in range(n)]
 
 
 def test_posts_since_marks_list_cut_by_collector(tmp_path):
     ctx = _empty_ctx(tmp_path)
-    assert instagram.posts_since(ctx) is None                                    # media нет ни в одном снимке
+    assert instagram.posts_since(ctx) is None                                    # media in no snapshot
     append_snapshot(ctx, "instagram-daily", (NOW - timedelta(hours=2)).isoformat(), {"media": _media(49)})
-    assert instagram.posts_since(dataclasses.replace(ctx)) is None               # меньше 50 — список полный
-    # ровно 50 — сборщик обрезал список: самая старая — 30.08 17:30 UTC, это уже пн 31.08 своих суток (W36)
+    assert instagram.posts_since(dataclasses.replace(ctx)) is None               # under 50: the list is complete
+    # exactly 50: the collector cut the list; the oldest is 30 Aug 17:30 UTC, already Mon 31 Aug local time (W36)
     append_snapshot(ctx, "instagram-daily", (NOW - timedelta(hours=1)).isoformat(), {"media": _media(50)})
     assert instagram.posts_since(dataclasses.replace(ctx)) == "2026-W36"
-    # свежий снимок без media — граница из того же снимка, что и публикации (фолбэк не старше 48 ч)
+    # a fresh snapshot without media: the boundary comes from the same snapshot as the posts (fallback ≤ 48 h)
     append_snapshot(ctx, "instagram-daily", NOW.isoformat(), NO_PARTS, errors={"media": "ReadTimeout"})
     ctx = dataclasses.replace(ctx)
     assert instagram.posts_since(ctx) == "2026-W36" and len(instagram.post_times(ctx)) == 50
-    # самая новая — 00:30 вс 18.10 своих суток: самая старая — вс 30.08, это ещё W35
+    # the newest is 00:30 Sun 18 Oct local time: the oldest is Sun 30 Aug, still W35
     sunday = datetime(2026, 10, 17, 17, 30, tzinfo=timezone.utc)
     append_snapshot(ctx, "instagram-daily", NOW.isoformat(), {"media": _media(50, sunday)})
     assert instagram.posts_since(dataclasses.replace(ctx)) == "2026-W35"
-    # у самой старой неразборчивая дата: список всё равно обрезан, граница — по самой старой разборчивой (пн 31.08)
+    # the oldest has an unparsable date: the list is still cut, the boundary is the oldest parsable one (Mon 31 Aug)
     rows = _media(50, sunday)
-    rows[-1]["timestamp"] = "кривая"
+    rows[-1]["timestamp"] = "garbled"
     append_snapshot(ctx, "instagram-daily", NOW.isoformat(), {"media": rows})
     assert instagram.posts_since(dataclasses.replace(ctx)) == "2026-W36"
 
@@ -134,68 +136,72 @@ def test_posts_since_marks_list_cut_by_collector(tmp_path):
 def test_own_delta_wins_over_follows(ctx_ig):
     daily = {"2026-09-19": 1200, **instagram.followers_daily(ctx_ig)}
     c = instagram.card(ctx_ig, daily)
-    assert c["period"]["30"][0] == _m("прирост", 34) and c["delta"]["30"] == 34
+    assert c["period"]["30"][0] == _m("growth", 34) and c["delta"]["30"] == 34
 
 
 def test_growth_90_comes_from_own_series_once_it_covers_the_window(ctx_ig):
-    # ряд подписчиков начат 01.08: окно 90 наполнится 30.10 — пока подсказка с этой датой
+    # the follower series starts 1 Aug: the 90-day window fills up on 30 Oct, until then a hint with that date
     young = {"2026-08-01": 1100, **instagram.followers_daily(ctx_ig)}
     assert instagram.card(ctx_ig, young)["period"]["90"][0] == _m(
-        "прирост", None, "Instagram отдаёт подписки только за 30 дней; история копится с 01.08, за 90 дней будет 30.10")
-    # точка на 90 суток раньше сегодня есть — прирост свой, без подсказки; follows за 30 суток в окно 90 не идёт
+        "growth", None, "Instagram reports follows for the last 30 days only; "
+                        "history starts 1 Aug, the 90-day window fills up on 30 Oct")
+    # there is a point 90 days before today: own growth, no hint; 30-day follows do not go into the 90 window
     covered = {"2026-07-21": 1100, **instagram.followers_daily(ctx_ig)}
     c = instagram.card(ctx_ig, covered)
-    assert c["delta"]["90"] == 134 and c["period"]["90"][0] == _m("прирост", 134)
+    assert c["delta"]["90"] == 134 and c["period"]["90"][0] == _m("growth", 134)
 
 
-NO_FOLLOWS_90 = "Instagram отдаёт подписки только за 30 дней"
+NO_FOLLOWS_90 = "Instagram reports follows for the last 30 days only"
 
 
 @pytest.mark.parametrize("daily, hints", [
-    # ряд с 01.09, а снимка за 12.10 нет (машина не собирала): прирост 7 дней неизвестен не из-за короткой истории
+    # the series starts 1 Sep, but there is no snapshot on 12 Oct (the machine did not collect): the 7-day
+    # growth is unknown for a reason other than short history
     ({"2026-09-01": 1000, "2026-10-11": 1100, "2026-10-13": 1110, "2026-10-19": 1234},
-     {"7": "нет снимка за 12.10", "90": f"{NO_FOLLOWS_90}; история копится с 01.09, за 90 дней будет 30.11"}),
-    # ряд устарел — ни сегодняшней, ни вчерашней точки; за 30 — подписки Instagram
+     {"7": "no snapshot on 12 Oct",
+      "90": f"{NO_FOLLOWS_90}; history starts 1 Sep, the 90-day window fills up on 30 Nov"}),
+    # a stale series: no point today or yesterday; for 30, Instagram's follows
     ({"2026-07-01": 900, "2026-10-15": 1200},
-     {"7": "последний снимок — 15.10", "90": f"{NO_FOLLOWS_90}; последний снимок — 15.10"}),
-    # сегодняшнего снимка ещё нет — окна кончаются вчера: первая точка ряда станет началом окна 90 сегодня,
-    # а у окна 7 на его первый день, 11.10, снимка нет
+     {"7": "last snapshot: 15 Oct", "90": f"{NO_FOLLOWS_90}; last snapshot: 15 Oct"}),
+    # no snapshot today yet, so the windows end yesterday: the series' first point becomes the start of the
+    # 90-day window today, and the 7-day window has no snapshot on its first day, 11 Oct
     ({"2026-07-21": 1000, "2026-10-18": 1200},
-     {"7": "нет снимка за 11.10", "90": f"{NO_FOLLOWS_90}; история копится с 21.07, за 90 дней будет 19.10"}),
+     {"7": "no snapshot on 11 Oct",
+      "90": f"{NO_FOLLOWS_90}; history starts 21 Jul, the 90-day window fills up on 19 Oct"}),
     ({f"2026-10-{d}": 1200 + int(d) for d in ("12", "13", "14", "15", "16", "17", "18")},
-     {"7": "история копится с 12.10, за 7 дней будет 19.10",
-      "90": f"{NO_FOLLOWS_90}; история копится с 12.10, за 90 дней будет 10.01"}),
-    ({}, {"7": None, "90": NO_FOLLOWS_90}),                     # ряда нет вовсе — причины не знаем
+     {"7": "history starts 12 Oct, the 7-day window fills up on 19 Oct",
+      "90": f"{NO_FOLLOWS_90}; history starts 12 Oct, the 90-day window fills up on 10 Jan"}),
+    ({}, {"7": None, "90": NO_FOLLOWS_90}),                     # no series at all: the reason is unknown
 ])
 def test_unknown_growth_says_why(ctx_ig, daily, hints):
-    """Прирост — ровно за окно (series.delta): нет его — подсказка с причиной. Ряд короче окна — когда окно
-    наполнится (считая от последнего дня окон: без сегодняшнего снимка — вчера), иначе — пропуск на первый день
-    окна или устаревший ряд (blocks.delta_gap)."""
+    """Growth covers exactly the window (series.delta): without it, a hint with the reason. A series shorter
+    than the window: when the window fills up (counted from the windows' last day: yesterday without today's
+    snapshot); otherwise a gap on the window's first day or a stale series (blocks.delta_gap)."""
     c = instagram.card(ctx_ig, daily)
-    assert {w: c["period"][w][0] for w in ("7", "90")} == {w: _m("прирост", None, hint) for w, hint in hints.items()}
-    assert c["period"]["30"][0] == _m("прирост", 28, "по данным Instagram")
+    assert {w: c["period"][w][0] for w in ("7", "90")} == {w: _m("growth", None, hint) for w, hint in hints.items()}
+    assert c["period"]["30"][0] == _m("growth", 28, "according to Instagram")
 
 
 def test_old_snapshot_without_window_90_gives_none(tmp_path):
-    """Снимок, снятый до окна 90 (первая строка фикстуры), totals["90"] не несёт: 7 и 30 — как были,
-    в 90 — None, а не исключение и не 30-дневное число."""
+    """A snapshot taken before the 90-day window existed (the fixture's first line) has no totals["90"]: 7 and
+    30 stay as they were, 90 is None, not an exception and not a 30-day figure."""
     ctx = _empty_ctx(tmp_path)
     first = (FIXTURES / "instagram" / "instagram-daily.jsonl").read_text(encoding="utf-8").splitlines()[0]
     (ctx.data_dir / "instagram-daily.jsonl").write_text(first + "\n", encoding="utf-8")
     c = instagram.card(ctx, {})
     assert "90" not in json.loads(first)["data"]["totals"] and "error" not in c
     values = {w: {m["label"]: m["value"] for m in c["period"][w]} for w in blocks.WINDOWS}
-    assert (values["7"]["просмотры"], values["30"]["просмотры"], values["90"]["просмотры"]) == (5000, 20500, None)
-    assert values["90"]["взаимодействия"] is None and values["90"]["охват"] is None
+    assert (values["7"]["views"], values["30"]["views"], values["90"]["views"]) == (5000, 20500, None)
+    assert values["90"]["interactions"] is None and values["90"]["reach"] is None
     assert c["views"]["total"] == {"7": 2900, "30": 11800, "90": None}
 
 
 def test_handle_comes_from_latest_snapshot_with_username(ctx_ig):
     assert instagram.card(ctx_ig, {})["handle"] == "@example_user"
-    # переименовали аккаунт — хендл следует за свежим снимком; снимок без имени его не стирает
+    # the account was renamed: the handle follows the fresh snapshot; a snapshot without a name does not erase it
     append_snapshot(ctx_ig, "instagram", "2026-10-19T12:00:00+00:00", {"followers": 1235, "username": "@renamed_user"})
     append_snapshot(ctx_ig, "instagram", "2026-10-19T12:10:00+00:00", {"followers": 1235, "username": None},
-                    errors={"profile": "нет поля username"})
+                    errors={"profile": "missing field username"})
     assert instagram.card(dataclasses.replace(ctx_ig), {})["handle"] == "@renamed_user"
 
 
@@ -203,27 +209,27 @@ def test_handle_comes_from_latest_snapshot_with_username(ctx_ig):
                                              ("  ", ""), (None, ""), (42, "")])
 def test_handle_falls_back_to_setting_then_empty(tmp_path, setting, handle):
     ctx = _empty_ctx(tmp_path, sources={"instagram": {} if setting is None else {"handle": setting}})
-    append_snapshot(ctx, "instagram", NOW.isoformat(), {"followers": 10, "media_count": 1})   # старый снимок без имени
+    append_snapshot(ctx, "instagram", NOW.isoformat(), {"followers": 10, "media_count": 1})   # an old snapshot without a name
     assert instagram.card(ctx, instagram.followers_daily(ctx))["handle"] == handle
 
 
 def test_reach_series_union_latest_wins_and_covers_90_calendar_days(ctx_ig):
     assert instagram.reach_series(ctx_ig) == [["2026-10-14", 100], ["2026-10-15", 120],
-                                              ["2026-10-16", 95], ["2026-10-17", 130]]   # 16.10: последний снимок
-    # снимок с охватом с 01.06 по 08.10 (так копит история или --backfill-days): в ряд идут ровно 90
-    # календарных суток по сегодня — с 22.07; старше — за самым длинным окном страницы
+                                              ["2026-10-16", 95], ["2026-10-17", 130]]   # 16 Oct: the last snapshot
+    # a snapshot with reach from 1 Jun to 8 Oct (as history builds up, or --backfill-days): the series gets
+    # exactly 90 calendar days up to today, from 22 Jul; older days lie beyond the page's longest window
     days = {(date(2026, 6, 1) + timedelta(days=i)).isoformat(): i for i in range(130)}
     append_snapshot(ctx_ig, "instagram-daily", "2026-10-19T12:00:00+00:00",
-                    {"reach_daily": {**days, "вчера": 5, "2026-10-18": None, "2026-10-19": True}})
-    s = instagram.reach_series(dataclasses.replace(ctx_ig))                 # копия: Ctx кэширует снимки
+                    {"reach_daily": {**days, "yesterday": 5, "2026-10-18": None, "2026-10-19": True}})
+    s = instagram.reach_series(dataclasses.replace(ctx_ig))                 # a copy: Ctx caches snapshots
     assert s[0] == ["2026-07-22", 51] and s[-1] == ["2026-10-17", 130]
-    assert len(s) == 79 + 4                                                 # 22.07–08.10 и 14.10–17.10: пропуски не дорисованы
+    assert len(s) == 79 + 4                                                 # 22 Jul–8 Oct and 14–17 Oct: gaps are not filled in
     assert [d for d, _ in s] == sorted(d for d, _ in s)
 
 
 def test_first_daily_snapshot_fills_reach_for_the_longest_window(tmp_path):
-    """Подключили Instagram: первый же суточный снимок по умолчанию несёт охват по дням за 90 суток —
-    линия окна 90 заполнена сразу, а не через три месяца накопления."""
+    """Instagram just connected: by default the very first daily snapshot carries 90 days of daily reach,
+    so the 90-day line is full at once, not after three months of collecting."""
     graph = FakeGraph()
     data, errors = ig.collect_daily(lambda path, params: graph.get(f"{BASE}/{path}", params).json(),
                                     IG, TOKEN, ig.parse_args(["daily", "--creds", "x"]).backfill_days, NOW, UTC7)
@@ -233,9 +239,9 @@ def test_first_daily_snapshot_fills_reach_for_the_longest_window(tmp_path):
     assert errors == {} and len(s) == blocks.SPARK_DAYS
     assert (s[0][0], s[-1][0]) == ("2026-07-22", "2026-10-19")
     v = instagram.card(ctx, {})["views"]
-    # линия карточки кончается вчера (сегодняшний день неполный): её первый день, 21.07, — за краем выгрузки
+    # the card's line ends yesterday (today is partial): its first day, 21 Jul, lies beyond the fetched range
     assert sum(value is not None for _, value in v["spark"]) == blocks.SPARK_DAYS - 1
-    assert v["total"]["90"] is None                                       # уникальный охват за 90 Meta не отдаёт
+    assert v["total"]["90"] is None                                       # Meta gives no unique reach for 90
 
 
 def test_recent_posts_first_post_takes_latest_insights(ctx_ig):
@@ -243,168 +249,169 @@ def test_recent_posts_first_post_takes_latest_insights(ctx_ig):
     assert [p["date"] for p in posts] == ["2026-10-18T10:00:00+00:00", "2026-10-15T08:00:00+00:00",
                                           "2026-10-02T08:00:00+00:00"]      # +0000 -> +00:00 (Safari)
     first, second = posts[0], posts[1]
-    assert first["text"] == "Пример поста 3"
+    assert first["text"] == "Example post 3"
     assert first["url"] == "https://www.instagram.com/reel/EXAMPLE303/"
-    assert first["metrics"] == [_m("охват", 900), _m("просмотры", 1500), _m("лайки", 60),
-                                _m("комментарии", 4), _m("репосты", 7), _m("сохранения", 11)]
-    assert second["text"] == "" and second["metrics"] == [_m("лайки", 35), _m("комментарии", 2)]
+    assert first["metrics"] == [_m("reach", 900), _m("views", 1500), _m("likes", 60),
+                                _m("comments", 4), _m("reposts", 7), _m("saves", 11)]
+    assert second["text"] == "" and second["metrics"] == [_m("likes", 35), _m("comments", 2)]
     assert len(instagram.recent_posts(ctx_ig, n=2)) == 2
 
 
 def test_first_post_keeps_counts_when_insights_are_for_another_post(ctx_ig):
-    # свежий снимок без инсайтов: фолбэк берёт инсайты прошлого снимка — они про другой пост
+    # a fresh snapshot without insights: the fallback takes the previous snapshot's insights, about another post
     append_snapshot(ctx_ig, "instagram-daily", "2026-10-19T12:00:00+00:00", {**_fixture_daily(), "media": [
         {"id": "18000000000000304", "timestamp": "2026-10-19T09:00:00+0000", "media_product_type": "REELS",
-         "like_count": 7, "comments_count": 1, "caption": "Пример поста 4", "permalink": None}],
+         "like_count": 7, "comments_count": 1, "caption": "Example post 4", "permalink": None}],
         "latest_insights": None}, errors={"latest_insights": "ReadTimeout"})
     [post] = instagram.recent_posts(dataclasses.replace(ctx_ig))
-    assert post["metrics"] == [_m("лайки", 7), _m("комментарии", 1)] and post["url"] is None
+    assert post["metrics"] == [_m("likes", 7), _m("comments", 1)] and post["url"] is None
 
 
 def test_recent_posts_survive_failing_insights(ctx_ig, monkeypatch, capsys):
     def boom(*_):
-        raise KeyError("сломано")
+        raise KeyError("broken")
     monkeypatch.setattr(instagram, "_dict_part", boom)
     posts = instagram.recent_posts(ctx_ig)
-    assert len(posts) == 3 and posts[0]["metrics"] == [_m("лайки", 60), _m("комментарии", 4)]
+    assert len(posts) == 3 and posts[0]["metrics"] == [_m("likes", 60), _m("comments", 4)]
     assert "KeyError" in capsys.readouterr().err
 
 
 def test_recent_posts_skip_unparsable_dates_and_missing_metrics(tmp_path):
     ctx = _empty_ctx(tmp_path)
     append_snapshot(ctx, "instagram-daily", NOW.isoformat(), {
-        "media": [{"id": "1", "timestamp": "9999-12-31T23:59:59-23:59", "caption": "кривая дата"},
-                  {"id": "3", "caption": "без даты"}, "не пост",
+        "media": [{"id": "1", "timestamp": "9999-12-31T23:59:59-23:59", "caption": "garbled date"},
+                  {"id": "3", "caption": "no date"}, "not a post",
                   {"id": "2", "timestamp": "2026-10-18T10:00:00+0000", "media_product_type": "FEED",
-                   "like_count": 5, "comments_count": None, "caption": "я" * 100, "permalink": None}],
+                   "like_count": 5, "comments_count": None, "caption": "é" * 100, "permalink": None}],
         "latest_insights": {"id": "2", "reach": 50, "likes": 5, "comments": None, "shares": 0, "saved": None}})
     [post] = instagram.recent_posts(ctx)
-    assert post["text"] == "я" * 80 and post["url"] is None
-    assert post["metrics"] == [_m("охват", 50), _m("лайки", 5), _m("репосты", 0)]   # чего нет — пропущено
+    assert post["text"] == "é" * 80 and post["url"] is None
+    assert post["metrics"] == [_m("reach", 50), _m("likes", 5), _m("reposts", 0)]   # whatever is missing is skipped
 
 
 def test_stories_by_local_week_dedup_and_bad_rows(ctx_ig):
-    # 18.10 17:30 UTC — воскресенье по UTC, но в своих сутках тестов (UTC+7) уже 00:30 понедельника
+    # 18 Oct 17:30 UTC is Sunday in UTC, but in the tests' local day (UTC+7) it is already 00:30 Monday
     assert instagram.stories_by_week(ctx_ig) == {"2026-W42": 2, "2026-W43": 1}
     append_snapshot(ctx_ig, "instagram-daily", "2026-10-19T12:00:00+00:00", {"stories": [
-        {"id": "x", "timestamp": "кривая"}, {"timestamp": "2026-10-19T01:00:00+0000"}, "строка",
-        {"id": "17900000000000103", "timestamp": "2026-10-26T01:00:00+0000"},     # дубль — время первого снимка
+        {"id": "x", "timestamp": "garbled"}, {"timestamp": "2026-10-19T01:00:00+0000"}, "a string",
+        {"id": "17900000000000103", "timestamp": "2026-10-26T01:00:00+0000"},     # a duplicate: the first snapshot's time wins
         {"id": "17900000000000104", "timestamp": "2026-10-19T01:00:00+0000", "reach": None}]})
     assert instagram.stories_by_week(dataclasses.replace(ctx_ig)) == {"2026-W42": 2, "2026-W43": 2}
 
 
 def test_stories_since_is_week_of_first_snapshot_with_stories(tmp_path):
     ctx = _empty_ctx(tmp_path)
-    assert instagram.stories_since(ctx) is None                                  # снимков нет
-    append_snapshot(ctx, "instagram-daily", "2026-10-05T17:45:00+00:00", {"totals": {}})   # без stories: не в счёт
-    append_snapshot(ctx, "instagram-daily", "кривая", {"stories": []})                      # время не разобрать
+    assert instagram.stories_since(ctx) is None                                  # no snapshots
+    append_snapshot(ctx, "instagram-daily", "2026-10-05T17:45:00+00:00", {"totals": {}})   # no stories: does not count
+    append_snapshot(ctx, "instagram-daily", "garbled", {"stories": []})                     # unparsable time
     assert instagram.stories_since(dataclasses.replace(ctx)) is None
-    append_snapshot(ctx, "instagram-daily", "2026-10-11T17:45:00+00:00", {"stories": []})   # 00:45 пн 12.10 своих суток
+    append_snapshot(ctx, "instagram-daily", "2026-10-11T17:45:00+00:00", {"stories": []})   # 00:45 Mon 12 Oct local time
     assert instagram.stories_since(dataclasses.replace(ctx)) == "2026-W42"
 
 
 def test_stories_window_is_rolling(tmp_path):
     ctx = _empty_ctx(tmp_path)
-    # сторис известны больше 90 суток: все окна покрыты
+    # stories are known for more than 90 days: every window is covered
     append_snapshot(ctx, "instagram-daily", (NOW - timedelta(days=91)).isoformat(), {"stories": []})
-    stamps = [NOW - timedelta(days=7),                       # граница — вне окна 7
+    stamps = [NOW - timedelta(days=7),                       # the boundary is outside the 7-day window
               NOW - timedelta(days=7, seconds=-1), NOW,
-              NOW + timedelta(seconds=1),                    # будущее — вне
+              NOW + timedelta(seconds=1),                    # the future is outside
               NOW - timedelta(days=29),
-              NOW - timedelta(days=60),                      # только в окне 90
-              NOW - timedelta(days=90)]                      # граница окна 90 — вне
+              NOW - timedelta(days=60),                      # only in the 90-day window
+              NOW - timedelta(days=90)]                      # the 90-day boundary is outside
     append_snapshot(ctx, "instagram-daily", NOW.isoformat(), {"stories": [
         {"id": str(i), "timestamp": ts.isoformat()} for i, ts in enumerate(stamps)]})
     c = instagram.card(ctx, {})
-    stories = {w: [m for m in c["period"][w] if m["label"] == "сторис"][0]["value"] for w in blocks.WINDOWS}
+    stories = {w: [m for m in c["period"][w] if m["label"] == "stories"][0]["value"] for w in blocks.WINDOWS}
     assert stories == {"7": 2, "30": 4, "90": 5}
 
 
 def test_stories_unknown_until_own_snapshots_cover_the_window(tmp_path):
-    # сторис живут сутки: первый снимок — 00:45 02.08 своих суток, он видит их с 01.08; окна 7 и 30
-    # покрыты, 90 — ещё нет: там «—» и когда окно наполнится, а не 1 сторис за 79 суток под подписью «90 дней»
+    # stories live one day: the first snapshot is 00:45 2 Aug local time and sees them from 1 Aug; windows 7
+    # and 30 are covered, 90 not yet: it shows "—" and when the window fills up, not 1 story of 79 days as "90 days"
     ctx = _empty_ctx(tmp_path)
     append_snapshot(ctx, "instagram-daily", "2026-08-01T17:45:00+00:00", {"stories": []})
     append_snapshot(ctx, "instagram-daily", NOW.isoformat(), {"stories": [
         {"id": "1", "timestamp": (NOW - timedelta(hours=3)).isoformat()}]})
     c = instagram.card(ctx, {})
-    stories = {w: [m for m in c["period"][w] if m["label"] == "сторис"][0] for w in blocks.WINDOWS}
-    assert stories == {"7": _m("сторис", 1), "30": _m("сторис", 1),
-                       "90": _m("сторис", None, "считаются с 01.08 — окно длиннее, за 90 дней будут 30.10")}
+    stories = {w: [m for m in c["period"][w] if m["label"] == "stories"][0] for w in blocks.WINDOWS}
+    assert stories == {"7": _m("stories", 1), "30": _m("stories", 1),
+                       "90": _m("stories", None,
+                                "counted since 1 Aug, the window is longer; the 90-day window fills up on 30 Oct")}
 
 
 @pytest.mark.parametrize("later, value", [(timedelta(0), 1), (timedelta(seconds=1), None)])
 def test_stories_window_is_known_from_the_moment_it_is_covered(tmp_path, later, value):
-    """Первый снимок видит сторис за сутки до себя: окно 7 покрыто, когда его начало, now − 7 суток, не раньше
-    этой границы; первый снимок секундой позже — граница позже начала окна, ещё «—»."""
+    """The first snapshot sees stories one day back: the 7-day window is covered when its start, now − 7 days,
+    is not before that boundary; with the first snapshot a second later the boundary is after the start: still "—"."""
     ctx = _empty_ctx(tmp_path)
     append_snapshot(ctx, "instagram-daily", (NOW - timedelta(days=6) + later).isoformat(), {"stories": [
         {"id": "1", "timestamp": (NOW - timedelta(days=6, hours=1)).isoformat()}]})
-    row = [m for m in instagram.card(ctx, {})["period"]["7"] if m["label"] == "сторис"][0]
+    row = [m for m in instagram.card(ctx, {})["period"]["7"] if m["label"] == "stories"][0]
     assert row["value"] == value and (row["hint"] is None) == (value is not None)
 
 
 @pytest.mark.parametrize("expires, note", [
-    ("2026-11-05T00:00:00+00:00", "токен: осталось 17 дн."),
-    ("2026-11-08T12:00:00+00:00", "токен: осталось 20 дн."),
-    ("2026-11-09T00:00:00+00:00", None),                          # 21 день — ещё не тревога
-    ("2026-10-19T00:00:00+00:00", "токен: осталось 0 дн."),
-    ("2026-10-10T00:00:00+00:00", "токен истёк"),
-    (None, None),                                                  # 0 у Meta = «никогда» -> null
+    ("2026-11-05T00:00:00+00:00", "token: 17 days left"),
+    ("2026-11-08T12:00:00+00:00", "token: 20 days left"),
+    ("2026-11-09T00:00:00+00:00", None),                          # 21 days: no alarm yet
+    ("2026-10-19T00:00:00+00:00", "token: 0 days left"),
+    ("2026-10-10T00:00:00+00:00", "token expired"),
+    (None, None),                                                  # Meta's 0 = "never" -> null
 ])
 def test_token_note_when_closer_than_21_days(ctx_ig, expires, note):
     append_snapshot(ctx_ig, "instagram-daily", "2026-10-19T12:00:00+00:00",
                     {**NO_PARTS, "token": {"data_access_expires_at": expires, "expires_at": None}})
     c = instagram.card(dataclasses.replace(ctx_ig), {})
-    assert c["notes"] == ["охват (органика + реклама)"] + ([note] if note else [])
-    assert c["pulse"]["value"] == 3100              # остальные части — из снимка 18.10 (младше 48 ч)
+    assert c["notes"] == ["reach (organic + paid)"] + ([note] if note else [])
+    assert c["pulse"]["value"] == 3100              # the other parts come from the 18 Oct snapshot (under 48 h)
 
 
-FAR = "2026-12-20T00:00:00+00:00"                   # доступ к данным — ещё два месяца
-SOON = "2026-11-05T00:00:00+00:00"                  # через 17 суток
+FAR = "2026-12-20T00:00:00+00:00"                   # data access: two more months
+SOON = "2026-11-05T00:00:00+00:00"                  # in 17 days
 
 
 @pytest.mark.parametrize("token, note", [
-    # пользовательский токен живёт около 60 суток, доступ к данным — дольше: срок — по самому токену
-    ({"expires_at": SOON, "data_access_expires_at": FAR}, "токен: осталось 17 дн."),
-    ({"expires_at": "2026-10-18T00:00:00+00:00", "data_access_expires_at": FAR}, "токен истёк"),
-    ({"expires_at": FAR, "data_access_expires_at": SOON}, "токен: осталось 17 дн."),
-    ({"expires_at": SOON, "data_access_expires_at": None}, "токен: осталось 17 дн."),
-    # токен страницы бессрочный: Meta отдаёт 0, сборщик пишет null — срок по доступу к данным
-    ({"expires_at": None, "data_access_expires_at": SOON}, "токен: осталось 17 дн."),
-    ({"expires_at": 0, "data_access_expires_at": SOON}, "токен: осталось 17 дн."),
+    # a user token lives about 60 days, data access longer: the expiry follows the token itself
+    ({"expires_at": SOON, "data_access_expires_at": FAR}, "token: 17 days left"),
+    ({"expires_at": "2026-10-18T00:00:00+00:00", "data_access_expires_at": FAR}, "token expired"),
+    ({"expires_at": FAR, "data_access_expires_at": SOON}, "token: 17 days left"),
+    ({"expires_at": SOON, "data_access_expires_at": None}, "token: 17 days left"),
+    # a page token never expires: Meta gives 0, the collector writes null; the expiry follows data access
+    ({"expires_at": None, "data_access_expires_at": SOON}, "token: 17 days left"),
+    ({"expires_at": 0, "data_access_expires_at": SOON}, "token: 17 days left"),
     ({"expires_at": 0, "data_access_expires_at": None}, None),
 ])
 def test_token_note_counts_the_earliest_of_two_expiries(ctx_ig, token, note):
     append_snapshot(ctx_ig, "instagram-daily", "2026-10-19T12:00:00+00:00", {**NO_PARTS, "token": token})
     c = instagram.card(dataclasses.replace(ctx_ig), {})
-    assert c["notes"] == ["охват (органика + реклама)"] + ([note] if note else [])
+    assert c["notes"] == ["reach (organic + paid)"] + ([note] if note else [])
 
 
 def test_card_survives_failing_secondary_parts(ctx_ig, monkeypatch, capsys):
     def boom(*_):
-        raise KeyError("сломано")
+        raise KeyError("broken")
     for name in ("_window_totals", "_follows_growth", "_story_stamps", "_pulse", "_token_note", "_posts", "_handle"):
         monkeypatch.setattr(instagram, name, boom)
     c = instagram.card(ctx_ig, instagram.followers_daily(ctx_ig))
     assert "error" not in c and c["audience"] == 1234 and c["handle"] == ""
-    assert c["pulse"] == _m("охват, 7 дней", None, "органика + реклама")
-    assert c["notes"] == ["охват (органика + реклама)"] and c["days_since_post"] is None
+    assert c["pulse"] == _m("reach, 7 days", None, "organic + paid")
+    assert c["notes"] == ["reach (organic + paid)"] and c["days_since_post"] is None
     assert all(m["value"] is None for w in blocks.WINDOWS for m in c["period"][w])
     assert c["captured_at"] == "2026-10-19T11:30:04+00:00"
-    assert "KeyError" in capsys.readouterr().err                    # трейсбек в stderr, не на страницу
+    assert "KeyError" in capsys.readouterr().err                    # the traceback goes to stderr, not to the page
 
 
 def test_daily_parts_fall_back_to_snapshot_up_to_48h(tmp_path):
     ctx = _empty_ctx(tmp_path)
     append_snapshot(ctx, "instagram-daily", (NOW - timedelta(hours=30)).isoformat(), _fixture_daily())
     append_snapshot(ctx, "instagram-daily", (NOW - timedelta(hours=1)).isoformat(), NO_PARTS,
-                    errors={"media": "ReadTimeout", "stories": "нет времени (бюджет 240 с)"})
+                    errors={"media": "ReadTimeout", "stories": "out of time (budget 240 s)"})
     c = instagram.card(ctx, {})
     period = {m["label"]: m["value"] for m in c["period"]["30"]}
-    assert c["pulse"]["value"] == 3100 and period["прирост"] == 28 and period["просмотры"] == 21000
+    assert c["pulse"]["value"] == 3100 and period["growth"] == 28 and period["views"] == 21000
     assert c["days_since_post"] == 1 and len(instagram.recent_posts(ctx)) == 3
-    assert instagram.recent_posts(ctx)[0]["metrics"][0] == _m("охват", 900)
+    assert instagram.recent_posts(ctx)[0]["metrics"][0] == _m("reach", 900)
 
 
 def test_daily_fallback_ignores_snapshots_older_than_48h(tmp_path):
@@ -415,10 +422,10 @@ def test_daily_fallback_ignores_snapshots_older_than_48h(tmp_path):
     append_snapshot(ctx, "instagram-daily", (NOW - timedelta(hours=1)).isoformat(), NO_PARTS)
     c = instagram.card(ctx, {})
     assert c["pulse"]["value"] is None and c["days_since_post"] is None
-    assert instagram.recent_posts(ctx) == {"error": "нет снимка с постами"}     # неизвестно — не «постов нет»
-    assert c["notes"] == ["охват (органика + реклама)"]
-    assert all(m["value"] is None for w in blocks.WINDOWS for m in c["period"][w] if m["label"] != "сторис")
-    # история не «часть»: охват по дням и сторис копятся из всех снимков, сколько бы им ни было
+    assert instagram.recent_posts(ctx) == {"error": "no snapshot with posts"}     # unknown, not "no posts"
+    assert c["notes"] == ["reach (organic + paid)"]
+    assert all(m["value"] is None for w in blocks.WINDOWS for m in c["period"][w] if m["label"] != "stories")
+    # history is not a "part": daily reach and stories add up from all snapshots, however old
     assert instagram.reach_series(ctx)[-1] == ["2026-10-17", 130] and sum(instagram.stories_by_week(ctx).values()) == 2
 
 
@@ -431,19 +438,19 @@ def test_latest_daily_snapshot_is_used_whatever_its_age(tmp_path):
 def test_block_survives_no_snapshots(tmp_path):
     ctx = _empty_ctx(tmp_path)
     assert instagram.followers_daily(ctx) == {} and instagram.reach_series(ctx) == []
-    assert instagram.recent_posts(ctx) == {"error": "нет снимка с постами"} and instagram.stories_by_week(ctx) == {}
+    assert instagram.recent_posts(ctx) == {"error": "no snapshot with posts"} and instagram.stories_by_week(ctx) == {}
     assert instagram.post_times(ctx) is None and instagram.stories_since(ctx) is None
     c = instagram.card(ctx, {})
-    assert c["audience"] is None and c["handle"] == "" and c["pulse"] == _m("охват, 7 дней", None, "органика + реклама")
-    assert c["notes"] == ["охват (органика + реклама)"]
+    assert c["audience"] is None and c["handle"] == "" and c["pulse"] == _m("reach, 7 days", None, "organic + paid")
+    assert c["notes"] == ["reach (organic + paid)"]
     assert all(m["value"] is None for w in blocks.WINDOWS for m in c["period"][w])
     assert c["days_since_post"] is None and c["captured_at"] is None
 
 
 def test_followers_daily_closes_local_day_and_skips_bad_rows(ctx_ig):
-    append_snapshot(ctx_ig, "instagram", "кривая", {"followers": 1})
+    append_snapshot(ctx_ig, "instagram", "garbled", {"followers": 1})
     append_snapshot(ctx_ig, "instagram", "2026-10-19T17:30:00+00:00", {"followers": None})
-    append_snapshot(ctx_ig, "instagram", "2026-10-19T17:31:00+00:00", {"followers": 1240})   # 00:31 20.10 своих суток
+    append_snapshot(ctx_ig, "instagram", "2026-10-19T17:31:00+00:00", {"followers": 1240})   # 00:31 20 Oct local time
     assert instagram.followers_daily(dataclasses.replace(ctx_ig)) == {"2026-10-19": 1234, "2026-10-20": 1240}
 
 
@@ -452,22 +459,22 @@ def test_blocks_share_one_set_of_helpers():
     for name in ("num", "parse_time", "metric", "safe_part", "card_base", "WINDOWS") + shared:
         assert getattr(instagram, name) is getattr(blocks, name)
     for name in shared:
-        assert getattr(telegram, name) is getattr(blocks, name)       # фолбэк ≤ 48 ч — одна реализация
+        assert getattr(telegram, name) is getattr(blocks, name)       # the ≤ 48 h fallback has one implementation
 
 
 def test_build_wires_instagram_block(ctx_ig):
-    # включён один Instagram: страница строится из его блока, без соседей
+    # only Instagram is on: the page is built from its block, without the neighbours
     ctx = make_ctx(ctx_ig.data_dir, sources={"instagram": {}})
     data = render.build(ctx)
     assert data["order"] == ["instagram"] and list(data["cards"]) == ["instagram"]
     card = data["cards"]["instagram"]
     assert card["audience"] == 1234 and card["handle"] == "@example_user" and "goal" not in card
     assert data["ui"]["windows"] == list(blocks.WINDOWS) and tuple(card["period"]) == blocks.WINDOWS
-    assert {m["label"]: m["value"] for m in card["period"]["90"]}["просмотры"] == 58000
+    assert {m["label"]: m["value"] for m in card["period"]["90"]}["views"] == 58000
     assert card["views"]["total"]["90"] is None
     assert data["charts"]["instagram_reach"][-1] == ["2026-10-17", 130]
     assert data["posts"]["instagram"][0]["url"] == "https://www.instagram.com/reel/EXAMPLE303/"
-    assert data["overview"]["content_weeks"]["ig_stories"][-2:] == [2, 1]          # stories_by_week дошёл до обзора
+    assert data["overview"]["content_weeks"]["ig_stories"][-2:] == [2, 1]          # stories_by_week reached the overview
     assert [row["key"] for row in data["health"]] == ["instagram", "instagram-daily"]
 
 
@@ -476,12 +483,12 @@ def test_build_instagram_series_failure_keeps_card(ctx_ig, monkeypatch):
     monkeypatch.setattr(instagram, "reach_series", lambda c: 1 / 0)
     data = render.build(make_ctx(ctx_ig.data_dir, sources={"instagram": {}}))
     assert data["cards"]["instagram"]["audience"] is None
-    assert "instagram" in data["overview"]["audience"]["skipped_total"]       # без ряда — вне «аудитории всего»
+    assert "instagram" in data["overview"]["audience"]["skipped_total"]       # no series: left out of the total audience
     assert data["cards"]["instagram"]["pulse"]["value"] == 3100
     assert "error" in data["charts"]["instagram_reach"] and isinstance(data["posts"]["instagram"], list)
 
 
-# --- чистые функции сборщика ---
+# --- pure functions of the collector ---
 
 def _utc(*args) -> int:
     return int(datetime(*args, tzinfo=timezone.utc).timestamp())
@@ -491,7 +498,7 @@ UTC7 = timezone(timedelta(hours=7))
 
 
 def test_chunks_cover_range_back_to_back():
-    cs = ig.chunks(date(2026, 7, 21), date(2026, 10, 20))         # 91 сутки
+    cs = ig.chunks(date(2026, 7, 21), date(2026, 10, 20))         # 91 days
     assert len(cs) == 4 and cs[0][0] == _utc(2026, 7, 21) and cs[-1] == (_utc(2026, 10, 19), _utc(2026, 10, 20))
     assert all(a == prev_end for (_, prev_end), (a, _) in zip(cs, cs[1:]))
     assert ig.chunks(date(2026, 10, 1), date(2026, 10, 11)) == [(_utc(2026, 10, 1), _utc(2026, 10, 11))]
@@ -500,7 +507,7 @@ def test_chunks_cover_range_back_to_back():
 
 def test_reach_windows_cover_n_utc_days_and_end_at_now():
     now = int(NOW.timestamp())
-    assert ig.reach_windows(NOW, 30) == [(_utc(2026, 9, 20), now)]   # сегодня (UTC) включительно, не в будущее
+    assert ig.reach_windows(NOW, 30) == [(_utc(2026, 9, 20), now)]   # up to today (UTC) inclusive, not into the future
     w = ig.reach_windows(NOW, 90)
     assert len(w) == 3 and w[0][0] == _utc(2026, 7, 22) and w[-1][1] == now
     assert all(b - a <= 30 * 86400 for a, b in w)
@@ -513,9 +520,9 @@ def _reach(*points) -> dict:
 @pytest.mark.parametrize("hours, expected", [
     (-8, "2026-10-17"), (-5, "2026-10-17"), (0, "2026-10-17"), (3, "2026-10-17"), (7, "2026-10-18")])
 def test_reach_day_is_own_date_holding_most_of_pacific_day(hours, expected):
-    # конвенция дневных значений Meta (как у Threads): end_time 18.10 07:00 UTC кончает тихоокеанские
-    # сутки 17.10; ключ — своя дата, на которую приходится бо́льшая часть этих суток. В UTC это 17.10
-    # (17 часов из 24), а не дата end_time; в UTC+7 — 18.10 (14 часов из 24)
+    # Meta's convention for daily values (as in Threads): end_time 18 Oct 07:00 UTC ends the Pacific day
+    # of 17 Oct; the key is the local date holding most of that day. In UTC that is 17 Oct (17 hours of
+    # 24), not the date of end_time; in UTC+7 it is 18 Oct (14 hours of 24)
     payload = _reach({"value": 120, "end_time": "2026-10-18T07:00:00+0000"})
     assert ig.parse_reach(payload, timezone(timedelta(hours=hours))) == {expected: 120}
 
@@ -533,14 +540,14 @@ def test_reach_day_default_is_utc_and_same_rule_as_threads():
 
 def test_parse_reach_skips_bad_points():
     payload = _reach(
-        {"value": 95, "end_time": "2026-12-18T08:00:00+0000"},      # зимой PT — UTC−8
-        {"value": 3, "end_time": "2026-10-18T17:30:00+0000"},       # 00:30 19.10 в UTC+7 — дата своих суток, не UTC
+        {"value": 95, "end_time": "2026-12-18T08:00:00+0000"},      # PT in winter is UTC−8
+        {"value": 3, "end_time": "2026-10-18T17:30:00+0000"},       # 00:30 19 Oct in UTC+7: the local date, not UTC
         {"value": None, "end_time": "2026-10-20T07:00:00+0000"},
-        {"value": 7, "end_time": "кривая"}, "строка")
+        {"value": 7, "end_time": "garbled"}, "a string")
     assert ig.parse_reach(payload, UTC7) == {"2026-12-18": 95, "2026-10-19": 3}
-    with pytest.raises(ig.Reported, match="нет метрики reach"):
+    with pytest.raises(ig.Reported, match="missing metric reach"):
         ig.parse_reach({"data": []})
-    with pytest.raises(ig.Reported, match="нет поля data"):
+    with pytest.raises(ig.Reported, match="missing field data"):
         ig.parse_reach({"error": {}})
 
 
@@ -549,30 +556,30 @@ def test_unix_to_iso_never_is_null():
     assert ig.unix_iso(0) is None
 
 
-# --- сборщик без сети — подставной requests ---
+# --- the collector without network: a fake requests ---
 
-TOKEN = "EAAB123fake"                        # короткий: не похож на шаблоны secret_scan
+TOKEN = "EAAB123fake"                        # short: matches no secret_scan pattern
 IG = "17841400000000001"
 BASE = "https://graph.facebook.com/v26.0"
 TOTALS = {7: {"views": 5400, "total_interactions": 210, "profile_views": 80, "accounts_engaged": 150, "reach": 3100},
           30: {"views": 21000, "total_interactions": 900, "profile_views": 310, "accounts_engaged": 600, "reach": 12000}}
-# окно 90 — три куска по 30 суток, от свежего к старому; у каждого куска свои числа, чтобы сумма была видна
+# the 90-day window is three 30-day pieces, newest first; each piece has its own numbers, so the sum shows
 CHUNKS_90 = [{"views": 21000, "total_interactions": 900, "profile_views": 310, "accounts_engaged": 600, "reach": 12000},
              {"views": 18000, "total_interactions": 800, "profile_views": 290, "accounts_engaged": 550, "reach": 11000},
              {"views": 15000, "total_interactions": 700, "profile_views": 250, "accounts_engaged": 500, "reach": 9000}]
-SUM_90 = {"views": 54000, "total_interactions": 2400}       # охват, вовлечённые и посещения профиля не складываются
+SUM_90 = {"views": 54000, "total_interactions": 2400}       # reach, engaged accounts and profile visits do not add up
 ADDITIVE = "views,total_interactions"
 INSIGHTS = {"reach": 900, "likes": 60, "comments": 4, "shares": 7, "saved": 11, "views": 1500}
 MEDIA = [
     {"id": "18000000000000303", "timestamp": "2026-10-18T10:00:00+0000", "media_product_type": "REELS",
-     "like_count": 60, "comments_count": 4, "caption": "  " + "я" * 120, "permalink": "https://www.instagram.com/reel/EXAMPLE303/",
-     "username": "SECRET_FOLLOWER_NAME", "owner": {"id": "1"}},                  # лишние поля не должны пройти
+     "like_count": 60, "comments_count": 4, "caption": "  " + "é" * 120, "permalink": "https://www.instagram.com/reel/EXAMPLE303/",
+     "username": "SECRET_FOLLOWER_NAME", "owner": {"id": "1"}},                  # extra fields must not get through
     {"id": "18000000000000302", "timestamp": "2026-10-15T08:00:00+0000", "media_product_type": "FEED",
-     "like_count": 35, "comments_count": 2, "permalink": "https://www.instagram.com/p/EXAMPLE302/"},   # без подписи
+     "like_count": 35, "comments_count": 2, "permalink": "https://www.instagram.com/p/EXAMPLE302/"},   # no caption
 ]
 STORIES = [{"id": "17900000000000102", "timestamp": "2026-10-18T02:00:00+0000"},
            {"id": "17900000000000103", "timestamp": "2026-10-18T17:30:00+0000"}]
-NO_TIME = "нет времени (бюджет 240 с)"
+NO_TIME = "out of time (budget 240 s)"
 
 
 class Resp:
@@ -589,13 +596,13 @@ class Resp:
 
 
 class HTTPError(Exception):
-    """Как requests.HTTPError: в тексте URL запроса, в response — код и error.message."""
+    """Like requests.HTTPError: the request URL in the text, the code and error.message in response."""
     def __init__(self, url, status=400, message="Invalid parameter"):
         super().__init__(f"{status} Client Error: Bad Request for url: {url}")
         self.response = types.SimpleNamespace(status_code=status, json=lambda: {"error": {"message": message}})
 
 
-class ConnectionError(Exception):   # noqa: A001 — имя как у requests: оно и попадёт в errors
+class ConnectionError(Exception):   # noqa: A001 — named as in requests: this name goes into errors
     pass
 
 
@@ -604,7 +611,7 @@ class ReadTimeout(Exception):
 
 
 def _part(path: str, params: dict) -> str:
-    """Какую часть снимка обслуживает запрос."""
+    """Which part of the snapshot the request serves."""
     if path == IG:
         return "profile"
     if path == f"{IG}/insights":
@@ -612,7 +619,7 @@ def _part(path: str, params: dict) -> str:
             return "reach_daily"
         if params["metric"] == "follows_and_unfollows":
             return "follows"
-        if params["metric"] == ADDITIVE:      # кусок окна 90: span у него 30 суток, как у окна 30
+        if params["metric"] == ADDITIVE:      # a piece of the 90-day window: its span is 30 days, like window 30
             return "totals.90"
         return f"totals.{(params['until'] - params['since']) // 86400}"
     if path == "debug_token":
@@ -624,7 +631,7 @@ def _part(path: str, params: dict) -> str:
 
 
 def _reach_points(params: dict) -> list[dict]:
-    """Точки с end_time в (since, until] — каждые сутки в 07:00 UTC; значение — число месяца end_time."""
+    """Points with end_time in (since, until], every day at 07:00 UTC; the value is end_time's day of month."""
     points, t = [], params["since"] // 86400 * 86400 + 7 * 3600
     if t <= params["since"]:
         t += 86400
@@ -636,7 +643,7 @@ def _reach_points(params: dict) -> list[dict]:
 
 
 def _only(asked: str, values: dict, shape) -> dict:
-    """Ответ insights ровно с запрошенными метриками, которые у нас есть."""
+    """An insights response with exactly the requested metrics that we have."""
     return {"data": [{"name": name, "period": "day", **shape(values[name])}
                      for name in asked.split(",") if name in values]}
 
@@ -654,8 +661,8 @@ class Clock:
 
 
 class FakeGraph:
-    """requests без сети. fail: часть -> исключение; answers: часть -> payload или fn(params);
-    tick — сколько «секунд» съедает запрос на подставных часах clock."""
+    """requests without network. fail: part -> exception; answers: part -> payload or fn(params);
+    tick: how many "seconds" a request takes on the fake clock."""
 
     def __init__(self, fail=None, answers=None, media=MEDIA, clock=None, tick=0.0):
         self.fail, self.answers, self.media = fail or {}, answers or {}, media
@@ -680,7 +687,7 @@ class FakeGraph:
             return {"username": "example_user", "followers_count": 1234, "media_count": 211, "id": IG}
         if part == "reach_daily":
             return {"data": [{"name": "reach", "period": "day", "values": _reach_points(params)}]}
-        if part == "totals.90":                # n-й кусок окна 90 (от свежего) — n-й ответ из CHUNKS_90
+        if part == "totals.90":                # the n-th piece of window 90 (newest first) is the n-th of CHUNKS_90
             return _only(params["metric"], CHUNKS_90[len(self.of(part)) - 1], _total)
         if part.startswith("totals."):
             return _only(params["metric"], TOTALS[int(part.split(".")[1])], _total)
@@ -689,7 +696,7 @@ class FakeGraph:
                 {"dimension_keys": ["follow_type"], "results": [{"dimension_values": ["FOLLOWER"], "value": 40},
                                                                 {"dimension_values": ["NON_FOLLOWER"], "value": 12}]}]}}]}
         if part == "media":
-            return {"data": self.media, "paging": {"cursors": {"before": "B", "after": "A"}}}   # без next — одна страница
+            return {"data": self.media, "paging": {"cursors": {"before": "B", "after": "A"}}}   # no next: one page
         if part == "latest_insights":
             return _only(params["metric"], INSIGHTS, lambda v: {"values": [{"value": v}]})
         if part == "stories":
@@ -704,7 +711,7 @@ class FakeGraph:
 
 
 def _setup(tmp_path, monkeypatch, graph, creds=None) -> FakeGraph:
-    """Файл ключей в tmp_path и подставной requests; путь файла — graph.creds."""
+    """A key file in tmp_path and a fake requests; the file path is graph.creds."""
     path = tmp_path / "instagram.json"
     path.write_text(json.dumps(creds or {"access_token": TOKEN, "ig_user_id": IG}), encoding="utf-8")
     graph.creds = str(path)
@@ -722,7 +729,7 @@ def _run(argv, capsys) -> tuple[int, str, str]:
 
 
 def _go(graph, capsys, *args) -> tuple[int, str, str]:
-    """main(режим и флаги + --creds файла из _setup)."""
+    """main(mode and flags + --creds of the file from _setup)."""
     return _run([*args, "--creds", graph.creds], capsys)
 
 
@@ -746,11 +753,11 @@ def test_profile_request_failure_exits_1_scrubbed(tmp_path, monkeypatch, capsys)
 
 @pytest.mark.parametrize("answer, data, error", [
     ({"username": "example_user", "followers_count": 1234},
-     {"followers": 1234, "media_count": None, "username": "example_user"}, "нет поля media_count"),
+     {"followers": 1234, "media_count": None, "username": "example_user"}, "missing field media_count"),
     ({"followers_count": 1234, "media_count": 211, "username": " "},
-     {"followers": 1234, "media_count": 211, "username": None}, "нет поля username"),
+     {"followers": 1234, "media_count": 211, "username": None}, "missing field username"),
     ({"followers_count": 1234}, {"followers": 1234, "media_count": None, "username": None},
-     "нет полей: media_count, username"),
+     "missing fields: media_count, username"),
 ])
 def test_profile_missing_field_goes_to_errors(tmp_path, monkeypatch, capsys, answer, data, error):
     graph = _setup(tmp_path, monkeypatch, FakeGraph(answers={"profile": answer}))
@@ -762,7 +769,7 @@ def test_profile_missing_field_goes_to_errors(tmp_path, monkeypatch, capsys, ans
 def test_profile_without_any_number_exits_1(tmp_path, monkeypatch, capsys):
     graph = _setup(tmp_path, monkeypatch, FakeGraph(answers={"profile": {"id": IG, "username": "example_user"}}))
     code, out, err = _go(graph, capsys, "profile")
-    assert code == 1 and out == "" and err.strip() == "profile: нет полей: followers_count, media_count"
+    assert code == 1 and out == "" and err.strip() == "profile: missing fields: followers_count, media_count"
 
 
 def test_daily_snapshot(tmp_path, monkeypatch, capsys):
@@ -774,23 +781,23 @@ def test_daily_snapshot(tmp_path, monkeypatch, capsys):
     assert list(data) == ["reach_daily", "totals", "follows", "media", "latest_insights", "stories", "token"]
     assert len(data["reach_daily"]) >= 89 and all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in data["reach_daily"])
     assert all(isinstance(v, int) for v in data["reach_daily"].values())
-    # 90 — сумма трёх кусков, и только счётчики событий: уникальных аккаунтов в окне 90 нет вовсе
+    # 90 is the sum of three pieces, event counters only: the 90-day window has no unique accounts at all
     assert data["totals"] == {"7": TOTALS[7], "30": TOTALS[30], "90": SUM_90}
     assert data["follows"] == {"follows": 40, "unfollows": 12}
     assert data["media"] == [
         {"id": "18000000000000303", "timestamp": "2026-10-18T10:00:00+0000", "media_product_type": "REELS",
-         "like_count": 60, "comments_count": 4, "caption": "я" * 80, "permalink": "https://www.instagram.com/reel/EXAMPLE303/"},
+         "like_count": 60, "comments_count": 4, "caption": "é" * 80, "permalink": "https://www.instagram.com/reel/EXAMPLE303/"},
         {"id": "18000000000000302", "timestamp": "2026-10-15T08:00:00+0000", "media_product_type": "FEED",
          "like_count": 35, "comments_count": 2, "caption": "", "permalink": "https://www.instagram.com/p/EXAMPLE302/"}]
-    assert data["latest_insights"] == {"id": "18000000000000303", **INSIGHTS}          # Reels — с views
+    assert data["latest_insights"] == {"id": "18000000000000303", **INSIGHTS}          # Reels come with views
     assert data["stories"] == [{**STORIES[0], "reach": 33}, {**STORIES[1], "reach": 33}]
     assert data["token"] == {"data_access_expires_at": "2026-12-20T00:00:00+00:00", "expires_at": None}
     assert "SECRET_FOLLOWER_NAME" not in out
 
 
 def test_health_counts_token_days_from_collector_snapshot(tmp_path, monkeypatch, capsys):
-    """Срок токена из снимка сборщика доходит до строки здоровья: health читает
-    data.token.data_access_expires_at последнего instagram-daily."""
+    """The token expiry from the collector's snapshot reaches the health row: health reads
+    data.token.data_access_expires_at of the last instagram-daily."""
     graph = _setup(tmp_path, monkeypatch, FakeGraph())
     out = _go(graph, capsys, "daily")[1]
     ctx = _empty_ctx(tmp_path)
@@ -801,8 +808,8 @@ def test_health_counts_token_days_from_collector_snapshot(tmp_path, monkeypatch,
 
 
 def test_daily_reach_keys_follow_utc_offset(tmp_path, monkeypatch, capsys):
-    # точки Meta — в 07:00 UTC, в конце тихоокеанских суток: в UTC−8 бо́льшая их часть — на той же
-    # дате, в UTC+7 — уже на следующей
+    # Meta's points are at 07:00 UTC, at the end of the Pacific day: in UTC−8 most of that day falls on the
+    # same date, in UTC+7 on the next one
     graph = _setup(tmp_path, monkeypatch, FakeGraph())
     east = json.loads(_go(graph, capsys, "daily", "--utc-offset", "7")[1])["data"]["reach_daily"]
     west = json.loads(_go(graph, capsys, "daily", "--utc-offset", "-8")[1])["data"]["reach_daily"]
@@ -815,22 +822,22 @@ def test_daily_requests_shape(tmp_path, monkeypatch, capsys):
     assert _go(graph, capsys, "daily")[0] == 0
     for call in graph.calls:
         assert call["headers"] == {"Authorization": f"Bearer {TOKEN}"} and call["timeout"] == 20
-        if call["part"] != "token":                                # токен — только заголовком
+        if call["part"] != "token":                                # the token goes only in the header
             assert TOKEN not in call["url"] + json.dumps(call["params"]), call["part"]
     [token] = graph.of("token")
     assert token["url"] == f"{BASE}/debug_token" and token["params"] == {"input_token": TOKEN}
-    for days in (d for d in ig.WINDOWS if d <= 30):            # окна, что Meta отдаёт одним запросом
+    for days in (d for d in ig.WINDOWS if d <= 30):            # windows Meta gives in one request
         [t] = graph.of(f"totals.{days}")
         assert t["params"]["metric_type"] == "total_value" and t["params"]["period"] == "day"
-        assert t["params"]["metric"].split(",") == list(ig.TOTAL_VALUE)                # views и reach — здесь же
+        assert t["params"]["metric"].split(",") == list(ig.TOTAL_VALUE)                # views and reach are here too
         assert t["params"]["until"] - t["params"]["since"] == days * 86400
-    # окно 90 — три куска по 30 суток стык в стык, от свежего к старому, свежий кончается там же, где окно 30
+    # window 90 is three back-to-back 30-day pieces, newest first; the newest ends where window 30 does
     pieces = [c["params"] for c in graph.of("totals.90")]
     assert len(pieces) == 3 and all(p["metric"] == ADDITIVE and p["metric_type"] == "total_value" for p in pieces)
     assert all(p["until"] - p["since"] == 30 * 86400 for p in pieces)
     assert all(newer["since"] == older["until"] for newer, older in zip(pieces, pieces[1:]))
     assert pieces[0]["until"] == graph.of("totals.30")[0]["params"]["until"]
-    reach = graph.of("reach_daily")                            # по умолчанию 90 суток — три куска
+    reach = graph.of("reach_daily")                            # 90 days by default: three pieces
     assert len(reach) == 3 and all(r["params"]["period"] == "day" and "metric_type" not in r["params"] for r in reach)
     assert all(r["params"]["until"] - r["params"]["since"] <= 30 * 86400 for r in reach)
     [follows] = graph.of("follows")
@@ -847,7 +854,7 @@ def test_daily_requests_shape(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("flags, pieces, days", [
-    ([], 3, 89),                                   # по умолчанию — самое длинное окно страницы, 90 суток
+    ([], 3, 89),                                   # by default the page's longest window, 90 days
     (["--backfill-days", "30"], 1, 29),
     (["--backfill-days", "45"], 2, 44),
 ])
@@ -879,7 +886,7 @@ def test_one_failed_part_keeps_the_rest(tmp_path, monkeypatch, capsys):
 
 
 def test_window_90_with_a_failed_piece_is_none_not_partial_sum(tmp_path, monkeypatch, capsys):
-    # второй кусок (31–60 суток назад) упал: сумма двух остальных выглядела бы как настоящая — её нет
+    # the second piece (31–60 days back) failed: the sum of the other two would look real, so there is none
     def piece(params):
         if len(graph.of("totals.90")) == 2:
             raise HTTPError(f"{BASE}/{IG}/insights?access_token={TOKEN}", 400, "(#100) Invalid parameter")
@@ -889,24 +896,24 @@ def test_window_90_with_a_failed_piece_is_none_not_partial_sum(tmp_path, monkeyp
     snap = json.loads(_go(graph, capsys, "daily")[1])
     assert snap["errors"] == {"totals.90": "HTTPError HTTP 400: (#100) Invalid parameter"}
     assert snap["data"]["totals"] == {"7": TOTALS[7], "30": TOTALS[30], "90": None}
-    assert len(graph.of("totals.90")) == 2                        # после упавшего куска дальше не идём
+    assert len(graph.of("totals.90")) == 2                        # no further requests after a failed piece
 
 
 def test_window_90_metric_missing_in_a_piece_drops_only_that_metric(tmp_path, monkeypatch, capsys):
     def piece(params):
         values = dict(CHUNKS_90[len(graph.of("totals.90")) - 1])
         if len(graph.of("totals.90")) == 3:
-            del values["total_interactions"]                     # самый старый кусок — без взаимодействий
+            del values["total_interactions"]                     # the oldest piece has no interactions
         return _only(params["metric"], values, _total)
 
     graph = _setup(tmp_path, monkeypatch, FakeGraph(answers={"totals.90": piece}))
     snap = json.loads(_go(graph, capsys, "daily")[1])
     assert snap["data"]["totals"]["90"] == {"views": 54000, "total_interactions": None}
-    assert snap["errors"] == {"totals.90": "нет метрики total_interactions"}
+    assert snap["errors"] == {"totals.90": "missing metric total_interactions"}
 
 
 def test_window_90_budget_runs_out_between_pieces(tmp_path, monkeypatch, capsys):
-    # запрос «идёт» 30 с: восьмой (второй кусок окна 90) стартует на 210-й секунде, на третий времени нет
+    # a request "takes" 30 s: the eighth (the second piece of window 90) starts at 210 s, no time for the third
     graph = _setup(tmp_path, monkeypatch, FakeGraph(clock=Clock(), tick=30))
     snap = json.loads(_go(graph, capsys, "daily")[1])
     assert [c["part"] for c in graph.calls][-3:] == ["totals.30", "totals.90", "totals.90"]
@@ -924,17 +931,17 @@ def test_answers_without_expected_fields_go_to_errors(tmp_path, monkeypatch, cap
     graph = _setup(tmp_path, monkeypatch, FakeGraph(answers={
         "totals.7": totals7, "totals.30": {"data": []}, "follows": follows, "reach_daily": {"data": []},
         "latest_insights": {"data": [{"name": "reach", "values": [{"value": 900}]}]},
-        "token": {"data": {"expires_at": 0}}, "media": {"error": "нет data"}}))
+        "token": {"data": {"expires_at": 0}}, "media": {"error": "no data"}}))
     code, out, _ = _go(graph, capsys, "daily")
     snap = json.loads(out)
     assert code == 0 and snap["errors"] == {
-        "totals.7": "нет метрик: accounts_engaged, reach",
-        "totals.30": "нет метрик: views, total_interactions, profile_views, accounts_engaged, reach",
-        "follows": "нет NON_FOLLOWER в разбивке follow_type",
-        "reach_daily": "нет метрики reach",
-        "media": "нет поля data",
-        "latest_insights": "нет media",
-        "token": "нет поля data_access_expires_at",
+        "totals.7": "missing metrics: accounts_engaged, reach",
+        "totals.30": "missing metrics: views, total_interactions, profile_views, accounts_engaged, reach",
+        "follows": "missing NON_FOLLOWER in the follow_type breakdown",
+        "reach_daily": "missing metric reach",
+        "media": "missing field data",
+        "latest_insights": "missing media",
+        "token": "missing field data_access_expires_at",
     }
     data = snap["data"]
     assert data["totals"]["7"] == {**TOTALS[7], "accounts_engaged": None, "reach": None}
@@ -946,9 +953,9 @@ def test_answers_without_expected_fields_go_to_errors(tmp_path, monkeypatch, cap
 def test_latest_insights_missing_metrics_go_to_errors(tmp_path, monkeypatch, capsys):
     graph = _setup(tmp_path, monkeypatch, FakeGraph(answers={
         "latest_insights": {"data": [{"name": "reach", "values": [{"value": 900}]},
-                                     {"name": "likes", "total_value": {"value": 60}}]}}))   # новый вид ответа — тоже число
+                                     {"name": "likes", "total_value": {"value": 60}}]}}))   # the newer response shape is a number too
     snap = json.loads(_go(graph, capsys, "daily")[1])
-    assert snap["errors"] == {"latest_insights": "нет метрик: comments, shares, saved, views"}
+    assert snap["errors"] == {"latest_insights": "missing metrics: comments, shares, saved, views"}
     assert snap["data"]["latest_insights"] == {"id": "18000000000000303", "reach": 900, "likes": 60,
                                                "comments": None, "shares": None, "saved": None, "views": None}
 
@@ -987,7 +994,7 @@ def test_media_second_page_failure_keeps_first(tmp_path, monkeypatch, capsys):
         calls.append(params)
         if len(calls) > 1:
             raise ReadTimeout()
-        return {"data": MEDIA, "paging": {"cursors": {"after": "CUR1"}, "next": "есть"}}
+        return {"data": MEDIA, "paging": {"cursors": {"after": "CUR1"}, "next": "present"}}
 
     graph = _setup(tmp_path, monkeypatch, FakeGraph(answers={"media": media}))
     snap = json.loads(_go(graph, capsys, "daily")[1])
@@ -1001,19 +1008,19 @@ def test_media_second_page_failure_keeps_first(tmp_path, monkeypatch, capsys):
 ])
 def test_token_never_leaks_when_debug_token_fails(tmp_path, monkeypatch, capsys, failure):
     graph = _setup(tmp_path, monkeypatch, FakeGraph(fail={"token": failure}))
-    code, out, err = _go(graph, capsys, "daily")                   # _run: токена нет ни в stdout, ни в stderr
+    code, out, err = _go(graph, capsys, "daily")                   # _run: the token is neither on stdout nor on stderr
     snap = json.loads(out)
     assert code == 0 and snap["data"]["token"] is None and TOKEN not in json.dumps(snap)
     assert snap["errors"]["token"] in ("ConnectionError", "HTTPError HTTP 400: Invalid input_token ***")
 
 
-LONG_TOKEN = "EAAB" + "x" * 196             # длина долгоживущего токена Meta; шаблонам secret_scan не отвечает
+LONG_TOKEN = "EAAB" + "x" * 196             # as long as a long-lived Meta token; matches no secret_scan pattern
 LONG_CREDS = {"access_token": LONG_TOKEN, "ig_user_id": IG}
 
 
-@pytest.mark.parametrize("pad", [0, 150, 170, 176])     # от токена после обрезки остаётся 180, 30, 10 и 4 символа
+@pytest.mark.parametrize("pad", [0, 150, 170, 176])     # after the cut, 180, 30, 10 and 4 characters of the token remain
 def test_long_token_quoted_by_meta_is_cut_after_truncation(tmp_path, monkeypatch, capsys, pad):
-    # scrub_error режет текст до 200 символов: полного токена в строке уже нет — вычищается его начало
+    # scrub_error cuts the text at 200 characters: the whole token is no longer in the line, so its start is removed
     failure = HTTPError(f"{BASE}/debug_token", 400, "a" * pad + LONG_TOKEN)
     graph = _setup(tmp_path, monkeypatch, FakeGraph(fail={"token": failure}), creds=LONG_CREDS)
     code, out, err = _go(graph, capsys, "daily")
@@ -1029,25 +1036,25 @@ def test_long_token_never_reaches_stderr(tmp_path, monkeypatch, capsys):
 
 
 def test_request_timeout_shrinks_to_what_is_left_of_budget(tmp_path, monkeypatch, capsys):
-    # запрос «идёт» 47 с: шестой стартует на 235-й секунде из 240 — ему 5 с, а не 20
+    # a request "takes" 47 s: the sixth starts at 235 s of 240 and gets 5 s, not 20
     graph = _setup(tmp_path, monkeypatch, FakeGraph(clock=Clock(), tick=47))
     assert _go(graph, capsys, "daily")[0] == 0
     assert [c["timeout"] for c in graph.calls] == [20, 20, 20, 20, 20, 5]
-    budget = ig.Budget(240)                                  # те же подставные часы
+    budget = ig.Budget(240)                                  # the same fake clock
     graph.clock.now += 239.5
-    assert budget.timeout(ig.TIMEOUT) == 1                   # меньше секунды не даём
+    assert budget.timeout(ig.TIMEOUT) == 1                   # never less than a second
 
 
 def test_budget_cuts_the_tail_and_still_ships_snapshot(tmp_path, monkeypatch, capsys):
-    # каждый запрос «идёт» 50 с: после пятого бюджет 240 с исчерпан — дальше ни одного запроса
+    # every request "takes" 50 s: after the fifth the 240 s budget is spent, no more requests
     graph = _setup(tmp_path, monkeypatch, FakeGraph(clock=Clock(), tick=50))
     code, out, _ = _go(graph, capsys, "daily")
     snap = json.loads(out)
     assert code == 0 and len(graph.calls) == 5
     assert [c["part"] for c in graph.calls] == ["stories", "story:17900000000000102", "story:17900000000000103",
-                                                "token", "totals.7"]      # сначала то, что потом не добрать
+                                                "token", "totals.7"]      # first what cannot be fetched later
     assert snap["errors"] == {"totals.30": NO_TIME, "totals.90": NO_TIME, "follows": NO_TIME, "media": NO_TIME,
-                              "latest_insights": "нет media", "reach_daily": NO_TIME}
+                              "latest_insights": "missing media", "reach_daily": NO_TIME}
     assert snap["data"]["stories"][1]["reach"] == 33 and snap["data"]["token"]["expires_at"] is None
     assert snap["data"]["totals"] == {"7": TOTALS[7], "30": None, "90": None}
 
@@ -1066,9 +1073,9 @@ def test_budget_runs_out_among_stories(tmp_path, monkeypatch, capsys):
 
 
 def test_budget_and_request_timeout_fit_job_limits():
-    # запрос, начатый на последней секунде бюджета, идёт до connect + read; всё — в сроке задания
+    # a request started in the budget's last second runs up to connect + read; all within the job timeout
     assert ig.BUDGET + 2 * ig.TIMEOUT <= jobs.BY_KEY["instagram-daily"].timeout
-    assert 2 * ig.TIMEOUT <= jobs.BY_KEY["instagram"].timeout              # profile — один запрос
+    assert 2 * ig.TIMEOUT <= jobs.BY_KEY["instagram"].timeout              # profile is one request
     assert ig.NO_TIME == NO_TIME
 
 
@@ -1078,7 +1085,7 @@ def test_collector_accepts_exactly_runner_arguments(key, mode):
     assert job.script == "instagram.py"
     args = ig.parse_args(jobs.args(job, make_config()))
     assert args.mode == mode and args.creds.endswith("instagram.json") and args.utc_offset == 7
-    if mode == "daily":     # run.py one instagram-daily --backfill-days 90 — хвост дописывается к аргументам задания
+    if mode == "daily":     # run.py one instagram-daily --backfill-days 90: the tail is appended to the job's arguments
         assert ig.parse_args(jobs.args(job, make_config()) + ["--backfill-days", "90"]).backfill_days == 90
 
 
@@ -1087,13 +1094,13 @@ def test_daily_exits_1_when_every_part_fails(tmp_path, monkeypatch, capsys):
     graph = _setup(tmp_path, monkeypatch, FakeGraph(fail={p: ReadTimeout() for p in parts}))
     code, out, err = _go(graph, capsys, "daily")
     assert code == 1 and out == ""
-    assert all(f"{p}: ReadTimeout" in err for p in parts) and "latest_insights: нет media" in err
+    assert all(f"{p}: ReadTimeout" in err for p in parts) and "latest_insights: missing media" in err
 
 
 @pytest.mark.parametrize("args", [[], ["weekly"], ["profile", "x"], ["daily", "--backfill-days"],
-                                  ["daily", "--backfill-days", "0"], ["daily", "--backfill-days", "много"],
+                                  ["daily", "--backfill-days", "0"], ["daily", "--backfill-days", "many"],
                                   ["daily", "--days", "30"], ["profile", "--backfill-days", "5"],
-                                  ["daily", "--utc-offset", "абв"], ["daily", "--utc-offset", "15"],
+                                  ["daily", "--utc-offset", "abc"], ["daily", "--utc-offset", "15"],
                                   ["daily", "--utc-offset", "nan"]])
 def test_bad_arguments_exit_2_without_requests(tmp_path, monkeypatch, capsys, args):
     graph = _setup(tmp_path, monkeypatch, FakeGraph())
@@ -1108,13 +1115,13 @@ def test_creds_flag_is_required(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("content, message", [
-    (None, "не прочитан (FileNotFoundError)"),
-    ("{не json", "не прочитан (JSONDecodeError)"),
-    ('["EAAB123fake"]', "нужен JSON-объект с полями access_token, ig_user_id"),
-    ({"access_token": TOKEN}, "нет поля ig_user_id"),
-    ({"access_token": " ", "ig_user_id": IG}, "нет поля access_token"),
-    ({"ig_user_id": True}, "нет полей: access_token, ig_user_id"),
-    ({"access_token": TOKEN, "ig_user_id": "example_user"}, "ig_user_id — числовой id аккаунта в Graph API"),
+    (None, "cannot be read (FileNotFoundError)"),
+    ("{not json", "cannot be read (JSONDecodeError)"),
+    ('["EAAB123fake"]', "expected a JSON object with fields access_token, ig_user_id"),
+    ({"access_token": TOKEN}, "missing field ig_user_id"),
+    ({"access_token": " ", "ig_user_id": IG}, "missing field access_token"),
+    ({"ig_user_id": True}, "missing fields: access_token, ig_user_id"),
+    ({"access_token": TOKEN, "ig_user_id": "example_user"}, "ig_user_id must be the numeric account id in the Graph API"),
 ])
 def test_bad_creds_exit_1_without_requests_or_values(tmp_path, monkeypatch, capsys, content, message):
     graph = _setup(tmp_path, monkeypatch, FakeGraph())
@@ -1125,13 +1132,13 @@ def test_bad_creds_exit_1_without_requests_or_values(tmp_path, monkeypatch, caps
         path.write_text(content, encoding="utf-8")
     else:
         path.write_text(json.dumps(content), encoding="utf-8")
-    code, out, err = _go(graph, capsys, "profile")               # _run: значения токена в выводе нет
+    code, out, err = _go(graph, capsys, "profile")               # _run: the token value is not in the output
     assert code == 1 and out == "" and message in err and graph.calls == []
-    # строка уходит в status.json и на страницу: только имя файла, без папок с именем пользователя ОС
-    assert err.strip().startswith("файл ключей instagram.json: ") and str(tmp_path) not in err
+    # the line goes to status.json and the page: only the file name, no folders with the OS user name
+    assert err.strip().startswith("key file instagram.json: ") and str(tmp_path) not in err
 
 
-@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Блокнот «UTF-8 с BOM», PowerShell 5.1
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Notepad's "UTF-8 with BOM", PowerShell 5.1
 def test_creds_saved_with_bom_or_utf16_are_read(tmp_path, monkeypatch, capsys, encoding):
     graph = _setup(tmp_path, monkeypatch, FakeGraph())
     path = tmp_path / "instagram.json"
@@ -1155,8 +1162,8 @@ def test_ig_user_id_may_be_a_json_number(tmp_path, monkeypatch, capsys):
 
 
 def test_script_runs_on_its_own_without_network():
-    """Человек запускает файл напрямую: без аргументов — usage и код 2, --help — код 0; ни
-    requests, ни сеть для этого не нужны."""
+    """A person runs the file directly: without arguments, usage and code 2; --help, code 0; neither
+    requests nor the network is needed for that."""
     script = str(COLLECTORS / "instagram.py")
     bare = subprocess.run([sys.executable, script], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert bare.returncode == 2 and bare.stdout == "" and "usage: instagram.py" in bare.stderr
@@ -1170,7 +1177,7 @@ def test_collector_carries_reference_snippet_verbatim():
     [code] = re.findall(r"```python\n(.*?)```", snippet, flags=re.S)
     source = (COLLECTORS / "instagram.py").read_text(encoding="utf-8")
     assert "def scrub_error" in code and "def emit" in code and code in source
-    # redact и его константы — тоже дословно по эталону (второй блок, «python redact»)
+    # redact and its constants are verbatim copies of the reference too (the second block, "python redact")
     [redact] = re.findall(r"```python redact\n(.*?)```", snippet, flags=re.S)
     assert "def redact" in redact and "SECRET_HEAD = " in redact and redact in source
     assert source.count("def redact") == 1 and source.count("SECRET_HEAD = ") == 1
@@ -1178,48 +1185,48 @@ def test_collector_carries_reference_snippet_verbatim():
 
 def test_card_reach_mode_windows_are_unique_reach(ctx_ig):
     v = instagram.card(ctx_ig, instagram.followers_daily(ctx_ig))["views"]
-    # как пульс: total_value окна; за 90 уникального охвата Meta не отдаёт — None, а не сумма дней или 30-дневное
-    assert v["label"] == "охват" and v["total"] == {"7": 3100, "30": 12000, "90": None}
-    assert v["change"] == {"7": None, "30": None, "90": None}                  # снимка неделей раньше нет
+    # as the pulse: the window's total_value; Meta gives no unique reach for 90: None, not a sum of days or a 30-day figure
+    assert v["label"] == "reach" and v["total"] == {"7": 3100, "30": 12000, "90": None}
+    assert v["change"] == {"7": None, "30": None, "90": None}                  # no snapshot a week earlier
     assert v["end"] == "2026-10-16" and v["days"] == [["2026-10-15", 120], ["2026-10-16", 95]]
 
 
 def test_reach_change_pairs_snapshot_taken_w_days_earlier(ctx_ig):
-    # новый снимок через неделю минус 45 мин после фикстурного 18.10 17:45 (охват 3100) — пара ему
+    # a new snapshot a week minus 45 min after the fixture's 18 Oct 17:45 (reach 3100) pairs with it
     append_snapshot(ctx_ig, "instagram-daily", "2026-10-25T17:00:00+00:00",
                     {"totals": {"7": {"reach": 3720}, "30": {"reach": 15000}}})
     c = instagram.card(ctx_ig, {})
     assert c["views"]["total"] == {"7": 3720, "30": 15000, "90": None}
-    assert c["views"]["change"] == {"7": 0.2, "30": None, "90": None}           # 3720 / 3100; 30 сут назад снимка нет
-    assert c["pulse"]["value"] == c["views"]["total"]["7"]                       # одна подпись — одно число
+    assert c["views"]["change"] == {"7": 0.2, "30": None, "90": None}           # 3720 / 3100; no snapshot 30 days back
+    assert c["pulse"]["value"] == c["views"]["total"]["7"]                       # one label, one figure
 
 
 def test_reach_row_under_window_90_only_while_its_number_is_unknown(ctx_ig):
     labels = lambda c: [m["label"] for m in c["period"]["90"]]          # noqa: E731
-    assert labels(instagram.card(ctx_ig, {}))[-1] == "охват"
-    # охват за 90 в снимке есть (если сборщик однажды его получит) — число сверху, строки «охват: —» нет
+    assert labels(instagram.card(ctx_ig, {}))[-1] == "reach"
+    # the snapshot has reach for 90 (should the collector ever get it): a figure on top, no "reach: —" row
     append_snapshot(ctx_ig, "instagram-daily", "2026-10-19T12:00:00+00:00", {"totals": {"90": {"reach": 30000}}})
     c = instagram.card(dataclasses.replace(ctx_ig), {})
-    assert c["views"]["total"]["90"] == 30000 and "охват" not in labels(c)
+    assert c["views"]["total"]["90"] == 30000 and "reach" not in labels(c)
 
 
 def test_reach_change_ignores_snapshot_beyond_12h(ctx_ig):
     append_snapshot(ctx_ig, "instagram-daily", "2026-10-26T06:00:00+00:00", {"totals": {"7": {"reach": 2000}}})
-    assert instagram.card(ctx_ig, {})["views"]["change"]["7"] is None            # 18.10 17:45 — в 12 ч 15 мин от нужного
+    assert instagram.card(ctx_ig, {})["views"]["change"]["7"] is None            # 18 Oct 17:45 is 12 h 15 min off
 
 
 def test_reach_now_is_pulse_even_for_last_row_with_broken_time(ctx_ig):
-    """«Сейчас» выбирается как у пульса — последняя строка файла, даже с неразборчивой меткой;
-    тогда прошлого окна не найти, а не берётся другое «сейчас»."""
-    append_snapshot(ctx_ig, "instagram-daily", "кривая", {"totals": {"7": {"reach": 5555}}})
+    """"Now" is chosen as for the pulse, the file's last row, even with an unparsable timestamp;
+    then the previous window cannot be found, rather than another "now" being taken."""
+    append_snapshot(ctx_ig, "instagram-daily", "garbled", {"totals": {"7": {"reach": 5555}}})
     c = instagram.card(ctx_ig, {})
     assert c["pulse"]["value"] == c["views"]["total"]["7"] == 5555 and c["views"]["change"]["7"] is None
 
 
 def test_reach_totals_failure_drops_mode_not_sums_daily_reach(ctx_ig, monkeypatch, capsys):
     def boom(_ctx):
-        raise KeyError("сломано")
+        raise KeyError("broken")
     monkeypatch.setattr(instagram, "_reach_totals", boom)
     c = instagram.card(ctx_ig, instagram.followers_daily(ctx_ig))
-    assert "error" not in c and c["views"] is None                               # не сумма reach_daily за 7 дней
+    assert "error" not in c and c["views"] is None                               # not a 7-day sum of reach_daily
     assert "KeyError" in capsys.readouterr().err

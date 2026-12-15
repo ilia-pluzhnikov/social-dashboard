@@ -1,150 +1,154 @@
-# Сайт — Google Analytics 4
+# Site: Google Analytics 4
 
-> **Состояние.** Сбор перенесён из работающего личного дашборда автора, но в этом репозитории на живом
-> ресурсе GA4 не запускался. **Новое и вживую не проверено:** окно 90 дней (окна двумя запросами,
-> прошлые 90 суток, `first_day` — первый день с данными). Шаги в консолях Google описаны по памяти и
-> документации, не сверены в браузере.
+> **Status.** Collection comes from the author's working personal dashboard, but in this repository it has
+> not been run on a live GA4 property. **New and not tested live:** the 90-day window (windows in two
+> requests, the previous 90 days, `first_day`, the first day with data). The steps in Google's consoles are
+> described from memory and documentation, not checked in a browser.
 
-Команды ниже — для macOS и Linux, из корня репозитория. В Windows вместо `.venv/bin/python` пишите `.venv\Scripts\python.exe`, остальное в команде то же.
+The commands below are for macOS and Linux, from the repository root. On Windows, write `.venv\Scripts\python.exe` instead of `.venv/bin/python`; the rest of the command stays the same.
 
-## Что появится на странице
+## What appears on the page
 
-Раздел «Сайт» (не карточка площадки: в «аудиторию всего» и выход контента не входит):
+The "Site" section (not a platform card: it does not count towards "total audience" or posting activity):
 
-- плитки за выбранное окно: посетители (уникальные за окно), новые, сессии, вовлечённость (доля
-  вовлечённых сессий), просмотры страниц и ваши события — каждая с изменением к прошлому такому же окну;
-- график посетителей и сессий по дням;
-- «Откуда пришли» — 7 источников (source / medium) с долей сессий;
-- «Популярные страницы» — 7 страниц с просмотрами и посетителями.
+- tiles for the chosen window: visitors (unique over the window), new visitors, sessions, engagement (the
+  share of engaged sessions), page views and your events, each with the change vs the same previous window;
+- a chart of visitors and sessions by day;
+- "Traffic sources": 7 sources (source / medium) with their share of sessions;
+- "Top pages": 7 pages with views and visitors.
 
-Хост в шапке раздела и ссылки на страницы берутся из настройки `url`.
+The host in the section header and the links to pages come from the `url` setting.
 
-## Что нужно
+## What you need
 
-- Ресурс GA4 с вашим сайтом.
-- Проект Google Cloud с включённым **Google Analytics Data API** (не Admin API и не старый Reporting
-  API v4).
-- Сервисный аккаунт Google с JSON-ключом и ролью **Viewer** в ресурсе GA4.
+- A GA4 property with your site.
+- A Google Cloud project with the **Google Analytics Data API** enabled (not the Admin API and not the old
+  Reporting API v4).
+- A Google service account with a JSON key and the **Viewer** role in the GA4 property.
 
-Платить не нужно: суточный прогон тратит малую долю бесплатной квоты Data API. `google-auth` и
-`cryptography` не нужны — подпись ключа сборщик ставит на стандартной библиотеке.
+Nothing to pay: a daily run uses a small share of the free Data API quota. `google-auth` and `cryptography`
+are not needed: the collector signs the key's JWT with the standard library.
 
-## Ключи по шагам
+## Keys step by step
 
-Названия пунктов **могли измениться**.
+Menu names **may have changed**.
 
-1. https://console.cloud.google.com — создайте проект или выберите существующий.
-2. APIs & Services → Library → «Google Analytics Data API» → Enable.
-3. IAM & Admin → Service Accounts → Create service account. Имя любое; роли проекта не нужны — этот шаг
-   пропустите.
-4. Откройте сервисный аккаунт → Keys → Add key → Create new key → JSON. Сохраните скачанный файл как
-   `secrets/ga4.json`, ничего в нём не меняя. В организации Google Workspace создание ключей может быть
-   запрещено политикой `iam.disableServiceAccountKeyCreation`; у проекта личного аккаунта Gmail её
-   обычно нет.
-5. https://analytics.google.com → Admin → (колонка ресурса) Property access management → «+» → Add users.
-   Впишите `client_email` сервисного аккаунта (`…@….iam.gserviceaccount.com`) и дайте роль Viewer.
-6. Номер ресурса: Admin → Property details (Property settings) → **PROPERTY ID** — только цифры.
-   Это **не** Measurement ID вида `G-XXXX` у потока данных — частая ошибка. Там же посмотрите часовой
-   пояс отчётов ресурса.
+1. https://console.cloud.google.com: create a project or pick an existing one.
+2. APIs & Services → Library → "Google Analytics Data API" → Enable.
+3. IAM & Admin → Service Accounts → Create service account. Any name; project roles are not needed: skip
+   that step.
+4. Open the service account → Keys → Add key → Create new key → JSON. Save the downloaded file as
+   `secrets/ga4.json` without changing anything in it. In a Google Workspace organization, key creation may
+   be forbidden by the `iam.disableServiceAccountKeyCreation` policy; a project of a personal Gmail account
+   usually does not have it.
+5. https://analytics.google.com → Admin → (property column) Property access management → "+" → Add users.
+   Enter the service account's `client_email` (`…@….iam.gserviceaccount.com`) and give it the Viewer role.
+6. The property number: Admin → Property details (Property settings) → **PROPERTY ID**, digits only.
+   It is **not** the Measurement ID like `G-XXXX` of a data stream, a common mistake. The same page shows
+   the property's reporting time zone.
 
-## Файл ключей
+## Key file
 
-`secrets/ga4.json` — JSON-ключ сервисного аккаунта, как его скачал Google. Сборщик читает поля `type`
-(должно быть `service_account`), `client_email`, `private_key`, `private_key_id`, `token_uri`, остальные
-пропускает, файл не переписывает. Не открывайте его в чате с агентом: в нём закрытый ключ.
+`secrets/ga4.json` is the service account JSON key as Google downloaded it. The collector reads the fields
+`type` (must be `service_account`), `client_email`, `private_key`, `private_key_id`, `token_uri`, skips the
+rest and never rewrites the file. Do not open it in a chat with an agent: it holds the private key.
 
-## Настройки в config.toml
+## Settings in config.toml
 
 ```toml
 [sources.site]
 enabled = true
-property = "123456789"                # обязательно: Property ID, только цифры
-url = "https://example.com"           # подпись и ссылки на странице; https:// можно не писать
-# events = ["sign_up"]                # события GA4, которые считать отдельно (до 10)
-# event_labels = { sign_up = "регистрации" }   # подписи этих событий на странице
-# timezone = "Europe/Moscow"          # пояс отчётов ресурса GA4: задан — страница предупредит,
-#                                     # если GA4 считает сутки в другом поясе
+property = "123456789"                # required: the Property ID, digits only
+url = "https://example.com"           # label and links on the page; https:// may be left out
+# events = ["sign_up"]                # GA4 events to count separately (up to 10)
+# event_labels = { sign_up = "sign-ups" }   # labels of these events on the page
+# timezone = "Europe/Berlin"          # the GA4 property's reporting time zone: when set, the page warns
+#                                     # if GA4 counts days in another time zone
 ```
 
-- `events` уходит сборщику, `url`, `event_labels` и `timezone` использует только страница.
-- Имя события — как в GA4, с учётом регистра: буква, затем буквы, цифры или `_`, до 40 символов.
-  Опечатка в имени даёт плитку с нулём, а не ошибку.
-- Сайт на `http://` получит хост в шапке, но без ссылок: страница открывает только https.
-- **Свои сутки и пояс ресурса.** `utc_offset_hours` лучше выставить по поясу отчётов ресурса GA4: иначе
-  сутки GA4 и дашборда сдвинуты друг относительно друга. Сверить автоматически нельзя — только через
-  `timezone`.
+- `events` goes to the collector; `url`, `event_labels` and `timezone` are used only by the page.
+- An event name is as in GA4, case-sensitive: a letter, then letters, digits or `_`, up to 40 characters.
+  A typo in the name gives a tile with zero, not an error.
+- A site on `http://` gets a host in the header, but no links: the page opens only https.
+- **Local day and property time zone.** Set `utc_offset_hours` to the GA4 property's reporting time zone:
+  otherwise GA4 days and dashboard days are shifted against each other. This cannot be checked
+  automatically, only through `timezone`.
 
-Задание одно — `ga4`, план `site`: раз в свои сутки после `[schedule] site_at` (по умолчанию 12:45).
-Отдельный план нужен потому, что сборщик берёт данные по вчера включительно, а GA4 дообрабатывает
-вчерашний день примерно к полудню: в 00:45 вечера вчерашнего дня в GA4 ещё нет, и итоги окон вышли бы
-заниженными. Цена — до `site_at` раздел показывает данные по позавчера. Если машина была выключена,
-`run.py auto` догонит пропущенный срок первым же запуском: сегодняшний — после `site_at`, а если вчера после
-`site_at` машина не работала — и утром, за вчерашний срок (вчерашний день в таком снимке GA4 может ещё
-дорабатывать; после `site_at` сбор пройдёт ещё раз). Упавшее задание `ga4` `auto` повторит в следующих ходах
-тех же суток, всего до 3 запусков.
+There is one job, `ga4`, in the plan `site`: once per local day after `[schedule] site_at` (12:45 by
+default). It has its own plan because the collector takes data through yesterday, and GA4 finishes
+processing yesterday at about noon: at 00:45 yesterday evening is not in GA4 yet, and the window totals
+would come out too low. The price: until `site_at` the section shows data through the day before yesterday.
+If the machine was off, `run.py auto` catches up the missed run on its first start: today's after `site_at`,
+and if the machine did not run yesterday after `site_at`, also in the morning, for yesterday's run (GA4 may
+still be processing yesterday in that snapshot; after `site_at` collection runs once more). `auto` retries a
+failed `ga4` job in the next runs of the same day, up to 3 runs.
 
-## Проверка
+## Check
 
 ```bash
-.venv/bin/python run.py check      # site: ga4 без «не хватает»
-.venv/bin/python run.py one ga4    # «ga4: ok»
+.venv/bin/python run.py check      # site: ga4 with nothing "missing"
+.venv/bin/python run.py one ga4    # "ga4: ok"
 .venv/bin/python render.py
 ```
 
-История по дням глубже 95 суток — разово: `.venv/bin/python run.py one ga4 --days 400` (не больше 400; в
-снимке дни до установки тега — нули, на странице — пропуск на линии: раздел обрезает ряд по первому дню
-данных). Обычные прогоны берут 95 суток, поздний снимок перекрывает ранний.
+History by day deeper than 95 days, once: `.venv/bin/python run.py one ga4 --days 400` (400 at most; in the
+snapshot, days before the tag was installed are zeros, on the page they are a gap in the line: the section
+cuts the series at the first day of data). Regular runs take 95 days, a later snapshot overrides an earlier
+one.
 
-Без раннера: `.venv/bin/python collectors/ga4.py --creds secrets/ga4.json --property 123456789 --utc-offset 3`
-печатает одну JSON-строку.
+Without the runner: `.venv/bin/python collectors/ga4.py --creds secrets/ga4.json --property 123456789 --utc-offset 3`
+prints one JSON line.
 
-## Окно 90 дней
+## The 90-day window
 
-**Сразу, с первого снимка** (GA4 отдаёт историю, копить ничего не нужно): итоги за 90 дней и за прошлые
-90 с изменением, источники и страницы за 90 дней, линия по дням на 90 суток — если ресурсу уже есть
-90 суток.
+**Right away, from the first snapshot** (GA4 gives history, nothing builds up): totals over 90 days and the
+previous 90 with the change, sources and pages over 90 days, the daily line over 90 days, if the property is
+already 90 days old.
 
-**Появится само:** у ресурса моложе окна (данные в GA4 начинаются позже первого дня окна) итоги, источники
-и страницы этого окна — «—»: под плитками подсказка «данные в GA4 с ДД.ММ — окно длиннее», ниже заметка
-«итоги, источники и страницы за 30 и 90 дней — нет: данные в GA4 начинаются ДД.ММ, окна длиннее». Числа появятся,
-когда ресурсу исполнится 7, 30 или 90 суток. Изменение к прошлым 90 дням появится, когда ресурсу исполнится
-180 суток (к прошлым 30 — 60, к прошлым 7 — 14); до того заметка «изменение за N дней — нет: данные в GA4
-начинаются ДД.ММ, прошлое окно неполное». Если часть взята из прошлого снимка (не старше 48 ч), она
-проверяется по своему окну, и заметка называет только её: «страницы за 30 дней — нет: …, окно длиннее».
+**Appears by itself:** for a property younger than the window (GA4 data starts after the window's first
+day), the totals, sources and pages of that window are "—": under the tiles is the hint "GA4 data starts
+{day}, the window is longer", below it the note "no totals, sources and pages for 30 and 90 days: GA4 data
+starts {day}, the windows are longer". The numbers appear when the property is 7, 30 or 90 days old. The
+change vs the previous 90 days appears when the property is 180 days old (vs the previous 30, at 60; vs the
+previous 7, at 14); until then the note says "no change for N days: GA4 data starts {day}, the previous
+window is incomplete". If a part comes from the previous snapshot (at most 48 h old), it is checked against
+its own window, and the note names only that part: "no pages for 30 days: …, the window is longer".
 
-**Не будет вовсе:** сравнения с периодом, когда тег GA4 ещё не стоял: итог окна, начатого до тега, был бы
-за меньший срок, прошлое окно — занижено, а изменение раздуто. Там «—» и заметка, с какого дня в GA4 есть
-данные. Ничего не достраивается. Если GA4 не вернул ни одной строки за 210 суток (тег только что поставлен
-или посетителей не было вовсе), первого дня данных нет, и проверки нет: окна и ряд — как в снимке, нулями.
+**Never:** comparison with a period when the GA4 tag was not there yet: the total of a window started before
+the tag would cover a shorter span, the previous window would be too low and the change inflated. There the
+page shows "—" and a note from which day GA4 has data. Nothing is filled in. If GA4 returned not a single
+row over 210 days (the tag was just installed or there were no visitors at all), there is no first day of
+data and no check: windows and the series are as in the snapshot, zeros.
 
-## Ограничения и частые ошибки
+## Limits and common errors
 
-- `creds: FileNotFoundError` — файла нет.
-- `creds: нет полей: client_email, private_key, private_key_id, token_uri` (или `creds: нет поля …`) — в
-  файле не ключ сервисного аккаунта: например, JSON клиента OAuth (`{"installed": …}`). Скачайте ключ по
-  шагам 3–4.
-- `creds: поле type: не service_account` — поля ключа на месте, но `type` другой: это тоже не ключ
-  сервисного аккаунта.
-- `creds: поле private_key: не RSA-ключ PEM` — файл испорчен при копировании.
-- `ga4.py: error: argument --property: номер ресурса GA4 (Property ID) — только цифры, например 123456789`
-  — в `property` написано `G-…` или `properties/…`.
-- `token: HTTP 400: invalid_grant` — ключ отозван или удалён, или на компьютере неверные часы (подпись
-  ключа ограничена по времени).
-- HTTP 403 с текстом Google «User does not have sufficient permissions for this property» — сервисный
-  аккаунт не добавлен в ресурс или номер ресурса не тот.
-- HTTP 403 с текстом «Google Analytics Data API has not been used in project…» — API не включён (шаг 2).
-- Хосты `localhost` и `127.0.0.1` исключаются из всех отчётов (тег срабатывает и при разработке сайта).
-  Другие адреса разработки (адрес в локальной сети, предпросмотры) не исключаются, настройки для этого нет.
-- Пороги и выборка GA4 (thresholding, sampling) на странице не отмечаются.
-- Из адресов страниц отбрасываются `?query` и `#фрагмент`.
+- `creds: FileNotFoundError`: the file is missing.
+- `creds: missing fields: client_email, private_key, private_key_id, token_uri` (or `creds: missing field
+  …`): the file is not a service account key, for example an OAuth client JSON (`{"installed": …}`).
+  Download the key by steps 3–4.
+- `creds: field type: not service_account`: the key fields are there, but `type` is different: this is not
+  a service account key either.
+- `creds: field private_key: not an RSA key in PEM`: the file was damaged when copied.
+- `ga4.py: error: argument --property: the GA4 property number (Property ID) — digits only, e.g. 123456789`:
+  `property` holds `G-…` or `properties/…`.
+- `token: HTTP 400: invalid_grant`: the key was revoked or deleted, or the computer's clock is wrong (the
+  key signature is limited in time).
+- HTTP 403 with Google's text "User does not have sufficient permissions for this property": the service
+  account is not added to the property, or the property number is wrong.
+- HTTP 403 with the text "Google Analytics Data API has not been used in project…": the API is not enabled
+  (step 2).
+- The hosts `localhost` and `127.0.0.1` are excluded from every report (the tag also fires during
+  development of the site). Other development addresses (a local network address, previews) are not
+  excluded, and there is no setting for that.
+- GA4 thresholding and sampling are not marked on the page.
+- `?query` and `#fragment` are dropped from page addresses.
 
-## Что не проверено вживую
+## Not tested live
 
-- Все запросы к GA4 в этом репозитории: форматы ответа сверены по фикстурам в формате прежних живых
-  ответов.
-- Ограничение «не больше четырёх диапазонов дат в запросе», квоты и глубина 180 суток — по документации
-  Google.
-- Что у молодого ресурса GA4 нет строк за дни до установки тега (по документации): на этом стоит
-  `first_day`, по которому раздел режет окна и ряд.
-- Нелатинские домены в `url` разбираются стандартным кодеком IDNA 2003; часть новых доменов может не
-  разобраться — тогда раздел без хоста и ссылок.
+- Every request to GA4 in this repository: the answer formats are checked against fixtures in the format of
+  earlier live answers.
+- The limit of four date ranges per request, the quotas and the 180-day depth: from Google's documentation.
+- That a young GA4 property has no rows for days before the tag was installed (from the documentation): the
+  section relies on it through `first_day`, by which it cuts the windows and the series.
+- Non-Latin domains in `url` are parsed with the standard IDNA 2003 codec; some newer domains may not parse,
+  and then the section has no host and no links.

@@ -1,30 +1,32 @@
-"""Разовый вход в Telegram для сборщика дашборда: создаёт файл сессии.
+"""One-time Telegram sign-in for the dashboard collector: creates the session file.
 
     python collectors/tg_login.py --creds secrets/telegram.json --session secrets/telegram
 
-Сборщик collectors/telegram.py ходит в Telegram от вашего аккаунта: статистику канала Telegram
-отдаёт администратору, а не боту. Для этого нужен файл сессии `<session>.session` — его создаёт
-этот скрипт после входа по номеру телефона и коду из Telegram. --creds — тот же файл ключей, что у
-сборщика: {"api_id": число, "api_hash": строка} с my.telegram.org.
+The collector collectors/telegram.py talks to Telegram as your account: Telegram gives channel
+statistics to an admin, not to a bot. For that it needs the session file `<session>.session`, which
+this script creates after you sign in with your phone number and a code from Telegram. --creds is the
+same key file as the collector's: {"api_id": number, "api_hash": string} from my.telegram.org.
 
-Сессия даёт тот же доступ к аккаунту, что приложение на телефоне: файл никому не передавать и не
-класть в git. В Telegram она видна в «Настройки → Устройства»; завершили её там — сборщик напишет
-«сессия не авторизована», и вход нужно повторить.
+A session gives the same access to the account as the app on your phone: never share the file and
+never put it in git. Telegram lists it under "Settings → Devices"; if you end it there, the collector
+reports "the Telegram session is not authorized", and you need to sign in again.
 
-Без подкоманды — вход в терминале: номер, код и, если включён, облачный пароль (ввод не виден).
-Подкоманды — тот же вход по шагам, без терминала с вводом (так его может провести агент):
+Without a subcommand: sign-in in the terminal with the number, the code and, if enabled, the cloud
+password (input hidden). Subcommands: the same sign-in step by step, without an interactive terminal
+(so an agent can run it):
 
-    send-code --phone +…            Telegram присылает код входа
-    sign-in --phone +… --code N     вход по коду; нужен облачный пароль -> выход с кодом 2
-    sign-in --password-stdin        облачный пароль первой строкой stdin
+    send-code --phone +…            Telegram sends a sign-in code
+    sign-in --phone +… --code N     sign in with the code; cloud password needed -> exit code 2
+    sign-in --password-stdin        the cloud password as the first line of stdin
 
-Между шагами phone_code_hash лежит в <session>.login.json рядом с сессией (в Linux и macOS —
-с правами 0600 с момента создания), после входа файл удаляется. --creds и --session можно дать и
-до подкоманды, и после неё. Коды выхода: 0 — готово, 1 — сбой или неверные аргументы, 2 — нужен
-облачный пароль.
+Between the steps phone_code_hash is kept in <session>.login.json next to the session (on Linux and
+macOS with mode 0600 from the moment it is created); the file is removed after sign-in. --creds and
+--session may come before or after the subcommand. Exit codes: 0 done, 1 failure or invalid
+arguments, 2 cloud password needed.
 
-Номер, код и пароль не печатаются и не сохраняются: вывод может попасть в лог или в переписку с
-агентом. Не входите, пока идёт `run.py`: сборщик открывает тот же файл сессии (database is locked).
+The number, the code and the password are never printed or saved: the output may end up in a log or
+in a chat with an agent. Do not sign in while `run.py` is running: the collector opens the same session
+file (database is locked).
 """
 import argparse
 import asyncio
@@ -35,93 +37,95 @@ import sqlite3
 import sys
 
 EXIT_OK, EXIT_FAIL, EXIT_PASSWORD = 0, 1, 2
-TRIES = 3                       # попыток ввести код или пароль в терминале
+TRIES = 3                       # attempts to enter the code or the password in the terminal
 SESSION_EXT = ".session"
 STATE_EXT = ".login.json"
-USAGE = ("tg_login.py --creds ПУТЬ --session ПУТЬ [send-code --phone … | sign-in --phone … --code … | "
+USAGE = ("tg_login.py --creds PATH --session PATH [send-code --phone … | sign-in --phone … --code … | "
          "sign-in --password-stdin]")
-CREDS_FORMAT = 'в файле ключей нужны "api_id" (число) и "api_hash" (строка) с my.telegram.org'
-# Python окружения из корня репозитория — для подсказок: голого python в macOS и Linux часто нет,
-# а в Windows это глобальный Python без telethon
+CREDS_FORMAT = 'the key file needs "api_id" (a number) and "api_hash" (a string) from my.telegram.org'
+# The environment's Python from the repo root, for hints: bare python is often missing on macOS and Linux,
+# and on Windows it is the global Python without telethon
 VENV_PYTHON = r".venv\Scripts\python.exe" if os.name == "nt" else ".venv/bin/python"
-NO_TELETHON = ("нет библиотеки telethon — запускайте Python из .venv; поставить в него: "
+NO_TELETHON = ("telethon is not installed: run Python from .venv; to install it there: "
                f"{VENV_PYTHON} -m pip install -r requirements.txt")
-SESSION_LOCKED = "файл сессии занят другим процессом (database is locked) — дождитесь конца run.py и повторите"
-# что сказать человеку на частые отказы Telegram; остальные — только тип
+SESSION_LOCKED = ("the session file is in use by another process (database is locked); wait for run.py "
+                  "to finish and try again")
+# what to tell a person on common Telegram refusals; the rest is the type only
 HINTS = {
-    "PhoneNumberInvalidError": "номер не принят: нужен международный формат, +<код страны><номер>",
-    "PhoneCodeInvalidError": "код не подошёл",
-    "PhoneCodeExpiredError": "код устарел — запросите новый",
-    "PasswordHashInvalidError": "облачный пароль не подошёл",
+    "PhoneNumberInvalidError": "number not accepted: use the international format, +<country code><number>",
+    "PhoneCodeInvalidError": "wrong code",
+    "PhoneCodeExpiredError": "the code has expired; request a new one",
+    "PasswordHashInvalidError": "wrong cloud password",
 }
 
 
 class Reported(Exception):
-    """Наш отказ с безопасным текстом — его можно печатать."""
+    """Our own failure with a safe text: safe to print."""
 
 
 class _Parser(argparse.ArgumentParser):
-    """argparse без эха аргументов: в его тексте ошибки мог бы оказаться номер.
+    """argparse that does not echo arguments: its error text could contain the phone number.
 
-    Выход 1, а не штатный 2 argparse: 2 здесь значит «нужен облачный пароль».
+    Exit 1, not argparse's usual 2: here 2 means "cloud password needed".
     """
 
     def error(self, message):
-        self.exit(EXIT_FAIL, f"tg_login.py: неверные аргументы — usage: {USAGE}\n")
+        self.exit(EXIT_FAIL, f"tg_login.py: invalid arguments; usage: {USAGE}\n")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    # SUPPRESS: флаг, не данный подпарсеру, не затирает тот же флаг, данный до подкоманды
+    # SUPPRESS: a flag not given to the subparser does not overwrite the same flag given before the subcommand
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--creds", default=argparse.SUPPRESS,
-                        help='JSON-файл {"api_id": …, "api_hash": …} с my.telegram.org')
+                        help='JSON file {"api_id": …, "api_hash": …} from my.telegram.org')
     common.add_argument("--session", default=argparse.SUPPRESS,
-                        help="файл сессии без расширения .session — его откроет сборщик")
+                        help="session file without the .session extension; the collector opens it")
     p = _Parser(prog="tg_login.py", parents=[common],
-                description="Вход сборщика дашборда в ваш аккаунт Telegram. Без подкоманды — вход в "
-                            "терминале: номер, код из Telegram и, если включён, облачный пароль.")
-    sub = p.add_subparsers(dest="cmd", metavar="[подкоманда]", title="вход по шагам, без терминала")
-    send = sub.add_parser("send-code", parents=[common], help="запросить код входа")
-    send.add_argument("--phone", required=True, help="номер в международном формате, +<код страны><номер>")
-    sign = sub.add_parser("sign-in", parents=[common], help="войти по коду или облачному паролю")
-    sign.add_argument("--phone", help="тот же номер, что в send-code")
-    sign.add_argument("--code", help="код из Telegram")
-    sign.add_argument("--password-stdin", action="store_true", help="облачный пароль первой строкой stdin")
+                description="Signs the dashboard collector in to your Telegram account. Without a subcommand: "
+                            "sign-in in the terminal with your number, the code from Telegram and, if "
+                            "enabled, the cloud password.")
+    sub = p.add_subparsers(dest="cmd", metavar="[subcommand]", title="step-by-step sign-in, without a terminal")
+    send = sub.add_parser("send-code", parents=[common], help="request a sign-in code")
+    send.add_argument("--phone", required=True, help="number in international format, +<country code><number>")
+    sign = sub.add_parser("sign-in", parents=[common], help="sign in with the code or the cloud password")
+    sign.add_argument("--phone", help="the same number as in send-code")
+    sign.add_argument("--code", help="the code from Telegram")
+    sign.add_argument("--password-stdin", action="store_true", help="the cloud password as the first line of stdin")
     args = p.parse_args(argv)
     if not getattr(args, "creds", None) or not getattr(args, "session", None):
-        p.error("нужны --creds и --session")
+        p.error("--creds and --session are required")
     args.password_stdin = getattr(args, "password_stdin", False)
     if args.cmd == "sign-in" and not args.password_stdin and not (args.phone and args.code):
-        p.error("sign-in: нужны --phone и --code либо --password-stdin")
+        p.error("sign-in: needs --phone and --code, or --password-stdin")
     return args
 
 
 def session_file(session: str) -> str:
-    """Путь, который откроет Telethon: он дописывает .session, если его нет."""
+    """The path Telethon opens: it appends .session if it is missing."""
     return session if session.endswith(SESSION_EXT) else session + SESSION_EXT
 
 
 def state_path(session: str) -> str:
-    """<session>.login.json — рядом с сессией, чтобы шаги входа не зависели от текущей папки."""
+    """<session>.login.json next to the session, so that the sign-in steps do not depend on the current folder."""
     return session_file(session)[:-len(SESSION_EXT)] + STATE_EXT
 
 
 def load_creds(path: str) -> tuple[int, str]:
-    """Файл ключей -> (api_id, api_hash). Текст отказа не цитирует содержимое файла. Путь в нём
-    целиком: вывод видит только человек в своём терминале. Файл читается байтами: json сам
-    узнаёт UTF-8 с BOM и без, UTF-16 и UTF-32 — так пишут Блокнот и PowerShell 5.1."""
+    """Key file -> (api_id, api_hash). The refusal text never quotes the file. The path is shown in full:
+    only the person in their own terminal sees the output. The file is read as bytes: json itself
+    recognizes UTF-8 with and without BOM, UTF-16 and UTF-32, which is what Notepad and PowerShell 5.1 write."""
     try:
         with open(path, "rb") as fh:
             creds = json.load(fh)
     except FileNotFoundError:
-        raise Reported(f"нет файла ключей {path}") from None
-    except (OSError, ValueError) as e:      # ValueError — не JSON или не Юникод
-        raise Reported(f"файл ключей не прочитан: {type(e).__name__}") from None
+        raise Reported(f"key file {path} not found") from None
+    except (OSError, ValueError) as e:      # ValueError: not JSON or not Unicode
+        raise Reported(f"cannot read the key file: {type(e).__name__}") from None
     if not isinstance(creds, dict):
         raise Reported(CREDS_FORMAT)
     api_id, api_hash = creds.get("api_id"), creds.get("api_hash")
     if isinstance(api_id, str) and api_id.strip().isascii() and api_id.strip().isdecimal():
-        api_id = int(api_id)                # число с my.telegram.org часто копируют в кавычках
+        api_id = int(api_id)                # the number from my.telegram.org is often pasted in quotes
     if (not isinstance(api_id, int) or isinstance(api_id, bool) or api_id <= 0
             or not isinstance(api_hash, str) or not api_hash.strip()):
         raise Reported(CREDS_FORMAT)
@@ -129,10 +133,10 @@ def load_creds(path: str) -> tuple[int, str]:
 
 
 def _private_file(path: str) -> None:
-    """Пустой файл с правами 0600 с момента создания; уже есть — только права.
+    """An empty file with mode 0600 from the moment it is created; if it exists, only the mode.
 
-    fchmod по fd — на случай старого файла с другими правами (O_CREAT их не меняет).
-    В Windows права POSIX не действуют: файл просто создаётся.
+    fchmod on the fd covers an old file with other permissions (O_CREAT does not change them).
+    POSIX permissions do not apply on Windows: the file is just created.
     """
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
@@ -145,7 +149,7 @@ def _private_file(path: str) -> None:
 
 
 def write_state(path: str, phone_code_hash: str) -> None:
-    """<session>.login.json с правами 0600 с момента создания — не chmod после записи."""
+    """<session>.login.json with mode 0600 from the moment it is created, not chmod after writing."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -160,79 +164,79 @@ def _remove(path: str) -> None:
 
 
 def _locked(e) -> bool:
-    """Файл сессии — SQLite: второй процесс с той же сессией получает «database is locked»."""
+    """The session file is SQLite: a second process on the same session gets "database is locked"."""
     return isinstance(e, sqlite3.OperationalError) and "locked" in str(e)
 
 
 def _refusal(e) -> str:
-    """Тип, подсказка и секунды FloodWait: текст исключения может содержать номер."""
+    """The type, a hint and the FloodWait seconds: the exception text may contain the phone number."""
     if _locked(e):
         return SESSION_LOCKED
     name = type(e).__name__
     wait = getattr(e, "seconds", None)
     hint = f" — {HINTS[name]}" if name in HINTS else ""
-    return f"Telegram отказал: {name}{hint}" + (f" (подождать {wait} с)" if wait else "")
+    return f"Telegram refused: {name}{hint}" + (f" (wait {wait} s)" if wait else "")
 
 
 async def _password(client, errors, ask_secret) -> int:
     for _ in range(TRIES):
-        password = ask_secret("Облачный пароль Telegram (ввод не виден): ")
+        password = ask_secret("Telegram cloud password (input is hidden): ")
         try:
             await client.sign_in(password=password)
             return EXIT_OK
         except errors.PasswordHashInvalidError:
-            print("пароль не подошёл — введите ещё раз")
-    print(f"пароль не подошёл {TRIES} раза — запустите вход заново")
+            print("wrong password; try again")
+    print(f"wrong password {TRIES} times; run the sign-in again")
     return EXIT_FAIL
 
 
 async def _interactive(client, errors, ask, ask_secret) -> int:
-    """Вход в терминале: номер, код, при необходимости облачный пароль."""
-    phone = ask("Номер телефона аккаунта в международном формате (+…): ").strip()
+    """Sign-in in the terminal: the number, the code and, if needed, the cloud password."""
+    phone = ask("Account phone number in international format (+…): ").strip()
     if not phone:
-        print("номер не введён")
+        print("no number entered")
         return EXIT_FAIL
     sent = await client.send_code_request(phone)
-    print("код входа отправлен — он придёт в Telegram на другом вашем устройстве или по SMS")
+    print("sign-in code sent: it arrives in Telegram on your other device or by SMS")
     for _ in range(TRIES):
-        code = ask("Код из Telegram: ").strip()
+        code = ask("Code from Telegram: ").strip()
         try:
             await client.sign_in(phone=phone, code=code, phone_code_hash=sent.phone_code_hash)
             return EXIT_OK
         except errors.PhoneCodeInvalidError:
-            print("код не подошёл — проверьте и введите ещё раз")
+            print("wrong code; check it and try again")
         except errors.SessionPasswordNeededError:
             return await _password(client, errors, ask_secret)
-    print(f"код не подошёл {TRIES} раза — запустите вход заново")
+    print(f"wrong code {TRIES} times; run the sign-in again")
     return EXIT_FAIL
 
 
 async def _signed_in(client, session: str) -> int:
-    """Вход состоялся: убрать файл шагов, закрыть права на сессию, сказать, какой аккаунт вошёл."""
+    """Signed in: remove the steps file, close the session's permissions, say which account signed in."""
     _remove(state_path(session))
     _private_file(session_file(session))
     me = await client.get_me()
     username = getattr(me, "username", None)
-    print(f"вход выполнен{' как @' + username if username else ''}; сессия: {session_file(session)}")
+    print(f"signed in{' as @' + username if username else ''}; session: {session_file(session)}")
     return EXIT_OK
 
 
 async def run(args, client, password: str | None = None, ask=input, ask_secret=getpass.getpass) -> int:
-    from telethon import errors   # здесь: тесты грузят модуль без telethon
+    from telethon import errors   # here: tests load the module without telethon
 
     state = state_path(args.session)
     try:
         await client.connect()
         if await client.is_user_authorized():
             _remove(state)
-            print("сессия уже авторизована — вход не нужен")
+            print("the session is already authorized; no sign-in needed")
             return EXIT_OK
         if args.cmd is None:
             result = await _interactive(client, errors, ask, ask_secret)
         elif args.cmd == "send-code":
             sent = await client.send_code_request(args.phone)
             write_state(state, sent.phone_code_hash)
-            print("код отправлен в Telegram — дальше: sign-in --phone … --code …")
+            print("code sent to Telegram; next: sign-in --phone … --code …")
             return EXIT_OK
         elif args.password_stdin:
             await client.sign_in(password=password)
@@ -242,19 +246,19 @@ async def run(args, client, password: str | None = None, ask=input, ask_secret=g
                 with open(state, encoding="utf-8") as fh:
                     code_hash = json.load(fh)["phone_code_hash"]
             except FileNotFoundError:
-                print(f"нет {state} — сначала send-code")
+                print(f"no {state}; run send-code first")
                 return EXIT_FAIL
             try:
                 await client.sign_in(phone=args.phone, code=args.code, phone_code_hash=code_hash)
             except errors.SessionPasswordNeededError:
-                print("нужен облачный пароль — sign-in --password-stdin, пароль первой строкой stdin")
+                print("cloud password needed: sign-in --password-stdin, the password as the first line of stdin")
                 return EXIT_PASSWORD
             result = EXIT_OK
         return await _signed_in(client, args.session) if result == EXIT_OK else result
     except EOFError:
-        print("ввод закрыт — без терминала входите по шагам: send-code, затем sign-in")
+        print("input is closed; without a terminal, sign in step by step: send-code, then sign-in")
         return EXIT_FAIL
-    except Exception as e:   # RPCError и прочее: печатаем только тип, не текст
+    except Exception as e:   # RPCError and the rest: print only the type, not the text
         print(_refusal(e))
         return EXIT_FAIL
     finally:
@@ -262,7 +266,8 @@ async def run(args, client, password: str | None = None, ask=input, ask_secret=g
 
 
 def _utf8_output() -> None:
-    """Русский текст в перенаправленный вывод Windows: без этого кодовая страница роняет print."""
+    """Non-ASCII text (paths, account names) in redirected Windows output: without this the code page
+    breaks print."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -272,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     _utf8_output()
     try:
         args = parse_args(argv)
-    except SystemExit as e:          # _Parser уже напечатал usage
+    except SystemExit as e:          # _Parser has already printed usage
         return e.code if isinstance(e.code, int) else EXIT_FAIL
     try:
         api_id, api_hash = load_creds(args.creds)
@@ -283,23 +288,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.password_stdin:
         password = sys.stdin.readline().rstrip("\r\n")
         if not password:
-            print("в stdin пустой пароль")
+            print("empty password on stdin")
             return EXIT_FAIL
     try:
-        from telethon import TelegramClient   # здесь: тесты грузят модуль без telethon
+        from telethon import TelegramClient   # here: tests load the module without telethon
     except ImportError:
         print(NO_TELETHON)
         return EXIT_FAIL
     try:
-        _private_file(session_file(args.session))   # папка и файл сессии с правами 0600 до первой записи ключа
+        _private_file(session_file(args.session))   # folder and session file with mode 0600 before the key is written
         client = TelegramClient(args.session, api_id, api_hash, receive_updates=False)
-    except Exception as e:           # папку не создать, сессия занята или испорчена — сети ещё не было
-        print(f"сессия {session_file(args.session)}: {SESSION_LOCKED if _locked(e) else type(e).__name__}")
+    except Exception as e:           # cannot create the folder, the session is busy or corrupt: no network yet
+        print(f"session {session_file(args.session)}: {SESSION_LOCKED if _locked(e) else type(e).__name__}")
         return EXIT_FAIL
     try:
         return asyncio.run(run(args, client, password))
     except KeyboardInterrupt:
-        print("\nвход прерван")
+        print("\nsign-in interrupted")
         return EXIT_FAIL
 
 

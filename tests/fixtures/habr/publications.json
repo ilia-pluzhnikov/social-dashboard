@@ -11,7 +11,7 @@
    "timePublished": "2026-09-20T08:15:00+00:00",
    "isCorporative": false,
    "lang": "ru",
-   "titleHtml": "Пример поста 3 — заголовок, который Хабр собрал из начала текста бывшего поста и оборвал на полуслове...",
+   "titleHtml": "Example post 3 — a title Habr built from the start of a former post's text, and cut off mid-word...",
    "publicationType": "article",
    "postType": "article",
    "statistics": {
@@ -40,7 +40,7 @@
    "timePublished": "2026-08-10T12:00:00+00:00",
    "isCorporative": false,
    "lang": "ru",
-   "titleHtml": "Пример поста 2: длинный заголовок статьи, который не помещается в восемьдесят символов",
+   "titleHtml": "Example post 2: the long title of an article that does not fit into eighty characters",
    "publicationType": "article",
    "postType": "article",
    "statistics": {
@@ -69,7 +69,7 @@
    "timePublished": "2026-03-15T16:30:00+00:00",
    "isCorporative": false,
    "lang": "ru",
-   "titleHtml": "Пример поста 1",
+   "titleHtml": "Example post 1: λ-calculus in practice",
    "publicationType": "article",
    "postType": "article",
    "statistics": {

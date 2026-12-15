@@ -12,14 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 FIXTURES = ROOT / "tests" / "fixtures"
 COLLECTORS = ROOT / "collectors"
-UTC_OFFSET = 7                                              # свои сутки тестов: UTC+7
-NOW = datetime(2026, 10, 19, 12, 30, tzinfo=timezone.utc)   # 19:30 своих суток
+UTC_OFFSET = 7                                              # local day of the tests: UTC+7
+NOW = datetime(2026, 10, 19, 12, 30, tzinfo=timezone.utc)   # 19:30 local time
 
-from socialdash import timeutil  # noqa: E402  (после sys.path.insert)
+from socialdash import i18n, timeutil  # noqa: E402  (after sys.path.insert)
 from socialdash.config import Config, from_dict  # noqa: E402
 from socialdash.ctx import Ctx  # noqa: E402
 
-# Все источники включены; имена, адреса и идентификаторы выдуманы.
+# Every source is on; names, addresses and ids are invented.
 SOURCES = {
     "threads": {"posts_per_week_target": 10},
     "telegram": {"channel": "example_channel"},
@@ -33,28 +33,43 @@ SOURCES = {
 
 @pytest.fixture(autouse=True)
 def _own_day():
-    """Сутки тестов — UTC+7: по ним разложены даты снимков-фикстур. Смещение — состояние
-    процесса (timeutil.set_utc_offset), поэтому после теста возвращается UTC."""
+    """The tests' local day is UTC+7: fixture snapshots are dated by it. The offset is process
+    state (timeutil.set_utc_offset), so UTC comes back after the test."""
     timeutil.set_utc_offset(UTC_OFFSET)
     yield
     timeutil.set_utc_offset(0)
 
 
+@pytest.fixture(autouse=True)
+def _english():
+    """Every test starts and ends with the page in English: the language is process state
+    (i18n.set_language), and a test that switches it must not leak it into the next one."""
+    i18n.set_language("en")
+    yield
+    i18n.set_language("en")
+
+
+@pytest.fixture
+def lang_ru():
+    """The page in Russian (locales/ru.json) for one test; _english switches back afterwards."""
+    assert i18n.set_language("ru") == "ru"
+
+
 def make_config(base: Path | None = None, sources: dict | None = None, **top) -> Config:
-    """Config тестов: UTC+7 и все источники из SOURCES. sources заменяет набор источников целиком
-    (пустой словарь — ничего не включено), top — остальные ключи конфига (title, order, paths…)."""
+    """Config of the tests: UTC+7 and every source from SOURCES. sources replaces the whole set of sources
+    (an empty dict turns everything off), top holds the other config keys (title, order, paths...)."""
     raw = {"utc_offset_hours": UTC_OFFSET, "sources": SOURCES if sources is None else sources, **top}
     return from_dict(copy.deepcopy(raw), base=Path(base) if base else ROOT)
 
 
 def make_ctx(data_dir: Path, now: datetime = NOW, sources: dict | None = None, **top) -> Ctx:
-    """Ctx над data_dir с конфигом make_config; папки секретов и страницы — рядом с data_dir."""
+    """Ctx over data_dir with a make_config config; the secrets and page folders sit next to data_dir."""
     data_dir = Path(data_dir)
     return Ctx(data_dir=data_dir, now=now, config=make_config(data_dir.parent, sources, **top))
 
 
 def load_collector(name: str):
-    """Сборщик из collectors/ как модуль (importlib: это самодостаточный скрипт, не пакет)."""
+    """A collector from collectors/ as a module (importlib: it is a self-contained script, not a package)."""
     spec = importlib.util.spec_from_file_location(f"collector_{name}", COLLECTORS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -68,7 +83,7 @@ def append_snapshot(ctx: Ctx, key: str, captured_at: str, data, errors=None) -> 
 
 
 def _ctx_from_fixtures(tmp_path: Path, folder: str) -> Ctx:
-    """Ctx над копией снимков tests/fixtures/<folder>/*.jsonl (тест может дописывать и портить)."""
+    """Ctx over a copy of the snapshots tests/fixtures/<folder>/*.jsonl (a test may append and break them)."""
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     for src in sorted((FIXTURES / folder).glob("*.jsonl")):
@@ -76,21 +91,21 @@ def _ctx_from_fixtures(tmp_path: Path, folder: str) -> Ctx:
     return make_ctx(data_dir)
 
 
-# Посты снимка telegram-stats (уже склеенные сборщиком); тексты выдуманы.
+# Posts of a telegram-stats snapshot (already merged by the collector); the texts are invented.
 TG_POSTS = [
     {"id": 231, "date": "2026-10-18T05:00:00+00:00", "views": 410, "forwards": 3, "reactions": 12,
-     "text": "Свежий пост: как собирается панель"},
+     "text": "Fresh post: how the dashboard is built"},
     {"id": 229, "date": "2026-10-15T09:00:00+00:00", "views": 520, "forwards": 7, "reactions": 20,
      "text": ""},
     {"id": 220, "date": "2026-10-01T09:00:00+00:00", "views": 800, "forwards": 9, "reactions": 30,
-     "text": "Пост постарше"},
+     "text": "An older post"},
     {"id": 200, "date": "2026-09-01T09:00:00+00:00", "views": 900, "forwards": 1, "reactions": 1,
-     "text": "Совсем старый пост"},
+     "text": "A very old post"},
 ]
 
 
 def tg_stats_data() -> dict:
-    """data снимка telegram-stats: графики-фикстуры через parse_graph сборщика + посты TG_POSTS."""
+    """data of a telegram-stats snapshot: fixture graphs through the collector's parse_graph + TG_POSTS."""
     parse = load_collector("telegram").parse_graph
     graphs = {name: parse((FIXTURES / "telegram" / f"{name}_graph.json").read_text(encoding="utf-8"))
               for name in ("growth", "followers", "interactions", "sources")}
@@ -100,15 +115,15 @@ def tg_stats_data() -> dict:
 
 @pytest.fixture
 def ctx_threads(tmp_path):
-    """Снимки Threads — копии tests/fixtures/threads/*.jsonl: `threads` (подписчики, реакции,
-    просмотры по дням) и `threads-posts` (посты с метриками)."""
+    """Threads snapshots, copies of tests/fixtures/threads/*.jsonl: `threads` (followers, reactions,
+    views by day) and `threads-posts` (posts with metrics)."""
     return _ctx_from_fixtures(tmp_path, "threads")
 
 
 @pytest.fixture
 def ctx_tg(tmp_path):
-    """Снимки Telegram: telegram-stats из графиков-фикстур (один пост без текста)
-    и telegram с participants=596 на NOW."""
+    """Telegram snapshots: telegram-stats from the fixture graphs (one post without text)
+    and telegram with participants=596 at NOW."""
     (tmp_path / "data").mkdir()
     ctx = make_ctx(tmp_path / "data")
     append_snapshot(ctx, "telegram-stats", "2026-10-18T17:45:20+00:00", tg_stats_data())
@@ -118,51 +133,51 @@ def ctx_tg(tmp_path):
 
 @pytest.fixture
 def ctx_ig(tmp_path):
-    """Снимки Instagram — копии tests/fixtures/instagram. Профиль: 1234 подписчика, только
-    сегодня; instagram-daily: два снимка 18.10 (сторис пересекаются)."""
+    """Instagram snapshots, copies of tests/fixtures/instagram. Profile: 1234 followers, today
+    only; instagram-daily: two snapshots on 18 Oct (their stories overlap)."""
     return _ctx_from_fixtures(tmp_path, "instagram")
 
 
 @pytest.fixture
 def ctx_yt(tmp_path):
-    """Снимки YouTube — копия tests/fixtures/youtube: два суточных снимка 17.10 и 18.10
-    (00:45 следующих своих суток), подписчики 23 -> 24, Analytics по 16.10 (в свежем — 35 суток
-    с 12.09), четыре видео."""
+    """YouTube snapshots, a copy of tests/fixtures/youtube: two daily snapshots for 17 and 18 Oct
+    (00:45 of the next local day), subscribers 23 -> 24, Analytics through 16 Oct (the newer one
+    has 35 days from 12 Sep), four videos."""
     return _ctx_from_fixtures(tmp_path, "youtube")
 
 
 @pytest.fixture
 def ctx_li(tmp_path):
-    """Снимки LinkedIn — копии tests/fixtures/linkedin: профиль — два суточных снимка 17.10 и
-    18.10 (00:45 следующих своих суток), подписчики 810 -> 812, контакты 498 -> 500; посты —
-    один снимок 18.10, четыре поста (закреплённый старый первым, один без текста)."""
+    """LinkedIn snapshots, copies of tests/fixtures/linkedin: profile, two daily snapshots for 17 and
+    18 Oct (00:45 of the next local day), followers 810 -> 812, connections 498 -> 500; posts, one
+    snapshot on 18 Oct with four posts (an old pinned one first, one without text)."""
     return _ctx_from_fixtures(tmp_path, "linkedin")
 
 
 @pytest.fixture
 def ctx_li_no_followers(ctx_li):
-    """Как ctx_li, но скрейп не отдаёт подписчиков: в обоих снимках профиля followers = null
-    (сборщик пишет об этом в errors), контакты 498 -> 500."""
+    """Like ctx_li, but the scrape returns no followers: followers = null in both profile snapshots
+    (the collector says so in errors), connections 498 -> 500."""
     (ctx_li.data_dir / "linkedin.jsonl").unlink()
     for captured, connections in (("2026-10-17T17:45:40+00:00", 498), ("2026-10-18T17:45:40+00:00", 500)):
         append_snapshot(ctx_li, "linkedin", captured, {"followers": None, "connections": connections},
-                        errors={"profile": "нет поля followerCount"})
+                        errors={"profile": "missing field followerCount"})
     return ctx_li
 
 
 @pytest.fixture
 def ctx_all(tmp_path):
-    """Все источники сразу — tests/fixtures/all/data: снимки каждого задания в нынешних форматах
-    сборщиков (выдуманные данные: example_user, example_channel, «Пример поста N»), status.json по
-    ключам заданий. Копия в tmp — тест может её портить.
+    """Every source at once, tests/fixtures/all/data: snapshots of every job in the collectors'
+    current formats (invented data: example_user, example_channel, numbered example posts), status.json
+    by job keys. A copy in tmp: a test may break it.
 
-    Суточные снимки сняты в 00:45 своих суток (17:45 UTC накануне), почасовые — около NOW, поэтому
-    все строки здоровья ok. Глубина — как у настоящих сборщиков: просмотры Threads по дням на 182
-    суток, графики Telegram на 92 дня, охват Instagram и окно 90, отчёт YouTube на 186 суток
-    (data_from), GA4 с окном 90 и first_day; своя история подписчиков — неделя.
+    Daily snapshots are taken at 00:45 local time (17:45 UTC the day before), hourly ones near NOW, so
+    every health row is ok. The depth is that of the real collectors: Threads views by day for 182
+    days, Telegram graphs for 92 days, Instagram reach and the 90 window, a YouTube report for 186 days
+    (data_from), GA4 with the 90 window and first_day; follower history from own snapshots: one week.
 
-    В сырые снимки подложены чужие данные, которых не должно быть в data.json и health.json:
-    SECRET_FOLLOWER_NAME (автор комментария или ответа в лишнем поле), x@y.z, ключи user_id,
-    access_token (в ссылке paging), api_hash, client_email, admins."""
+    The raw snapshots carry other people's data that must not reach data.json and health.json:
+    SECRET_FOLLOWER_NAME (author of a comment or reply in an extra field), x@y.z, the keys user_id,
+    access_token (in a paging link), api_hash, client_email, admins."""
     shutil.copytree(FIXTURES / "all" / "data", tmp_path / "data")
     return make_ctx(tmp_path / "data")

@@ -1,7 +1,7 @@
-"""Сборщик collectors/threads_posts.py: свои посты Threads за 13 недель (91 сутки) и метрики свежих.
+"""The collector collectors/threads_posts.py: own Threads posts of 13 weeks (91 days) and metrics of the fresh ones.
 
-Ответы API — выдуманные, в форме настоящих: список /me/threads страницами с курсором
-paging.cursors.after, метрики /{id}/insights — data[].values[0].value (period lifetime).
+API answers are invented, in the shape of real ones: the /me/threads list in pages with the cursor
+paging.cursors.after, /{id}/insights metrics in data[].values[0].value (period lifetime).
 """
 import json
 import sys
@@ -27,7 +27,7 @@ class ReadTimeout(Exception):
 
 
 class HTTPError(Exception):
-    """Как у requests: str(e) — URL с токеном, ответ — в e.response."""
+    """As in requests: str(e) is the URL with the token, the answer is in e.response."""
 
     def __init__(self, status, message):
         super().__init__(f"{status} Server Error for url: https://graph.threads.net/v1.0/me/threads?access_token={TOKEN}")
@@ -43,10 +43,10 @@ class Clock:
 
 
 def raw_post(n: int, age_days: float, now: datetime = NOW, **fields) -> dict:
-    """Пост из списка /me/threads: опубликован age_days суток до now; fields — поверх."""
+    """A post of the /me/threads list: published age_days days before now; fields on top."""
     ts = now - timedelta(days=age_days)
     return {"id": f"1789000000000{n:04d}", "permalink": f"https://www.threads.com/@example_user/post/ExamplePost{n:02d}",
-            "timestamp": ts.strftime("%Y-%m-%dT%H:%M:%S+0000"), "text": f"Пример поста {n}",
+            "timestamp": ts.strftime("%Y-%m-%dT%H:%M:%S+0000"), "text": f"Example post {n}",
             "media_type": "TEXT_POST", "is_quote_post": False, **fields}
 
 
@@ -58,9 +58,9 @@ def insights(views=100, likes=5, replies=1, reposts=0, quotes=0, skip=()) -> dic
 
 
 class Api:
-    """Threads API без сети. pages — ответы списка по порядку запросов: (посты, курсор after | None),
-    тело ответа как есть (dict) или исключение; answers — ответ /insights по id поста (по умолчанию insights()) или исключение;
-    me — ответ /me или исключение."""
+    """Threads API without network. pages: list answers in request order: (posts, after cursor | None),
+    a raw answer body (dict) or an exception; answers: the /insights answer by post id (insights() by default)
+    or an exception; me: the /me answer or an exception."""
 
     def __init__(self, pages, answers=None, me=None, clock=None, tick=0.0):
         self.pages, self.answers, self.clock, self.tick = list(pages), answers or {}, clock, tick
@@ -75,7 +75,7 @@ class Api:
             page = self.pages[len(self.list_calls()) - 1]
             if isinstance(page, Exception):
                 raise page
-            if isinstance(page, dict):        # тело ответа как есть
+            if isinstance(page, dict):        # a raw answer body
                 return page
             data, cursor = page
             body = {"data": data}
@@ -88,7 +88,7 @@ class Api:
         return answer
 
     def install(self, monkeypatch):
-        """Подставить себя модулем requests для main()."""
+        """Install itself as the requests module for main()."""
         def get(url, params=None, headers=None, timeout=None):
             return Resp(self.get(url, params, headers, timeout))
         monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(get=get))
@@ -131,29 +131,29 @@ def _run(m, capsys, path) -> tuple[int, dict | None, str]:
     return code, (json.loads(out) if out else None), err
 
 
-# --- список постов ---
+# --- post list ---
 
 def test_collects_pages_skips_reposts_cuts_text(m):
     api = Api([
-        ([raw_post(1, 0.5, text="я" * 120), raw_post(9, 1, media_type="REPOST_FACADE", text=None),
+        ([raw_post(1, 0.5, text="é" * 120), raw_post(9, 1, media_type="REPOST_FACADE", text=None),
           raw_post(2, 2, media_type="IMAGE", is_quote_post=True, text=None)], "c1"),
         ([raw_post(3, 40), raw_post(4, 89)], None),
     ])
     data, errors = _collect(m, api)
     assert errors == {} and data["username"] == "example_user"
     assert [p["id"] for p in data["posts"]] == ["17890000000000001", "17890000000000002",
-                                                "17890000000000003", "17890000000000004"]   # репоста чужого нет
+                                                "17890000000000003", "17890000000000004"]   # no repost of others
     assert data["posts"][0] == {
         "id": "17890000000000001", "timestamp": (NOW - timedelta(days=0.5)).isoformat(timespec="seconds"),
-        "permalink": "https://www.threads.com/@example_user/post/ExamplePost01", "text": "я" * 80,
+        "permalink": "https://www.threads.com/@example_user/post/ExamplePost01", "text": "é" * 80,
         "media_type": "TEXT_POST", "is_quote_post": False,
         "views": 100, "likes": 5, "replies": 1, "reposts": 0, "quotes": 0}
     quote = data["posts"][1]
     assert (quote["text"], quote["media_type"], quote["is_quote_post"], quote["views"]) == ("", "IMAGE", True, 100)
     old = data["posts"][2]
-    assert [old[k] for k in ("views", "likes", "replies", "reposts", "quotes")] == [None] * 5   # старше 30 суток
+    assert [old[k] for k in ("views", "likes", "replies", "reposts", "quotes")] == [None] * 5   # older than 30 days
     first, second = api.list_calls()
-    since = int(NOW.timestamp()) - 91 * DAY          # 13 недель графиков выхода контента
+    since = int(NOW.timestamp()) - 91 * DAY          # 13 weeks of the posting activity charts
     assert first["params"] == {"fields": "id,permalink,timestamp,text,media_type,is_quote_post",
                                "since": since, "limit": 100}
     assert second["params"] == {**first["params"], "after": "c1"}
@@ -165,7 +165,7 @@ def test_collects_pages_skips_reposts_cuts_text(m):
 
 
 def test_duplicates_and_posts_before_window_are_dropped(m):
-    api = Api([([raw_post(1, 1), raw_post(2, 91.01), {"id": "x"}, "мусор", raw_post(3, 2, timestamp="вчера")], "c1"),
+    api = Api([([raw_post(1, 1), raw_post(2, 91.01), {"id": "x"}, "junk", raw_post(3, 2, timestamp="yesterday")], "c1"),
                ([raw_post(1, 1)], None)])
     data, errors = _collect(m, api)
     assert errors == {} and [p["id"] for p in data["posts"]] == ["17890000000000001"]
@@ -173,29 +173,29 @@ def test_duplicates_and_posts_before_window_are_dropped(m):
 
 @pytest.mark.parametrize("offset", [-12, 0, 7, 14])
 def test_first_snapshot_covers_all_13_weeks_of_the_page(m, offset):
-    # самый неудобный момент — вечер воскресенья своих суток: самая ранняя из 13 ISO-недель
-    # (сегодняшняя и 12 прошлых) началась 90 суток и почти сутки назад. Пост в первую минуту той
-    # недели должен попасть уже в первый снимок, иначе её столбец недосчитан
+    # the worst moment is Sunday evening, local time: the earliest of 13 ISO weeks (this one and
+    # 12 past ones) began 90 days and almost a day ago. A post in the first minute of that week
+    # must make it into the very first snapshot, otherwise its bar is undercounted
     tz = timezone(timedelta(hours=offset))
-    now = datetime(2026, 10, 25, 23, 59, tzinfo=tz)                   # воскресенье, W43
-    monday = datetime(2026, 7, 27, 0, 1, tzinfo=tz)                   # понедельник W31: 43 − 12
+    now = datetime(2026, 10, 25, 23, 59, tzinfo=tz)                   # Sunday, W43
+    monday = datetime(2026, 7, 27, 0, 1, tzinfo=tz)                   # Monday of W31: 43 − 12
     assert now.isocalendar()[1] - 12 == monday.isocalendar()[1] == 31
     old = {"id": "17890000000000031", "permalink": "https://www.threads.com/@example_user/post/ExamplePost31",
            "timestamp": monday.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000"),
-           "text": "Пример поста 31", "media_type": "TEXT_POST", "is_quote_post": False}
+           "text": "Example post 31", "media_type": "TEXT_POST", "is_quote_post": False}
     data, errors = _collect(m, Api([([old], None)]), now=now.astimezone(timezone.utc))
     assert errors == {} and [p["id"] for p in data["posts"]] == ["17890000000000031"]
 
 
 def test_page_cap_is_reported(m):
-    pages = [([raw_post(n, n / 10)], f"c{n}") for n in range(1, 20)]   # курсор есть всегда
+    pages = [([raw_post(n, n / 10)], f"c{n}") for n in range(1, 20)]   # there is always a cursor
     api = Api(pages)
     data, errors = _collect(m, api)
     assert len(api.list_calls()) == m.MAX_PAGES == 10 and len(data["posts"]) == 10
     assert errors == {"posts": m.TOO_MANY}
 
 
-@pytest.mark.parametrize("second", [([], "c2"), ([raw_post(2, 2)], "c1")])   # пустая страница или тот же курсор
+@pytest.mark.parametrize("second", [([], "c2"), ([raw_post(2, 2)], "c1")])   # an empty page or the same cursor
 def test_paging_stops_on_empty_page_or_repeated_cursor(m, second):
     api = Api([([raw_post(1, 1)], "c1"), second, ([raw_post(3, 3)], None)])
     data, errors = _collect(m, api)
@@ -213,16 +213,16 @@ def test_first_page_failure_raises(m):
         _collect(m, Api([ReadTimeout()]))
 
 
-# --- метрики постов ---
+# --- post metrics ---
 
 def test_insights_partial_failures_are_counted(m):
     api = Api([([raw_post(1, 1), raw_post(2, 2), raw_post(3, 3), raw_post(4, 4)], None)], answers={
         "17890000000000001": HTTPError(500, "An unknown error has occurred."),
-        "17890000000000002": insights(skip=("quotes",)),           # нет одной метрики — не сбой
-        "17890000000000003": {"data": []},                         # ни одной метрики — сбой
+        "17890000000000002": insights(skip=("quotes",)),           # one metric missing: not a failure
+        "17890000000000003": {"data": []},                         # no metric at all: a failure
     })
     data, errors = _collect(m, api)
-    assert errors == {"insights": "2 из 4 без метрик: HTTPError HTTP 500: An unknown error has occurred."}
+    assert errors == {"insights": "2 of 4 without metrics: HTTPError HTTP 500: An unknown error has occurred."}
     posts = {p["id"][-1]: p for p in data["posts"]}
     assert posts["1"]["views"] is None and posts["3"]["views"] is None
     assert (posts["2"]["views"], posts["2"]["quotes"]) == (100, None)
@@ -242,23 +242,23 @@ def test_insights_take_total_value_shape_too(m):
                        {"name": "shares", "values": [{"value": 7}]}]}
     assert m.parse_post_insights(answer) == {"views": 42, "likes": None, "replies": None, "reposts": None, "quotes": None}
     with pytest.raises(m.BadAnswer):
-        m.parse_post_insights({"data": [{"name": "views", "values": [{"value": "много"}]}]})
+        m.parse_post_insights({"data": [{"name": "views", "values": [{"value": "many"}]}]})
 
 
 def test_username_failure_keeps_posts(m):
     data, errors = _collect(m, Api([([raw_post(1, 1)], None)], me=ReadTimeout()))
     assert errors == {"username": "ReadTimeout"} and data["username"] is None and len(data["posts"]) == 1
     data, errors = _collect(m, Api([([], None)], me={"id": "1"}))
-    assert errors == {"username": "нет username в ответе"} and data == {"username": None, "posts": []}
+    assert errors == {"username": "no username in the response"} and data == {"username": None, "posts": []}
 
 
 @pytest.mark.parametrize("value, expected", [
     ("2026-10-18T07:00:00+0000", "2026-10-18T07:00:00+00:00"),
     ("2026-10-18T07:00:00Z", "2026-10-18T07:00:00+00:00"),
     ("2026-10-18T14:00:00+07:00", "2026-10-18T07:00:00+00:00"),
-    ("2026-10-18T07:00:00", "2026-10-18T07:00:00+00:00"),         # без смещения — UTC
-    ("9999-12-31T23:59:59-23:59", None),                          # в UTC — уже 10000 год
-    ("вчера", None),
+    ("2026-10-18T07:00:00", "2026-10-18T07:00:00+00:00"),         # no offset: UTC
+    ("9999-12-31T23:59:59-23:59", None),                          # in UTC already the year 10000
+    ("yesterday", None),
     (1790000000, None),
 ])
 def test_parse_time(m, value, expected):
@@ -266,7 +266,7 @@ def test_parse_time(m, value, expected):
     assert (got.isoformat() if got else None) == expected
 
 
-# --- main: аргументы, ключи, токен, бюджет ---
+# --- main: arguments, keys, token, budget ---
 
 def test_main_prints_one_snapshot_line(m, tmp_path, monkeypatch, capsys):
     now = datetime.now(timezone.utc)
@@ -288,11 +288,11 @@ def test_main_exits_1_when_first_page_fails_without_token(m, tmp_path, monkeypat
 def test_main_exits_1_when_list_answer_has_no_data(m, tmp_path, monkeypatch, capsys):
     Api([{"paging": {}}]).install(monkeypatch)
     code, snap, err = _run(m, capsys, _creds(tmp_path))
-    assert code == 1 and snap is None and err == "posts: нет списка data в ответе\n"
+    assert code == 1 and snap is None and err == "posts: no data list in the response\n"
 
 
 def test_budget_runs_out_mid_insights(m, tmp_path, monkeypatch, capsys):
-    # запросы по 50 с: список (0), имя (50), метрики первого поста (100); к 150 с бюджет 120 исчерпан
+    # requests of 50 s each: list (0), name (50), metrics of the first post (100); by 150 s the 120 s budget is spent
     now = datetime.now(timezone.utc)
     clock = Clock()
     monkeypatch.setattr(m, "time", clock)
@@ -300,14 +300,14 @@ def test_budget_runs_out_mid_insights(m, tmp_path, monkeypatch, capsys):
               clock=clock, tick=50).install(monkeypatch)
     code, snap, _ = _run(m, capsys, _creds(tmp_path))
     assert code == 0 and len(api.calls) == 3 and [c["timeout"] for c in api.calls] == [20, 20, 20]
-    assert snap["errors"] == {"insights": "2 из 3 без метрик: нет времени (бюджет 120 с)"}
+    assert snap["errors"] == {"insights": "2 of 3 without metrics: out of time (budget 120 s)"}
     assert [p["views"] for p in snap["data"]["posts"]] == [100, None, None]
 
 
 @pytest.mark.parametrize("content, message", [
     (None, "FileNotFoundError"),
-    ("[1, 2]", "нет access_token"),
-    (json.dumps({"access_token": ""}), "нет access_token"),
+    ("[1, 2]", "no access_token"),
+    (json.dumps({"access_token": ""}), "no access_token"),
 ])
 def test_main_exits_1_on_bad_creds(m, tmp_path, monkeypatch, capsys, content, message):
     path = tmp_path / "threads.json"
@@ -316,11 +316,11 @@ def test_main_exits_1_on_bad_creds(m, tmp_path, monkeypatch, capsys, content, me
     api = Api([]).install(monkeypatch)
     code, snap, err = _run(m, capsys, str(path))
     assert code == 1 and snap is None and api.calls == [] and err.strip().endswith(message)
-    # строка уходит в status.json и на страницу: только имя файла, без папок с именем пользователя ОС
-    assert err.strip() == f"файл ключей threads.json: {message}" and str(tmp_path) not in err
+    # the line goes to status.json and to the page: only the file name, no folders with the OS user name
+    assert err.strip() == f"key file threads.json: {message}" and str(tmp_path) not in err
 
 
-@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Блокнот «UTF-8 с BOM», PowerShell 5.1
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Notepad "UTF-8 with BOM", PowerShell 5.1
 def test_creds_saved_with_bom_or_utf16_are_read(m, tmp_path, monkeypatch, capsys, encoding):
     path = tmp_path / "threads.json"
     path.write_text(json.dumps({"access_token": TOKEN, "user_id": "1"}), encoding=encoding)

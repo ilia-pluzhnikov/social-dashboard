@@ -1,4 +1,4 @@
-# tests/test_demo.py — scripts/demo.py: выдуманная история всех источников и страница без сети и ключей
+# tests/test_demo.py — scripts/demo.py: an invented history of every source and a page, no network or keys
 import importlib.util
 import json
 from datetime import datetime, timezone
@@ -14,14 +14,14 @@ demo = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(demo)
 
 NOW = datetime(2026, 10, 19, 12, 30, 7, tzinfo=timezone.utc)
-# ключи, которые в общую фикстуру подложены как чужие данные: настоящий сборщик их не пишет
+# keys planted in the shared fixture as other people's data: a real collector never writes them
 INJECTED = {"user_id", "email", "client_email", "admins", "session", "paging"}
-# чего источник не даёт за окно вовсе (docs, «Окно 90»): охвата Instagram за 90 дней нет ни у Meta, ни у нас
-NEVER = {("instagram", "90", "охват")}
+# what a source never gives for a window (docs, "Window 90"): neither Meta nor we have 90-day Instagram reach
+NEVER = {("instagram", "90", "reach")}
 
 
 def _errors(value, path=()):
-    """Пути всех плиток {"error"} в структуре (обход вглубь)."""
+    """Paths of all {"error"} tiles in the structure (depth-first)."""
     if isinstance(value, dict):
         found = [path] if "error" in value else []
         return found + [p for k, v in value.items() for p in _errors(v, path + (k,))]
@@ -32,7 +32,7 @@ def _errors(value, path=()):
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
-    """Демо по умолчанию (200 суток) во временной папке; «сейчас» зафиксировано."""
+    """The default demo (200 days) in a temporary folder; "now" is fixed."""
     folder = tmp_path_factory.mktemp("demo")
     data = demo.build(folder, now=NOW)
     return folder, data
@@ -62,7 +62,7 @@ def test_every_job_has_snapshots_and_status(built):
 def test_no_error_tiles_anywhere(built):
     _, data = built
     assert _errors(data) == []
-    json.dumps(data, allow_nan=False)                  # строгий JSON: ни NaN, ни Infinity
+    json.dumps(data, allow_nan=False)                  # strict JSON: no NaN, no Infinity
 
 
 def test_all_health_rows_are_ok(built):
@@ -74,15 +74,16 @@ def test_all_health_rows_are_ok(built):
 
 def test_ui_order_and_metric(built):
     _, data = built
-    assert data["ui"] == {"title": "Демо", "utc_offset_hours": 3.0, "windows": list(WINDOWS)}
+    assert data["ui"] == {"title": "Demo", "utc_offset_hours": 3.0, "windows": list(WINDOWS),
+                          "language": "en", "strings": {}, "plurals": {}}
     assert data["order"] == ["threads", "telegram", "linkedin", "instagram", "youtube", "habr", "m_newsletter"]
     assert data["cards"]["m_newsletter"]["kind"] == "metric"
     assert isinstance(data["site"], dict) and isinstance(data["apify"], dict)
 
 
 def test_every_card_has_audience_and_all_windows(built):
-    """У каждой карточки — аудитория, прирост, «за период» и режим «просмотры» на всех окнах; None — только там,
-    где источник числа не даёт вовсе (NEVER)."""
+    """Every card has audience, growth, "for the period" and the "views" mode in every window; None only where
+    the source never gives the number (NEVER)."""
     _, data = built
     for key in data["order"]:
         card = data["cards"][key]
@@ -97,14 +98,14 @@ def test_every_card_has_audience_and_all_windows(built):
         views = card.get("views")
         if views:
             for w in WINDOWS:
-                if (key, w, "охват") in NEVER:
+                if (key, w, "reach") in NEVER:
                     continue
                 assert views["total"][w] is not None and views["change"][w] is not None, (key, w, views)
 
 
 def test_page_has_both_hourly_and_daily_cards(built):
-    """Страница демо показывает оба вида строки «сегодня / вчера»: почасовые ряды (Telegram, Instagram) — за
-    свои сутки, суточные (остальные площадки и метрика) — два последних суточных шага с днём конца."""
+    """The demo page shows both kinds of the "today / yesterday" line: hourly series (Telegram, Instagram) by
+    local day, daily ones (the other platforms and the metric) as the last two daily steps with the end day."""
     _, data = built
     cadence = {key: data["cards"][key]["cadence"] for key in data["order"]}
     assert cadence == {"threads": "daily", "telegram": "hourly", "linkedin": "daily", "instagram": "hourly",
@@ -131,8 +132,8 @@ def test_overview_charts_site_and_posts_are_filled(built):
 
 
 def test_snapshots_have_the_collectors_formats(built):
-    """Последний снимок каждого задания — с теми же полями data, что у снимков общей фикстуры (она — в форматах
-    сборщиков), без подложенных туда чужих полей."""
+    """The last snapshot of every job has the same data fields as the shared fixture's snapshots (they follow
+    the collector formats), without the other people's fields planted there."""
     folder, _ = built
     for path in sorted((folder / "data").glob("*.jsonl")):
         last = json.loads(path.read_text(encoding="utf-8").splitlines()[-1])
@@ -154,7 +155,7 @@ def test_same_now_same_history(tmp_path):
 
 
 def test_short_history_still_renders_without_errors(tmp_path):
-    """Только что «подключили»: окна длиннее истории — None с подсказками, но ни плиток ошибки, ни missing."""
+    """Just "connected": windows longer than the history are None with hints, but no error tiles and no missing."""
     data = demo.build(tmp_path, days=3, now=NOW)
     assert _errors(data) == [] and all(r["status"] == "ok" for r in data["health"])
     assert data["cards"]["threads"]["delta"]["90"] is None
@@ -163,19 +164,19 @@ def test_short_history_still_renders_without_errors(tmp_path):
 def test_rerun_into_own_folder_and_refuse_foreign_one(tmp_path, capsys):
     folder = tmp_path / "demo"
     demo.build(folder, days=3, now=NOW)
-    demo.build(folder, days=3, now=NOW)                   # своя прежняя папка — перезаписывается
+    demo.build(folder, days=3, now=NOW)                   # its own earlier folder is overwritten
     foreign = tmp_path / "mine"
     (foreign / "data").mkdir(parents=True)
-    (foreign / "data" / "telegram.jsonl").write_text("настоящие снимки\n", encoding="utf-8")
+    (foreign / "data" / "telegram.jsonl").write_text("real snapshots\n", encoding="utf-8")
     assert demo.main(["--days", "3", "--out", str(foreign)]) == 2
-    assert "не похожа на папку демо" in capsys.readouterr().err
-    assert (foreign / "data" / "telegram.jsonl").read_text(encoding="utf-8") == "настоящие снимки\n"
+    assert "does not look like a demo folder" in capsys.readouterr().err
+    assert (foreign / "data" / "telegram.jsonl").read_text(encoding="utf-8") == "real snapshots\n"
     assert not (foreign / "out").exists()
 
 
 def test_main_prints_how_to_open_the_page(tmp_path, capsys, monkeypatch):
-    """Подсказка зовёт Python из .venv, как остальные подсказки проекта; .venv ещё нет (быстрый старт README) —
-    системный python3 или py -3, а не голый python (в Windows он открывает Microsoft Store)."""
+    """The hint calls Python from .venv, like the project's other hints; no .venv yet (the README quick start):
+    the system python3 or py -3, not a bare python (on Windows it opens the Microsoft Store)."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(demo, "VENV_EXE", tmp_path / demo.VENV_PYTHON)
     assert demo.main(["--days", "3", "--out", "demo"]) == 0
@@ -188,7 +189,7 @@ def test_main_prints_how_to_open_the_page(tmp_path, capsys, monkeypatch):
     venv_exe.write_bytes(b"")
     assert demo.main(["--days", "3", "--out", "demo"]) == 0
     assert f"  {demo.VENV_PYTHON} -m http.server -d demo/out 8765 --bind 127.0.0.1\n" in capsys.readouterr().out
-    monkeypatch.chdir(tmp_path / "demo")                    # .venv не в текущей папке — полный путь
+    monkeypatch.chdir(tmp_path / "demo")                    # .venv is not in the current folder: the full path
     assert demo.main(["--days", "3", "--out", "."]) == 0
     assert f"  {venv_exe} -m http.server -d out 8765" in capsys.readouterr().out
 
@@ -198,3 +199,26 @@ def test_bad_days_is_usage_error(days, capsys):
     with pytest.raises(SystemExit) as e:
         demo.main(["--days", days])
     assert e.value.code == 2 and "--days" in capsys.readouterr().err
+
+
+def test_language_ru_gives_the_russian_page(tmp_path, capsys):
+    """--language ru: the same demo, the page in Russian. The ui carries the Russian catalog, static health
+    labels are translated, and the invented content (the title, the metric) stays as it is. What the script
+    prints is a diagnostic and stays English."""
+    assert demo.main(["--days", "3", "--out", str(tmp_path), "--language", "ru"]) == 0
+    assert "Demo ready:" in capsys.readouterr().out
+    data = json.loads((tmp_path / "out" / "data.json").read_text(encoding="utf-8"))
+    catalog = json.loads((ROOT / "locales" / "ru.json").read_text(encoding="utf-8"))
+    assert data["ui"]["language"] == "ru" and data["ui"]["title"] == "Demo"
+    assert data["ui"]["strings"] == catalog["strings"] and data["ui"]["plurals"] == catalog["plurals"]
+    titles = {row["key"]: row["title"] for row in data["health"]}
+    assert titles["telegram"] == catalog["strings"]["Telegram — subscribers"] != "Telegram — subscribers"
+    assert titles["metric-newsletter"] == "Newsletter"
+    assert _errors(data) == [] and all(row["status"] == "ok" for row in data["health"])
+
+
+def test_unknown_language_is_usage_error(tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        demo.main(["--days", "3", "--out", str(tmp_path), "--language", "xx"])
+    assert e.value.code == 2 and "--language" in capsys.readouterr().err
+    assert not tmp_path.joinpath("out").exists()

@@ -1,5 +1,5 @@
-# tests/test_ga4.py — сборщик GA4: подпись JWT стандартной библиотекой, аргументы, части снимка, отказы,
-# секреты, стык с блоком «Сайт»
+# tests/test_ga4.py — the GA4 collector: JWT signed with the standard library, arguments, snapshot parts,
+# failures, secrets, the seam with the "Site" block
 import base64
 import copy
 import hashlib
@@ -26,26 +26,26 @@ REPORT = f"https://analyticsdata.googleapis.com/v1beta/properties/{PROPERTY}:run
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 SCOPE = "https://www.googleapis.com/auth/analytics.readonly"
 EMAIL = "fixture-reader@fixture-project.iam.gserviceaccount.com"
-KEY_ID = "fixture-key-id-1"                  # короткие: не похожи на шаблоны secret_scan
+KEY_ID = "fixture-key-id-1"                  # short: they match no secret_scan pattern
 ACCESS = "ya29.fake-ga4-access"
 EVENT = "sign_up"
-ZONE = "Asia/Jakarta"                        # пояс ресурса в фикстурах — тоже UTC+7, как сутки тестов
-NO_TIME = "нет времени (бюджет 120 с)"
-END = "2026-10-18"                           # NOW = 19.10 19:30 своих суток (UTC+7) -> end — вчера
+ZONE = "Asia/Jakarta"                        # the fixtures' property zone, UTC+7 like the tests' local day
+NO_TIME = "out of time (budget 120 s)"
+END = "2026-10-18"                           # NOW = 19 Oct 19:30 local time (UTC+7) -> end is yesterday
 IAT = int(NOW.timestamp())
 BASE_METRICS = [{"name": m} for m in ("totalUsers", "newUsers", "sessions", "engagedSessions", "screenPageViews")]
 WINDOW_RANGES = [{"startDate": "2026-10-12", "endDate": END, "name": "cur7"},
                  {"startDate": "2026-10-05", "endDate": "2026-10-11", "name": "prev7"},
                  {"startDate": "2026-09-19", "endDate": END, "name": "cur30"},
                  {"startDate": "2026-08-20", "endDate": "2026-09-18", "name": "prev30"}]
-# больше четырёх dateRanges GA4 в одном запросе не принимает: окно 90 и его прошлое — вторым запросом
+# GA4 takes no more than four dateRanges in one request: window 90 and its previous one go in a second request
 WINDOW_RANGES_90 = [{"startDate": "2026-07-21", "endDate": END, "name": "cur90"},
                     {"startDate": "2026-04-22", "endDate": "2026-07-20", "name": "prev90"}]
-DAILY_START = "2026-07-16"                   # 95 суток по END: окно 90 страницы и 5 суток запаса
-# ряд по дням спрашивается на 210 суток (cur90, prev90 и 30 суток запаса): по самой ранней строке — first_day
+DAILY_START = "2026-07-16"                   # 95 days up to END: the page's window 90 and 5 spare days
+# the daily series is requested for 210 days (cur90, prev90 and 30 spare days): the earliest row gives first_day
 DAILY_SINCE = "2026-03-23"
-FIRST_DAY = "2026-03-25"                     # самая ранняя строка фикстуры daily: раньше prev90 (с 22.04)
-# dev-хосты исключены в каждом отчёте; у событий — вместе с фильтром по eventName
+FIRST_DAY = "2026-03-25"                     # the earliest row of the daily fixture: before prev90 (from 22 Apr)
+# dev hosts are excluded in every report; for events, together with the eventName filter
 SITE_FILTER = {"notExpression": {"filter": {"fieldName": "hostName",
                                             "inListFilter": {"values": ["localhost", "127.0.0.1"]}}}}
 
@@ -61,13 +61,13 @@ CALL_ORDER = ["token", "windows", "windows-90", "events_windows", "events_window
               "sources-7", "sources-30", "sources-90", "pages-7", "pages-30", "pages-90", "daily", "events_daily"]
 
 
-# --- тестовый ключ RSA без cryptography: свои простые числа, свой DER (cryptography — только в проверке подписи) ---
+# --- a test RSA key without cryptography: own primes, own DER (cryptography only checks the signature) ---
 
 SMALL_PRIMES = [p for p in range(3, 1000, 2) if all(p % k for k in range(3, int(p ** 0.5) + 1, 2))]
-EDGE = "-" * 5                               # заголовок PEM — из кусков, как в сборщике
+EDGE = "-" * 5                               # the PEM header is built from pieces, as in the collector
 PKCS8 = "PRIVATE " + "KEY"
-RSA_OID_TEST = bytes.fromhex("2a864886f70d010101")       # 1.2.840.113549.1.1.1 — независимо от сборщика
-EC_OID = bytes.fromhex("2a8648ce3d0201")                 # 1.2.840.10045.2.1 — ключ не RSA
+RSA_OID_TEST = bytes.fromhex("2a864886f70d010101")       # 1.2.840.113549.1.1.1, independent of the collector
+EC_OID = bytes.fromhex("2a8648ce3d0201")                 # 1.2.840.10045.2.1, a key that is not RSA
 DIGEST_INFO = bytes.fromhex("3031300d0609608648016503040201") + bytes.fromhex("05000420")
 
 
@@ -93,14 +93,14 @@ def _probable_prime(n: int, rng: random.Random) -> bool:
 
 def _prime(bits: int, rng: random.Random) -> int:
     while True:
-        n = rng.getrandbits(bits) | (3 << (bits - 2)) | 1      # два старших бита: p·q ровно 2·bits бит
+        n = rng.getrandbits(bits) | (3 << (bits - 2)) | 1      # two top bits: p·q is exactly 2·bits bits
         if (n - 1) % 65537 and _probable_prime(n, rng):
             return n
 
 
 @lru_cache(maxsize=None)
 def _rsa() -> tuple[int, int, int, int, int]:
-    """Детерминированный 1024-битный ключ (n, e, d, p, q)."""
+    """A deterministic 1024-bit key (n, e, d, p, q)."""
     rng = random.Random(20261105)
     p, q = _prime(512, rng), _prime(512, rng)
     e = 65537
@@ -135,11 +135,11 @@ def _pem(der: bytes, label: str = PKCS8) -> str:
 
 
 PEM = _pem(_pkcs8(_pkcs1()))
-KEY_MARK = PEM.splitlines()[5][:16]          # кусок тела ключа: начало у всех PKCS#8 одинаковое, середина — нет
+KEY_MARK = PEM.splitlines()[5][:16]          # a piece of the key body: every PKCS#8 starts the same, the middle differs
 
 
 def _creds(**override) -> dict:
-    """Ключ сервисного аккаунта в форме Google; значения выдуманы."""
+    """A service account key in Google's shape; the values are invented."""
     return {"type": "service_account", "project_id": "fixture-project", "private_key_id": KEY_ID,
             "private_key": PEM, "client_email": EMAIL, "client_id": "100000000000000000001",
             "auth_uri": "https://accounts.google.com/o/oauth2/auth", "token_uri": TOKEN_URI,
@@ -151,20 +151,20 @@ def _unb64(segment: str) -> bytes:
     return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
 
 
-# --- подпись и JWT ---
+# --- signature and JWT ---
 
 def test_rsa_key_reads_pkcs8_and_pkcs1():
     n, e, d, _, _ = _rsa()
     assert ga.rsa_key(PEM) == (n, e, d)
     assert ga.rsa_key(_pem(_pkcs1(), "RSA " + PKCS8)) == (n, e, d)
-    assert ga.rsa_key(PEM.replace("\n", "\r\n")) == (n, e, d)            # CRLF и пустые строки не мешают
+    assert ga.rsa_key(PEM.replace("\n", "\r\n")) == (n, e, d)            # CRLF and empty lines do not matter
 
 
 def test_sign_rs256_is_pkcs1_v15_sha256():
     n, e, d, _, _ = _rsa()
     message = b"header.claims"
     signature = ga.sign_rs256(message, (n, e, d))
-    assert len(signature) == 128                                         # 1024 бита
+    assert len(signature) == 128                                         # 1024 bits
     em = pow(int.from_bytes(signature, "big"), e, n).to_bytes(128, "big")
     digest = DIGEST_INFO + hashlib.sha256(message).digest()
     assert em == b"\x00\x01" + b"\xff" * (128 - len(digest) - 3) + b"\x00" + digest
@@ -191,10 +191,10 @@ def test_signature_verifies_with_cryptography():
     assert json.loads(_unb64(head)) == {"alg": "RS256", "typ": "JWT", "kid": KEY_ID}
     assert json.loads(_unb64(claims)) == {"iss": EMAIL, "scope": SCOPE, "aud": TOKEN_URI,
                                           "iat": 1_800_000_000, "exp": 1_800_003_600}
-    # verify() бросает InvalidSignature, если подпись не сходится
+    # verify() raises InvalidSignature if the signature does not match
     private.public_key().verify(_unb64(signature), f"{head}.{claims}".encode("ascii"), padding.PKCS1v15(),
                                 hashes.SHA256())
-    # PKCS#1 v1.5 детерминирована: байт в байт как у cryptography
+    # PKCS#1 v1.5 is deterministic: byte for byte as cryptography signs
     message = b"any message"
     assert ga.sign_rs256(message, key) == private.sign(message, padding.PKCS1v15(), hashes.SHA256())
 
@@ -206,16 +206,16 @@ def test_jwt_segments_are_unpadded_base64url():
     assert jwt.count(".") == 2 and re.fullmatch(r"[A-Za-z0-9_.-]+", jwt)
 
 
-# --- подставной Google: без сети ---
+# --- a fake Google: no network ---
 
 def _fixture(name: str) -> dict:
-    """Форма настоящего ответа runReport; числа, пути, источники и события выдуманы."""
+    """The shape of a real runReport answer; numbers, paths, sources and events are invented."""
     return json.loads((FIXTURES / "ga4" / f"{name}.json").read_text(encoding="utf-8"))
 
 
 def part_of(body: dict) -> str:
-    """Тело runReport -> какая часть спрашивает: у топов — с длиной окна, у окон — второй запрос (с cur90)
-    как windows-90 и events_windows-90."""
+    """runReport body -> which part asks: tops with the window length, windows with the second request (with
+    cur90) as windows-90 and events_windows-90."""
     dims = tuple(d["name"] for d in body.get("dimensions", []))
     first = body["dateRanges"][0]
     days = (date.fromisoformat(first["endDate"]) - date.fromisoformat(first["startDate"])).days + 1
@@ -234,19 +234,19 @@ class Resp:
 
     def json(self):
         if isinstance(self.payload, Exception):
-            raise self.payload                   # тело не JSON (HTML-страница 502)
+            raise self.payload                   # a body that is not JSON (an HTML 502 page)
         return self.payload
 
 
 class HTTPError(Exception):
-    """Как requests.HTTPError: в тексте URL запроса, в response — код и error.message Google."""
+    """Like requests.HTTPError: the request URL in the text, the code and Google's error.message in response."""
     def __init__(self, url, status=403, message="User does not have sufficient permissions for this property."):
         super().__init__(f"{status} Client Error: Forbidden for url: {url}")
         self.response = types.SimpleNamespace(
             status_code=status, json=lambda: {"error": {"code": status, "message": message, "status": "X"}})
 
 
-class ConnectionError(Exception):   # noqa: A001 — имя как у requests: оно и попадёт в errors
+class ConnectionError(Exception):   # noqa: A001 — named as in requests: this name goes into errors
     pass
 
 
@@ -263,9 +263,9 @@ class Clock:
 
 
 class FakeGoogle:
-    """requests без сети: post — token-эндпоинт (форма) и runReport (JSON).
-    fail: часть -> исключение; answers: часть -> payload (у token — Resp); tick — «секунды» на запрос.
-    argv — флаги сборщика, которые выставил _setup."""
+    """requests without a network: post is the token endpoint (a form) and runReport (JSON).
+    fail: part -> exception; answers: part -> payload (Resp for token); tick — "seconds" per request.
+    argv — the collector flags that _setup set."""
 
     def __init__(self, fail=None, answers=None, clock=None, tick=0.0):
         self.fail, self.answers = fail or {}, answers or {}
@@ -295,8 +295,8 @@ class FakeGoogle:
 
 
 def _setup(tmp_path, monkeypatch, google, creds=None, events=(EVENT,), offset="7"):
-    """Ключ в tmp, подставные requests и «сейчас»; google.argv — флаги, как их даёт раннер:
-    ключ, ресурс, свои сутки UTC+7 и события (events пуст — флага --events нет)."""
+    """The key in tmp, a fake requests and "now"; google.argv — the flags as the runner gives them:
+    key, property, local day UTC+7 and events (events empty — no --events flag)."""
     path = tmp_path / "service-account.json"
     path.write_text(json.dumps(_creds() if creds is None else creds), encoding="utf-8")
     monkeypatch.setattr(ga, "_now", lambda: NOW)
@@ -312,13 +312,13 @@ def _setup(tmp_path, monkeypatch, google, creds=None, events=(EVENT,), offset="7
 
 
 def _run(argv, capsys, google=None, extra=()) -> tuple[int, str, str]:
-    """main(argv) -> (код, stdout, stderr); ни кусок ключа, ни JWT, ни токен не утекли в вывод."""
+    """main(argv) -> (code, stdout, stderr); no piece of the key, no JWT and no token leaked into the output."""
     code = ga.main(list(argv))
     out, err = capsys.readouterr()
     secrets = [KEY_MARK, PEM[:16], ACCESS, *extra]
     if google is not None and any(c["part"] == "token" for c in google.calls):
         assertion = google.of("token")["data"]["assertion"]
-        secrets += [assertion[-40:], assertion.split(".")[2][:16]]          # подпись — уникальная часть JWT
+        secrets += [assertion[-40:], assertion.split(".")[2][:16]]          # the signature: the unique part of the JWT
     for secret in secrets:
         assert secret not in out + err, secret[:6]
     return code, out, err
@@ -364,7 +364,7 @@ def _without_events(m: dict) -> dict:
     return {k: v for k, v in m.items() if k != "events"}
 
 
-# --- снимок целиком ---
+# --- the whole snapshot ---
 
 def test_snapshot(tmp_path, monkeypatch, capsys):
     google = _setup(tmp_path, monkeypatch, FakeGoogle())
@@ -374,18 +374,18 @@ def test_snapshot(tmp_path, monkeypatch, capsys):
     assert list(data) == ["property", "time_zone", "end", "events", "first_day", "daily", "windows", "sources",
                           "pages"]
     assert (data["property"], data["time_zone"], data["end"], data["events"]) == (PROPERTY, ZONE, END, [EVENT])
-    assert data["windows"] == WINDOWS                    # окна — по имени dateRange, не по порядку строк
-    assert data["daily"] == DAILY and list(data["daily"]) == _days(DAILY_START, 95)   # дни без строки — нули
-    # строка старше 95 суток ряда в daily не попадает — только в first_day
+    assert data["windows"] == WINDOWS                    # windows by dateRange name, not by row order
+    assert data["daily"] == DAILY and list(data["daily"]) == _days(DAILY_START, 95)   # days without a row are zeros
+    # a row older than the 95 days of the series is not in daily, only in first_day
     assert data["first_day"] == FIRST_DAY and FIRST_DAY not in data["daily"]
     for part in ("windows", "sources", "pages"):
-        assert list(data[part]) == list(blocks.WINDOWS), part                     # ровно окна страницы
+        assert list(data[part]) == list(blocks.WINDOWS), part                     # exactly the page windows
     assert data["sources"]["7"] == SOURCES_7 and len(data["sources"]["30"]) == 10
     assert data["sources"]["30"][0] == _src("(direct)", "(none)", 90, 70)
     assert data["sources"]["30"][-1] == _src("(not set)", "(not set)", 1, 1)
     assert data["pages"]["7"] == PAGES_7 and len(data["pages"]["30"]) == 10
     assert data["pages"]["30"][1] == {"path": "/pricing", "views": 60, "users": 40}
-    # окно 90 — свои топы за 90 суток, а не топы 30 суток
+    # window 90 has its own 90-day tops, not the 30-day ones
     assert len(data["sources"]["90"]) == 10 and data["sources"]["90"][0] == _src("(direct)", "(none)", 200, 150)
     assert data["pages"]["90"][0] == {"path": "/", "views": 300, "users": 200}
     assert data["pages"]["90"][7] == {"path": "/blog/old-post", "views": 12, "users": 10}
@@ -394,17 +394,17 @@ def test_snapshot(tmp_path, monkeypatch, capsys):
 def test_requests_shape(tmp_path, monkeypatch, capsys):
     google = _setup(tmp_path, monkeypatch, FakeGoogle())
     _snap(capsys, google)
-    assert google.parts() == CALL_ORDER                   # порядок частей — как в контракте
+    assert google.parts() == CALL_ORDER                   # the order of parts is the contract's
     token = google.of("token")
     assert token["url"] == TOKEN_URI and token["timeout"] == 20
-    assert set(token["data"]) == {"grant_type", "assertion"}                   # JWT — только в теле формы
+    assert set(token["data"]) == {"grant_type", "assertion"}                   # the JWT only in the form body
     assert token["data"]["grant_type"] == "urn:ietf:params:oauth:grant-type:jwt-bearer"
     assert token["headers"] is None and token["params"] is None and token["json"] is None
     for call in google.calls[1:]:
         assert call["url"] == REPORT and call["timeout"] == 20 and call["params"] is None and call["data"] is None
         assert call["headers"] == {"Authorization": f"Bearer {ACCESS}"}
         assert ACCESS not in call["url"] + json.dumps(call["json"]) and KEY_ID not in json.dumps(call["json"])
-    # больше четырёх dateRanges в одном runReport GA4 не принимает
+    # GA4 takes no more than four dateRanges in one runReport
     assert all(len(call["json"]["dateRanges"]) <= 4 for call in google.calls[1:])
     assert google.of("windows")["json"] == {"dateRanges": WINDOW_RANGES, "metrics": BASE_METRICS,
                                             "dimensionFilter": SITE_FILTER}
@@ -449,14 +449,14 @@ def test_jwt_sent_to_token_endpoint(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("offset, utc, end", [
-    ("7", (19, 16, 45), "2026-10-18"),       # 23:45 своих суток 19.10
-    ("7", (19, 17, 45), "2026-10-19"),       # 00:45 уже 20.10: вчера своих суток — это сегодня по UTC
-    (None, (19, 17, 45), "2026-10-18"),      # флага нет — сутки по UTC
+    ("7", (19, 16, 45), "2026-10-18"),       # 23:45 local time, 19 Oct
+    ("7", (19, 17, 45), "2026-10-19"),       # 00:45 is already 20 Oct: local yesterday is today in UTC
+    (None, (19, 17, 45), "2026-10-18"),      # no flag: days by UTC
     ("0", (19, 0, 5), "2026-10-18"),
-    ("-5", (19, 3, 0), "2026-10-17"),        # 22:00 18.10: западнее UTC вчера — позавчера по UTC
+    ("-5", (19, 3, 0), "2026-10-17"),        # 22:00 on 18 Oct: west of UTC, yesterday is 2 days ago in UTC
     ("-5", (19, 5, 0), "2026-10-18"),
-    ("5.5", (19, 18, 29), "2026-10-18"),     # дробное смещение: 23:59 19.10
-    ("5.5", (19, 18, 30), "2026-10-19"),     # 00:00 20.10
+    ("5.5", (19, 18, 29), "2026-10-18"),     # a fractional offset: 23:59 on 19 Oct
+    ("5.5", (19, 18, 30), "2026-10-19"),     # 00:00 on 20 Oct
 ])
 def test_end_is_yesterday_in_own_day(tmp_path, monkeypatch, capsys, offset, utc, end):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={"daily": _fixture("empty"),
@@ -480,20 +480,20 @@ def test_collector_never_writes_creds():
     src = (COLLECTORS / "ga4.py").read_text(encoding="utf-8")
     for w in ("write_text", ".write(", "json.dump(", '"w"', "'w'", "'a'", '"a"'):
         assert w not in src, w
-    assert src.count("open(") == 1 and 'open(path, "rb")' in src           # только чтение, байтами
+    assert src.count("open(") == 1 and 'open(path, "rb")' in src           # read only, as bytes
 
 
-# --- ключ ---
+# --- key ---
 
 @pytest.mark.parametrize("field", ["client_email", "private_key", "private_key_id", "token_uri"])
 def test_missing_cred_field_exits_1_naming_only_the_field(tmp_path, monkeypatch, capsys, field):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(), creds={k: v for k, v in _creds().items() if k != field})
-    assert _run(google.argv, capsys, google) == (1, "", f"creds: нет поля {field}\n") and google.calls == []
+    assert _run(google.argv, capsys, google) == (1, "", f"creds: missing field {field}\n") and google.calls == []
 
 
 def test_empty_or_non_string_cred_fields_count_as_missing(tmp_path, monkeypatch, capsys):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(), creds=_creds(client_email="", token_uri=7))
-    assert _run(google.argv, capsys, google) == (1, "", "creds: нет полей: client_email, token_uri\n")
+    assert _run(google.argv, capsys, google) == (1, "", "creds: missing fields: client_email, token_uri\n")
     assert google.calls == []
 
 
@@ -501,19 +501,19 @@ def test_empty_or_non_string_cred_fields_count_as_missing(tmp_path, monkeypatch,
 def test_not_a_service_account_exits_1(tmp_path, monkeypatch, capsys, kind):
     creds = {k: v for k, v in _creds(type=kind).items() if kind is not None or k != "type"}
     google = _setup(tmp_path, monkeypatch, FakeGoogle(), creds=creds)
-    assert _run(google.argv, capsys, google) == (1, "", "creds: поле type: не service_account\n")
+    assert _run(google.argv, capsys, google) == (1, "", "creds: field type: not service_account\n")
     assert google.calls == []
 
 
 BROKEN_KEYS = {
-    "не PEM": "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
-    "base64 битый": PEM.replace(PEM.splitlines()[3], "@@@" + PEM.splitlines()[3][3:]),
-    "END не тот": PEM.replace(f"{EDGE}END {PKCS8}", f"{EDGE}END RSA {PKCS8}"),
-    "зашифрованный": PEM.replace(PKCS8, "ENCRYPTED " + PKCS8),
-    "не RSA": _pem(_pkcs8(_pkcs1(), EC_OID)),
-    "обрезан": _pem(_pkcs8(_pkcs1())[:-40]),
-    "мусор после": _pem(_pkcs8(_pkcs1()) + b"\x00"),
-    "не SEQUENCE": _pem(_der(0x04, _pkcs1())),
+    "not PEM": "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
+    "broken base64": PEM.replace(PEM.splitlines()[3], "@@@" + PEM.splitlines()[3][3:]),
+    "wrong END": PEM.replace(f"{EDGE}END {PKCS8}", f"{EDGE}END RSA {PKCS8}"),
+    "encrypted": PEM.replace(PKCS8, "ENCRYPTED " + PKCS8),
+    "not RSA": _pem(_pkcs8(_pkcs1(), EC_OID)),
+    "cut": _pem(_pkcs8(_pkcs1())[:-40]),
+    "garbage after": _pem(_pkcs8(_pkcs1()) + b"\x00"),
+    "not SEQUENCE": _pem(_der(0x04, _pkcs1())),
 }
 
 
@@ -521,24 +521,24 @@ BROKEN_KEYS = {
 def test_broken_private_key_exits_1_without_quoting_it(tmp_path, monkeypatch, capsys, name):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(), creds=_creds(private_key=BROKEN_KEYS[name]))
     code, out, err = _run(google.argv, capsys, google, extra=[BROKEN_KEYS[name][:16]])
-    assert (code, out, err) == (1, "", "creds: поле private_key: не RSA-ключ PEM\n") and google.calls == []
+    assert (code, out, err) == (1, "", "creds: field private_key: not an RSA key in PEM\n") and google.calls == []
 
 
 @pytest.mark.parametrize("content, problem", [
     (None, "FileNotFoundError"),
-    ('{"private_key": "' + PEM.replace("\n", "\\n") + '", ', "JSONDecodeError"),   # текст ошибки цитировал бы ключ
-    ("[]", "не объект"),
+    ('{"private_key": "' + PEM.replace("\n", "\\n") + '", ', "JSONDecodeError"),   # the error text would quote the key
+    ("[]", "not an object"),
 ])
 def test_missing_or_broken_creds_file_exits_1(tmp_path, monkeypatch, capsys, content, problem):
     google = _setup(tmp_path, monkeypatch, FakeGoogle())
     path = tmp_path / "broken.json"
     if content is not None:
         path.write_text(content, encoding="utf-8")
-    argv = [*google.argv, "--creds", str(path)]                  # повторный флаг: argparse берёт последний
+    argv = [*google.argv, "--creds", str(path)]                  # a repeated flag: argparse takes the last
     assert _run(argv, capsys, google) == (1, "", f"creds: {problem}\n") and google.calls == []
 
 
-@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Блокнот «UTF-8 с BOM», PowerShell 5.1
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])   # Notepad "UTF-8 with BOM", PowerShell 5.1
 def test_creds_saved_with_bom_or_utf16_are_read(tmp_path, encoding):
     path = tmp_path / "service-account.json"
     path.write_text(json.dumps(_creds()), encoding=encoding)
@@ -551,26 +551,26 @@ def test_without_requests_library_points_to_venv_python(tmp_path, monkeypatch, c
     monkeypatch.setitem(sys.modules, "requests", None)          # import requests -> ImportError
     code, out, err = _run(google.argv, capsys, google)
     assert (code, out, err.strip()) == (1, "", ga.NO_REQUESTS)
-    # голого python в macOS и Linux часто нет, а в Windows это глобальный Python без requests
+    # macOS and Linux often have no bare python, and on Windows it is the global Python without requests
     venv = ".venv\\Scripts\\python.exe" if sys.platform == "win32" else ".venv/bin/python"
     assert f"{venv} -m pip install -r requirements.txt" in err
 
 
-# --- токен ---
+# --- token ---
 
 def test_token_refusal_exits_1_with_short_error_code(tmp_path, monkeypatch, capsys):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={"token": Resp(
         {"error": "invalid_grant", "error_description": "Invalid JWT Signature."}, 400)}))
     assert _run(google.argv, capsys, google) == (1, "", "token: HTTP 400: invalid_grant\n")
-    assert google.parts() == ["token"]                                       # без токена дальше не идём
+    assert google.parts() == ["token"]                                       # no token, no further requests
 
 
 @pytest.mark.parametrize("payload", [
-    {"error": f"bad {KEY_ID}", "error_description": EMAIL},                  # не короткий код — не печатаем
+    {"error": f"bad {KEY_ID}", "error_description": EMAIL},                  # not a short code: not printed
     {"error": {"message": "invalid assertion"}},
     {"error": "x" * 41},
     {"error_description": "Invalid JWT: Token must be a short-lived token"},
-    ValueError("не JSON"),
+    ValueError("not JSON"),
 ])
 def test_token_error_body_never_leaks(tmp_path, monkeypatch, capsys, payload):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={"token": Resp(payload, 401)}))
@@ -588,30 +588,30 @@ def test_token_network_failure_exits_1_scrubbed(tmp_path, monkeypatch, capsys):
     assert _run(google.argv, capsys, google) == (1, "", "token: ConnectionError\n")
 
 
-@pytest.mark.parametrize("payload", [{"token_type": "Bearer"}, {"access_token": ""}, ["x"], ValueError("не JSON")])
+@pytest.mark.parametrize("payload", [{"token_type": "Bearer"}, {"access_token": ""}, ["x"], ValueError("not JSON")])
 def test_token_without_access_token_exits_1(tmp_path, monkeypatch, capsys, payload):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={"token": Resp(payload)}))
-    assert _run(google.argv, capsys, google) == (1, "", "token: нет поля access_token\n")
+    assert _run(google.argv, capsys, google) == (1, "", "token: missing field access_token\n")
 
 
-# --- части: отказы и пустые ответы ---
+# --- parts: failures and empty answers ---
 
 def test_windows_failure_drops_key_and_skips_its_events(tmp_path, monkeypatch, capsys):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(fail={"windows": HTTPError(REPORT, 403)}))
     snap = _snap(capsys, google)
     assert snap["errors"] == {"windows": "HTTPError HTTP 403: User does not have sufficient permissions for this property.",
-                              "events_windows": "нет части windows"}
+                              "events_windows": "no windows part"}
     assert "windows" not in snap["data"] and snap["data"]["daily"] == DAILY and snap["data"]["sources"]["7"] == SOURCES_7
     assert not {"windows-90", "events_windows", "events_windows-90"} & set(google.parts())
 
 
 @pytest.mark.parametrize("failing, part", [("windows-90", "windows"), ("events_windows-90", "events_windows")])
 def test_window_90_request_failure_drops_whole_part(tmp_path, monkeypatch, capsys, failing, part):
-    """Окна 7 и 30 без окна 90 выглядели бы целым снимком, и блок не взял бы прошлый, где часть цела:
-    упал второй запрос части — падает вся часть, как у топов."""
+    """Windows 7 and 30 without window 90 would look like a whole snapshot, and the block would not take the
+    previous one where the part is whole: when the part's second request fails, the whole part fails, as tops do."""
     google = _setup(tmp_path, monkeypatch, FakeGoogle(fail={failing: ReadTimeout()}))
     snap = _snap(capsys, google)
-    errors = {"windows": "ReadTimeout", "events_windows": "нет части windows"} if part == "windows" \
+    errors = {"windows": "ReadTimeout", "events_windows": "no windows part"} if part == "windows" \
         else {"events_windows": "ReadTimeout"}
     assert snap["errors"] == errors
     if part == "windows":
@@ -622,8 +622,8 @@ def test_window_90_request_failure_drops_whole_part(tmp_path, monkeypatch, capsy
 
 
 def test_windows_and_previous_windows_are_back_to_back():
-    """Каждое окно — ровно N суток по end, прошлое — такие же N суток сразу перед ним: окно 90 смотрит на
-    180 суток назад. Пара cur/prev одного окна — всегда в одном запросе, запросов — по четыре диапазона."""
+    """Each window is exactly N days up to end, the previous one the same N days right before it: window 90
+    looks 180 days back. A window's cur/prev pair is always in one request, requests hold four ranges each."""
     end = date(2026, 10, 18)
     ranges = ga.window_ranges(end)
     assert set(ranges) == {f"{kind}{w}" for w in blocks.WINDOWS for kind in ("cur", "prev")}
@@ -640,8 +640,8 @@ def test_windows_and_previous_windows_are_back_to_back():
 def test_daily_failure_drops_key_and_skips_its_events(tmp_path, monkeypatch, capsys):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(fail={"daily": ReadTimeout()}))
     snap = _snap(capsys, google)
-    assert snap["errors"] == {"daily": "ReadTimeout", "events_daily": "нет части daily"}
-    # first_day — из того же запроса: его нет, а не null («строк нет вовсе» было бы неправдой)
+    assert snap["errors"] == {"daily": "ReadTimeout", "events_daily": "no daily part"}
+    # first_day comes from the same request: it is absent, not null ("no rows at all" would be untrue)
     assert "daily" not in snap["data"] and "first_day" not in snap["data"] and snap["data"]["windows"] == WINDOWS
     assert google.parts() == CALL_ORDER[:-1]
 
@@ -670,12 +670,12 @@ def test_exit_1_when_every_part_fails(tmp_path, monkeypatch, capsys):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(fail=fail))
     code, out, err = _run(google.argv, capsys, google)
     assert (code, out) == (1, "")
-    assert err.strip() == ("windows: ReadTimeout; events_windows: нет части windows; sources: ReadTimeout; "
-                           "pages: ReadTimeout; daily: ReadTimeout; events_daily: нет части daily")
+    assert err.strip() == ("windows: ReadTimeout; events_windows: no windows part; sources: ReadTimeout; "
+                           "pages: ReadTimeout; daily: ReadTimeout; events_daily: no daily part")
 
 
 def test_empty_answers_are_zeros_not_gaps(tmp_path, monkeypatch, capsys):
-    # за период нет данных: GA4 шлёт только metadata — ни заголовков, ни rows
+    # no data for the period: GA4 sends only metadata, no headers and no rows
     empty = _fixture("empty")
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={part: empty for part in CALL_ORDER[1:]}))
     snap = _snap(capsys, google)
@@ -683,12 +683,12 @@ def test_empty_answers_are_zeros_not_gaps(tmp_path, monkeypatch, capsys):
     assert snap["errors"] == {}
     assert snap["data"]["windows"] == {w: {"cur": zero, "prev": zero} for w in blocks.WINDOWS}
     assert snap["data"]["daily"] == {day: zero for day in _days(DAILY_START, 95)}
-    assert snap["data"]["first_day"] is None                        # ни одной строки за 210 суток
+    assert snap["data"]["first_day"] is None                        # not a single row in 210 days
     assert snap["data"]["sources"] == snap["data"]["pages"] == {w: [] for w in blocks.WINDOWS}
 
 
 def _daily_from(day: str) -> dict:
-    """Ответ daily ресурса, у которого данные начинаются с day (YYYYMMDD): строк раньше нет вовсе."""
+    """The daily answer of a property whose data starts on day (YYYYMMDD): no rows at all before it."""
     payload = _fixture("daily")
     payload["rows"] = [row for row in payload["rows"] if row["dimensionValues"][0]["value"] > day]
     payload["rows"].append({"dimensionValues": [{"value": day}],
@@ -698,9 +698,10 @@ def _daily_from(day: str) -> dict:
 
 
 def test_young_property_prev_90_is_zeros_and_change_unknown(tmp_path, monkeypatch, capsys):
-    """Данные в GA4 ровно с начала окна 90 (21.07): за прошлые 90 суток строки prev90 в ответе нет — нули, а
-    не отказ. Окно 90 полное — его число как есть; изменение за 90 дней неизвестно (None), а не +∞ и не число
-    окна 30. Окна 7 и 30 и их прошлые — целиком после 21.07, их изменение есть."""
+    """GA4 data exactly from the start of window 90 (21 Jul): the answer has no prev90 row for the previous 90
+    days, that is zeros, not a failure. Window 90 is full, its number as is; the 90-day change is unknown
+    (None), not +∞ and not the number of window 30. Windows 7 and 30 and their previous ones lie after 21 Jul
+    whole, they have a change."""
     windows90 = _fixture("windows-90")
     windows90["rows"] = [row for row in windows90["rows"] if row["dimensionValues"][0]["value"] == "cur90"]
     windows90["rowCount"] = 1
@@ -719,45 +720,45 @@ def test_young_property_prev_90_is_zeros_and_change_unknown(tmp_path, monkeypatc
         round(180 / 420, 4), None, None)
     assert kpi[f"event:{EVENT}"]["value"] == 20 and kpi[f"event:{EVENT}"]["change"] is None
     assert {k["key"]: k for k in block["kpi"]["30"]}["users"]["change"] == round(120 / 98 - 1, 4)
-    assert block["notes"] == ["изменение за 90 дней — нет: данные в GA4 начинаются 21.07, прошлое окно неполное"]
+    assert block["notes"] == ["no change for 90 days: GA4 data starts 21 Jul, the previous window is incomplete"]
 
 
 def test_property_younger_than_window_has_no_window_numbers(tmp_path, monkeypatch, capsys):
-    """Данные в GA4 с 01.08 — окно 90 [21.07, 18.10] начато раньше: его итог был бы за 79 дней под подписью
-    «за 90 дней». У всех плиток окна 90 — «—» (None) с подсказкой, источники и страницы окна 90 — None, дни
-    ряда до 01.08 — пропуск, а не нули сборщика. Окна 7 и 30 — как есть."""
+    """GA4 data from 1 Aug: window 90 [21 Jul, 18 Oct] starts earlier, its total would cover 79 days under a
+    90-day label. Every tile of window 90 is "—" (None) with a hint, the sources and pages of window 90 are
+    None, days of the series before 1 Aug are gaps, not the collector's zeros. Windows 7 and 30 as they are."""
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={"daily": _daily_from("20260801")}))
     snap = _snap(capsys, google)
     assert snap["data"]["first_day"] == "2026-08-01"
     block = _site(tmp_path, snap)
-    assert all((k["value"], k["prev"], k["change"], k["hint"]) == (None, None, None, "данные в GA4 с 01.08 — окно длиннее")
-               for k in block["kpi"]["90"])
+    assert all((k["value"], k["prev"], k["change"], k["hint"])
+               == (None, None, None, "GA4 data starts 1 Aug, the window is longer") for k in block["kpi"]["90"])
     assert block["sources"]["90"] is None and block["pages"]["90"] is None
     assert {k["key"]: k for k in block["kpi"]["30"]}["users"]["value"] == WINDOWS["30"]["cur"]["users"]
     assert block["sources"]["30"] and block["pages"]["30"]
     assert all((v is None) == (d < "2026-08-01") for d, v in block["series"]["users"])
-    assert block["notes"] == ["итоги, источники и страницы за 90 дней — нет: данные в GA4 начинаются 01.08, окно длиннее"]
+    assert block["notes"] == ["no totals, sources and pages for 90 days: GA4 data starts 1 Aug, the window is longer"]
 
 
 @pytest.mark.parametrize("first, cut, short, notes", [
-    # 120 суток: prev90 [22.04, 20.07] — данные только за последние 30 его суток
-    ("20260620", [], ["90"], ["изменение за 90 дней — нет: данные в GA4 начинаются 20.06, прошлое окно неполное"]),
-    # на сутки позже начала prev90 — уже неполное
-    ("20260423", [], ["90"], ["изменение за 90 дней — нет: данные в GA4 начинаются 23.04, прошлое окно неполное"]),
-    ("20260422", [], [], []),          # ровно с начала prev90 — окно полное
-    # само окно 90 [21.07, 18.10] начато раньше 15.09 — числа нет; prev30 [20.08, 18.09] неполное
-    ("20260915", ["90"], ["30"], ["итоги, источники и страницы за 90 дней — нет: данные в GA4 начинаются 15.09, "
-                                  "окно длиннее",
-                                  "изменение за 30 дней — нет: данные в GA4 начинаются 15.09, прошлое окно неполное"]),
-    ("20261010", ["30", "90"], ["7"], ["итоги, источники и страницы за 30 и 90 дней — нет: данные в GA4 начинаются "
-                                       "10.10, окна длиннее",
-                                       "изменение за 7 дней — нет: данные в GA4 начинаются 10.10, прошлое окно неполное"]),
+    # 120 days: prev90 [22 Apr, 20 Jul] has data only for its last 30 days
+    ("20260620", [], ["90"], ["no change for 90 days: GA4 data starts 20 Jun, the previous window is incomplete"]),
+    # a day after the start of prev90: already incomplete
+    ("20260423", [], ["90"], ["no change for 90 days: GA4 data starts 23 Apr, the previous window is incomplete"]),
+    ("20260422", [], [], []),          # exactly from the start of prev90: the window is full
+    # window 90 itself [21 Jul, 18 Oct] starts before 15 Sep: no number; prev30 [20 Aug, 18 Sep] is incomplete
+    ("20260915", ["90"], ["30"], ["no totals, sources and pages for 90 days: GA4 data starts 15 Sep, "
+                                  "the window is longer",
+                                  "no change for 30 days: GA4 data starts 15 Sep, the previous window is incomplete"]),
+    ("20261010", ["30", "90"], ["7"], ["no totals, sources and pages for 30 and 90 days: GA4 data starts "
+                                       "10 Oct, the windows are longer",
+                                       "no change for 7 days: GA4 data starts 10 Oct, the previous window is incomplete"]),
 ])
 def test_prev_window_started_before_data_gives_no_change(tmp_path, monkeypatch, capsys, first, cut, short, notes):
-    """Ресурс моложе 180 суток: prev90 в GA4 неполное — сумма за его первые дни нулевая, и изменение вышло бы
-    раздутым (+200 % у ресурса 120 суток при ровном трафике). Такое окно — без prev и change, с заметкой; его
-    число (cur) — как есть. Окно, которое само начато раньше данных, — «—» с подсказкой у всех плиток, без
-    источников и страниц. Остальные окна — как есть."""
+    """A property younger than 180 days: prev90 in GA4 is incomplete, the sum over its first days is zero, and
+    the change would be inflated (+200% for a 120-day-old property with flat traffic). Such a window has no
+    prev and change, with a note; its number (cur) stays. A window that itself starts before the data is "—"
+    with a hint on every tile, without sources and pages. The other windows stay as they are."""
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={"daily": _daily_from(first)}))
     snap = _snap(capsys, google)
     day = f"{first[:4]}-{first[4:6]}-{first[6:]}"
@@ -785,7 +786,7 @@ def test_missing_window_row_is_zeros(tmp_path, monkeypatch, capsys):
 
 
 def test_events_other_than_requested_are_ignored(tmp_path, monkeypatch, capsys):
-    # фильтр по eventName — на стороне GA4; если он не сработал, чужие события не попадают в счёт
+    # the eventName filter works on GA4's side; if it fails, other events still do not get counted
     events = _fixture("events_windows")
     events["rows"].append({"dimensionValues": [{"value": "page_view"}, {"value": "cur7"}],
                            "metricValues": [{"value": "500"}]})
@@ -801,8 +802,8 @@ def test_events_other_than_requested_are_ignored(tmp_path, monkeypatch, capsys):
 
 @pytest.mark.parametrize("argv", [[], ["--days", "400"]])
 def test_every_report_excludes_dev_hosts(tmp_path, monkeypatch, capsys, argv):
-    """Тег GA4 срабатывает и при локальной разработке сайта: каждый отчёт, и история тоже, отсекает
-    localhost и 127.0.0.1 фильтром hostName (исключением — прежние адреса сайта остаются)."""
+    """The GA4 tag also fires during local development of the site: every report, history too, drops
+    localhost and 127.0.0.1 with a hostName filter (an exclusion: former site addresses stay)."""
     answers = {"daily": _fixture("empty"), "events_daily": _fixture("empty")} if argv else {}
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers=answers))
     _snap(capsys, google, argv)
@@ -814,8 +815,8 @@ def test_every_report_excludes_dev_hosts(tmp_path, monkeypatch, capsys, argv):
 
 
 def test_no_events_flag_skips_event_parts_without_errors(tmp_path, monkeypatch, capsys):
-    """--events не задан: частей событий не спрашивают — на пустой inListFilter GA4 отвечает 400. У окон и
-    дней events = {}, errors пуст, в разделе нет ни плиток событий, ни заметки."""
+    """No --events: the event parts are not requested, GA4 answers 400 to an empty inListFilter. Windows and
+    days have events = {}, errors is empty, the section has no event tiles and no note."""
     google = _setup(tmp_path, monkeypatch, FakeGoogle(), events=())
     snap = _snap(capsys, google)
     assert snap["errors"] == {} and snap["data"]["events"] == []
@@ -830,7 +831,7 @@ def test_no_events_flag_skips_event_parts_without_errors(tmp_path, monkeypatch, 
 def test_no_events_flag_base_failure_is_not_an_events_error(tmp_path, monkeypatch, capsys):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(fail={"windows": ReadTimeout()}), events=())
     assert _snap(capsys, google)["errors"] == {"windows": "ReadTimeout"}
-    # ни одной части — exit 1, хотя частей событий в errors нет
+    # no part at all: exit 1, though the event parts are not in errors
     google = _setup(tmp_path, monkeypatch, FakeGoogle(fail={part: ReadTimeout() for part in CALL_ORDER[1:]}),
                     events=())
     code, out, err = _run(google.argv, capsys, google)
@@ -839,8 +840,8 @@ def test_no_events_flag_base_failure_is_not_an_events_error(tmp_path, monkeypatc
 
 
 def test_several_events_are_counted_separately(tmp_path, monkeypatch, capsys):
-    """--events «sign_up, lead,sign_up,»: пробелы и пустые куски — мимо, повтор — один раз; оба события
-    в фильтре GA4, в списке снимка и в счётчиках окон и дней (без строки в ответе — 0)."""
+    """--events "sign_up, lead,sign_up,": spaces and empty pieces are skipped, a repeat counts once; both events
+    are in the GA4 filter, in the snapshot list and in the counters of windows and days (no row in the answer — 0)."""
     events = _fixture("events_windows")
     events["rows"].append({"dimensionValues": [{"value": "lead"}, {"value": "cur7"}],
                            "metricValues": [{"value": "2"}]})
@@ -851,7 +852,7 @@ def test_several_events_are_counted_separately(tmp_path, monkeypatch, capsys):
     assert google.of("events_daily")["json"]["dimensionFilter"] == _event_filter(EVENT, "lead")
     assert snap["data"]["windows"]["7"]["cur"]["events"] == {EVENT: 3, "lead": 2}
     assert snap["data"]["windows"]["7"]["prev"]["events"] == {EVENT: 0, "lead": 0}
-    assert snap["data"]["windows"]["90"]["cur"]["events"] == {EVENT: 20, "lead": 0}      # во втором запросе lead нет
+    assert snap["data"]["windows"]["90"]["cur"]["events"] == {EVENT: 20, "lead": 0}      # no lead in the second request
     assert google.of("events_windows-90")["json"]["dimensionFilter"] == _event_filter(EVENT, "lead")
     assert snap["data"]["daily"]["2026-10-18"]["events"] == {EVENT: 2, "lead": 0}
 
@@ -863,34 +864,34 @@ def _break(name: str, fn) -> dict:
 
 
 @pytest.mark.parametrize("part, payload, error", [
-    ("windows", _break("windows", lambda p: p["metricHeaders"].pop(3)), "нет столбца engagedSessions"),
-    ("windows", _break("windows", lambda p: p.update(dimensionHeaders=[])), "нет столбца dateRange"),
+    ("windows", _break("windows", lambda p: p["metricHeaders"].pop(3)), "missing column engagedSessions"),
+    ("windows", _break("windows", lambda p: p.update(dimensionHeaders=[])), "missing column dateRange"),
     ("windows", _break("windows", lambda p: p["rows"][0]["metricValues"][2].update(value="12.5")),
-     "не целое число в столбце sessions"),
+     "not an integer in column sessions"),
     ("windows", _break("windows", lambda p: p["rows"][0]["metricValues"][0].pop("value")),
-     "не целое число в столбце totalUsers"),
+     "not an integer in column totalUsers"),
     ("windows", _break("windows", lambda p: p["rows"][1]["dimensionValues"][0].update(value="date_range_1")),
-     "строка вне запрошенных окон"),
-    ("windows", _break("windows", lambda p: p["rows"][1]["metricValues"].pop()), "строка короче заголовка"),
-    ("windows", _break("windows", lambda p: p.update(rows={"cur7": 1})), "нет поля rows"),
-    ("windows", ["не объект"], "ответ не объект"),
+     "row outside the requested windows"),
+    ("windows", _break("windows", lambda p: p["rows"][1]["metricValues"].pop()), "row shorter than the header"),
+    ("windows", _break("windows", lambda p: p.update(rows={"cur7": 1})), "missing field rows"),
+    ("windows", ["not an object"], "answer is not an object"),
     ("daily", _break("daily", lambda p: p["rows"][0]["dimensionValues"][0].update(value="2026-10-12")),
-     "день не в формате YYYYMMDD"),
+     "day not in YYYYMMDD format"),
     ("daily", _break("daily", lambda p: p["rows"][0]["dimensionValues"][0].update(value="20261019")),
-     "день вне запрошенного диапазона"),
+     "day outside the requested range"),
     ("daily", _break("daily", lambda p: p["rows"][0]["dimensionValues"][0].update(value="20261332")),
-     "день не в формате YYYYMMDD"),
-    ("daily", _break("daily", lambda p: p.update(rowCount=500)), "ответ обрезан: 6 из 500 строк"),
+     "day not in YYYYMMDD format"),
+    ("daily", _break("daily", lambda p: p.update(rowCount=500)), "answer cut: 6 of 500 rows"),
     ("daily", _break("daily", lambda p: p["rows"][0]["dimensionValues"][0].update(value="20260322")),
-     "день вне запрошенного диапазона"),                                     # на сутки раньше 210 суток запроса
+     "day outside the requested range"),                                     # a day before the 210 days requested
     ("daily", _break("daily", lambda p: p["rows"][0]["dimensionValues"][0].update(value=20261012)),
-     "не строка в столбце date"),
+     "not a string in column date"),
 ])
 def test_unexpected_answer_fails_its_part_not_silent_zero(tmp_path, monkeypatch, capsys, part, payload, error):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={part: payload}))
     snap = _snap(capsys, google)
     events = f"events_{part}"
-    assert snap["errors"] == {part: error, events: f"нет части {part}"} and part not in snap["data"]
+    assert snap["errors"] == {part: error, events: f"no {part} part"} and part not in snap["data"]
 
 
 def test_time_zone_comes_from_first_successful_answer(tmp_path, monkeypatch, capsys):
@@ -915,7 +916,7 @@ def test_pages_drop_query_and_cap_length_sources_are_sorted(tmp_path, monkeypatc
     for row, path in zip(pages["rows"], ["/?utm_source=x&email=someone", "/pricing#plans", "/" + "a" * 300]):
         row["dimensionValues"][0]["value"] = path
     sources = _fixture("sources-7")
-    sources["rows"].reverse()                                    # порядок ответа сбит — сортируем сами
+    sources["rows"].reverse()                                    # the answer is out of order: we sort it ourselves
     sources["rows"][0]["dimensionValues"][0]["value"] = "s" * 150
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={"pages-7": pages, "sources-7": sources}))
     data = _snap(capsys, google)["data"]
@@ -925,12 +926,12 @@ def test_pages_drop_query_and_cap_length_sources_are_sorted(tmp_path, monkeypatc
     assert data["sources"]["7"][-1]["source"] == "s" * 100
 
 
-# --- секреты в текстах ошибок ---
+# --- secrets in error texts ---
 
-LONG_ACCESS = "tok-A" + "q" * 200                # ≥ 200 символов, шаблонам secret_scan не отвечает
+LONG_ACCESS = "tok-A" + "q" * 200                # ≥ 200 characters, matches no secret_scan pattern
 
 
-@pytest.mark.parametrize("pad", [0, 150, 170, 176])      # от секрета после обрезки до 200 остаётся 180, 30, 10, 4
+@pytest.mark.parametrize("pad", [0, 150, 170, 176])      # after the cut at 200, 180, 30, 10 or 4 secret characters stay
 def test_long_token_quoted_in_error_is_cut_by_prefix(tmp_path, monkeypatch, capsys, pad):
     google = _setup(tmp_path, monkeypatch, FakeGoogle(
         answers={"token": {"access_token": LONG_ACCESS}},
@@ -959,26 +960,26 @@ def test_jwt_quoted_in_error_is_redacted(tmp_path, monkeypatch, capsys):
     assert code == 0 and json.loads(out)["errors"]["windows"] == "HTTPError HTTP 400: bad ***"
 
 
-# --- сроки ---
+# --- timing ---
 
 def test_request_timeout_shrinks_to_what_is_left_of_budget(tmp_path, monkeypatch, capsys):
-    # token, windows, windows-90 и events_windows стартуют на 0, 37, 74 и 111 с: четвёртому остаётся 9 с из 120;
-    # к events_windows-90 (148 с) бюджет исчерпан — события окон падают целиком, хотя первый их запрос прошёл
+    # token, windows, windows-90 and events_windows start at 0, 37, 74 and 111 s: the fourth gets 9 s of 120;
+    # by events_windows-90 (148 s) the budget is spent: window events fail whole, though their first request passed
     google = _setup(tmp_path, monkeypatch, FakeGoogle(clock=Clock(), tick=37))
     snap = _snap(capsys, google)
     assert [c["timeout"] for c in google.calls] == [20, 20, 20, 9]
     assert google.parts() == CALL_ORDER[:4]
     assert snap["errors"] == {"events_windows": NO_TIME, "sources": NO_TIME, "pages": NO_TIME, "daily": NO_TIME,
-                              "events_daily": "нет части daily"}
+                              "events_daily": "no daily part"}
     assert snap["data"]["windows"] == {w: {k: _without_events(m) for k, m in v.items()} for w, v in WINDOWS.items()}
-    budget = ga.Budget(120)                                  # те же подставные часы
+    budget = ga.Budget(120)                                  # the same fake clock
     google.clock.now += 119.5
-    assert budget.timeout(ga.TIMEOUT) == 1                   # меньше секунды не даём
+    assert budget.timeout(ga.TIMEOUT) == 1                   # never less than a second
 
 
 def test_budget_and_request_timeout_fit_job_limit():
-    # запрос, начатый на последней секунде бюджета, идёт до ≈ 2 × TIMEOUT (connect и read по отдельности);
-    # раннер убивает сборщик через срок задания плюс запас на старт интерпретатора
+    # a request started in the last second of the budget runs up to ≈ 2 × TIMEOUT (connect and read separately);
+    # the runner kills the collector after the job limit plus a margin for the interpreter start
     job = jobs.BY_KEY["ga4"]
     assert ga.BUDGET + 2 * ga.TIMEOUT <= job.timeout and run.GRACE > 0
     assert ga.NO_TIME == NO_TIME and (job.script, job.source, job.plan) == ("ga4.py", "site", "site")
@@ -986,11 +987,11 @@ def test_budget_and_request_timeout_fit_job_limit():
 
 
 def test_collector_windows_are_page_windows():
-    """Сборщик не импортирует пакет, поэтому окна у него свои — и обязаны совпадать с окнами страницы."""
+    """The collector imports no package, so it has its own windows, and they must match the page windows."""
     assert ga.SIZES == blocks.WINDOWS
 
 
-# --- аргументы ---
+# --- arguments ---
 
 @pytest.mark.parametrize("argv", [
     [],
@@ -999,7 +1000,7 @@ def test_collector_windows_are_page_windows():
     ["--creds", "", "--property", PROPERTY],
 ])
 def test_required_flags_exit_2_with_usage(tmp_path, monkeypatch, capsys, argv):
-    """Ключа и ресурса по умолчанию нет: без них — код 2 и usage, ни одного запроса."""
+    """The key and the property have no defaults: without them, exit 2 and usage, not a single request."""
     google = _setup(tmp_path, monkeypatch, FakeGoogle())
     code, out, err = _run(argv, capsys, google)
     assert (code, out) == (2, "") and err.startswith("usage: ga4.py") and google.calls == []
@@ -1038,10 +1039,10 @@ def test_arguments_take_both_forms_and_change_the_request(tmp_path, monkeypatch,
     data = json.loads(out)["data"]
     assert data["property"] == "987" and len(data["daily"]) == 400
     assert min(data["daily"]) == (date.fromisoformat(END) - timedelta(days=399)).isoformat()
-    # --days глубже 210 суток: запрос дней — ровно за --days
+    # --days deeper than 210 days: days are requested for exactly --days
     assert google.of("daily")["json"]["dateRanges"] == [{"startDate": min(data["daily"]), "endDate": END}]
     assert all(c["url"] == REPORT.replace(PROPERTY, "987") for c in google.calls[1:])
-    assert google.of("windows")["json"]["dateRanges"] == WINDOW_RANGES      # окна от --days не зависят
+    assert google.of("windows")["json"]["dateRanges"] == WINDOW_RANGES      # windows do not depend on --days
 
 
 def test_one_day(tmp_path, monkeypatch, capsys):
@@ -1049,13 +1050,13 @@ def test_one_day(tmp_path, monkeypatch, capsys):
                                                                "events_daily": _fixture("empty")}))
     snap = _snap(capsys, google, ["--days", "1"])
     assert snap["data"]["daily"] == {END: _m(0, 0, 0, 0, 0, 0)} and snap["data"]["first_day"] is None
-    # хранится сутки, но спрашивается 210 суток — для first_day; события по дням — только за хранимые
+    # one day is kept, but 210 days are requested for first_day; events by day only for the kept days
     assert google.of("daily")["json"]["dateRanges"] == [{"startDate": DAILY_SINCE, "endDate": END}]
     assert google.of("events_daily")["json"]["dateRanges"] == [{"startDate": END, "endDate": END}]
 
 
 def test_runner_arguments_are_accepted(tmp_path, monkeypatch, capsys):
-    """Ровно то, что раннер собирает из [sources.site] (socialdash/jobs.py), плюс `run.py one ga4 --days 400`."""
+    """Exactly what the runner builds from [sources.site] (socialdash/jobs.py), plus `run.py one ga4 --days 400`."""
     from conftest import make_config
     config = make_config(tmp_path, {"site": {"property": PROPERTY, "events": [EVENT, "lead"]}})
     google = _setup(tmp_path, monkeypatch, FakeGoogle(answers={"daily": _fixture("empty"),
@@ -1069,23 +1070,23 @@ def test_runner_arguments_are_accepted(tmp_path, monkeypatch, capsys):
 
 
 def test_runs_as_a_plain_script(tmp_path):
-    """Человек запускает сборщик сам, без раннера: без флагов — usage и код 2; ключа нет — код 1 и
-    причина последней строкой stderr; stdout пуст."""
+    """A person runs the collector without the runner: no flags — usage and exit 2; no key — exit 1 and the
+    reason as the last line of stderr; stdout is empty."""
     script = str(COLLECTORS / "ga4.py")
     env_run = dict(capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=tmp_path)
     proc = subprocess.run([sys.executable, script], **env_run)
     assert (proc.returncode, proc.stdout) == (2, "") and proc.stderr.startswith("usage: ga4.py")
-    proc = subprocess.run([sys.executable, script, "--creds", str(tmp_path / "нет.json"), "--property", "1"],
+    proc = subprocess.run([sys.executable, script, "--creds", str(tmp_path / "missing.json"), "--property", "1"],
                           **env_run)
     assert (proc.returncode, proc.stdout) == (1, "")
     assert proc.stderr.strip().splitlines()[-1] in ("creds: FileNotFoundError", ga.NO_REQUESTS)
 
 
-# --- стык с рендером: снимок сборщика как есть -> раздел «Сайт» (socialdash/blocks/site.py) ---
+# --- the seam with the render: the collector's snapshot as is -> the "Site" section (socialdash/blocks/site.py) ---
 
 def _site(tmp_path, snap: dict) -> dict:
-    """Снимок одной строкой data/ga4.jsonl -> data.site через строгий JSON, как в data.json.
-    Адрес сайта — из настроек тестов (https://example.com)."""
+    """A snapshot as one line of data/ga4.jsonl -> data.site through strict JSON, as in data.json.
+    The site address comes from the test settings (https://example.com)."""
     data_dir = tmp_path / "site-data"
     data_dir.mkdir()
     (data_dir / "ga4.jsonl").write_text(json.dumps(snap, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -1093,7 +1094,8 @@ def _site(tmp_path, snap: dict) -> dict:
 
 
 def test_snapshot_feeds_site_block(tmp_path, monkeypatch, capsys):
-    """Блок читает ровно то, что пишет сборщик: плитки по окнам — windows, ряды — daily, топы — sources/pages."""
+    """The block reads exactly what the collector writes: tiles per window from windows, series from daily, tops
+    from sources/pages."""
     snap = _snap(capsys, _setup(tmp_path, monkeypatch, FakeGoogle()))
     block = _site(tmp_path, snap)
     assert (block["end"], block["notes"]) == (END, [])
@@ -1114,35 +1116,35 @@ def test_snapshot_feeds_site_block(tmp_path, monkeypatch, capsys):
         assert [s["share"] for s in block["sources"][w]] == [round(s["sessions"] / cur["sessions"], 4) for s in top]
         assert [(p["path"], p["views"], p["users"]) for p in block["pages"][w]] == [
             (p["path"], p["views"], p["users"]) for p in snap["data"]["pages"][w][:7]]
-    days = _days("2026-07-21", blocks.SPARK_DAYS)            # 90 суток по end — с первого же снимка
+    days = _days("2026-07-21", blocks.SPARK_DAYS)            # 90 days up to end, from the very first snapshot
     assert block["series"]["users"] == [[d, DAILY[d]["users"]] for d in days]
     assert block["series"]["sessions"] == [[d, DAILY[d]["sessions"]] for d in days]
     assert block["pages"]["7"][1]["url"] == "https://example.com/pricing"
 
 
 def test_failed_parts_reach_site_block_as_gaps_not_zeros(tmp_path, monkeypatch, capsys):
-    """Упавшие части сборщика доходят до раздела как «неизвестно» и заметка — без текста ошибки."""
+    """Failed collector parts reach the section as "unknown" and a note, without the error text."""
     google = FakeGoogle(fail={"events_windows": ReadTimeout(), "pages-30": HTTPError(REPORT, 429, "quota")})
     snap = _snap(capsys, _setup(tmp_path, monkeypatch, google))
     assert set(snap["errors"]) == {"events_windows", "pages"}
     block = _site(tmp_path, snap)
     kpi = {k["key"]: k for k in block["kpi"]["7"]}
     assert kpi["users"]["value"] == WINDOWS["7"]["cur"]["users"]
-    assert (kpi[f"event:{EVENT}"]["value"], kpi[f"event:{EVENT}"]["change"]) == (None, None)   # не 0
+    assert (kpi[f"event:{EVENT}"]["value"], kpi[f"event:{EVENT}"]["change"]) == (None, None)   # not 0
     assert block["pages"] == {w: None for w in blocks.WINDOWS} and block["sources"]["7"][0]["sessions"] == 25
     [note] = block["notes"]
-    assert "события за 7, 30 и 90 дней" in note and "страницы" in note
+    assert "events for 7, 30 and 90 days" in note and "pages" in note
     assert "quota" not in json.dumps(block, ensure_ascii=False) and "ReadTimeout" not in note
 
 
-# --- эталон и зависимости ---
+# --- reference and dependencies ---
 
 def test_collector_carries_reference_snippet_verbatim():
     snippet = (COLLECTORS / "common_snippet.md").read_text(encoding="utf-8")
     [code] = re.findall(r"```python\n(.*?)```", snippet, flags=re.S)
     source = (COLLECTORS / "ga4.py").read_text(encoding="utf-8")
     assert "def scrub_error" in code and "def emit" in code and code in source
-    # redact и его константы — тоже дословно по эталону (второй блок, «python redact»)
+    # redact and its constants are verbatim from the reference too (the second block, "python redact")
     [redact] = re.findall(r"```python redact\n(.*?)```", snippet, flags=re.S)
     assert "def redact" in redact and "SECRET_HEAD = " in redact and redact in source
     assert source.count("def redact") == 1 and source.count("SECRET_HEAD = ") == 1
@@ -1153,4 +1155,4 @@ def test_collector_uses_stdlib_crypto_only():
     imports = re.findall(r"^\s*(?:import|from)\s+([\w.]+)", source, flags=re.M)
     assert set(imports) == {"argparse", "base64", "hashlib", "json", "os", "re", "sys", "time", "datetime",
                             "requests"}
-    assert f"{EDGE}BEGIN {PKCS8}" not in source              # заголовок PEM не лежит строкой
+    assert f"{EDGE}BEGIN {PKCS8}" not in source              # the PEM header is not a literal

@@ -1,36 +1,37 @@
-"""Threads: свои посты за 13 недель и метрики свежих — сборщик дашборда.
+"""Threads: own posts of the last 13 weeks and metrics of the fresh ones: a dashboard collector.
 
     python collectors/threads_posts.py --creds secrets/threads.json
 
-Задание `threads-posts`, раз в сутки. Файл ключей тот же, что у threads_insights.py, но отсюда
-нужен только access_token. Продлевает токен threads_insights.py (раз в сутки), этот сборщик файл
-ключей только читает.
+The `threads-posts` job, once a day. The key file is the same as for threads_insights.py, but only
+access_token is needed here. threads_insights.py renews the token (once a day); this collector only
+reads the key file.
 
-Запросы к Threads API, токен — только заголовком `Authorization: Bearer`:
-- GET /me/threads — свои посты за POSTS_DAYS суток (13 недель графиков выхода контента, самое
-  длинное окно страницы — 90 дней), страницами по LIMIT, дальше по курсору after,
-  не больше MAX_PAGES страниц. Репосты чужих постов (media_type REPOST_FACADE) своими постами не
-  считаются и в снимок не идут. Не пришла первая страница — exit 1; следующая — errors["posts"],
-  уже полученные посты отдаются;
-- GET /me?fields=id,username — имя аккаунта для карточки; сбой — errors["username"];
-- GET /{id}/insights — просмотры, лайки, ответы, репосты и цитаты поста: только постам не старше
-  INSIGHTS_DAYS суток, самым новым, не больше INSIGHTS_MAX. У постов старше метрики null: их
-  значения уже лежат в прошлых снимках, а дашборд склеивает историю постов по id. Сбой —
-  errors["insights"]: сколько постов осталось без метрик и причина первого сбоя.
+Requests to the Threads API, the token only in the `Authorization: Bearer` header:
+- GET /me/threads: own posts of the last POSTS_DAYS days (13 weeks of the posting activity charts,
+  the page's longest window is 90 days), in pages of LIMIT, then by the after cursor, at most
+  MAX_PAGES pages. Reposts of other people's posts (media_type REPOST_FACADE) are not own posts and
+  do not go into the snapshot. No first page -> exit 1; a later page fails -> errors["posts"],
+  the posts already received are printed;
+- GET /me?fields=id,username: the account name for the card; a failure -> errors["username"];
+- GET /{id}/insights: views, likes, replies, reposts and quotes of a post, only for posts not older
+  than INSIGHTS_DAYS days, the newest ones, at most INSIGHTS_MAX. Older posts have null metrics: their
+  values are already in past snapshots, and the dashboard stitches post history by id. A failure ->
+  errors["insights"]: how many posts were left without metrics and the reason of the first failure.
 
-Снимок, посты новые первыми:
+The snapshot, newest posts first:
 
     {"username": str | null,
-     "posts": [{"id", "timestamp" (ISO UTC), "permalink", "text" (≤ TEXT_MAX символов),
+     "posts": [{"id", "timestamp" (ISO UTC), "permalink", "text" (≤ TEXT_MAX characters),
                 "media_type", "is_quote_post", "views", "likes", "replies", "reposts", "quotes"}]}
 
-Текст ошибки — только тип, HTTP-код и error.message ответа, никогда str(e) (там URL); токен
-из него ещё и вычищается по началу (redact). Exit 2 — неверные аргументы.
+An error text is only the type, the HTTP code and error.message of the answer, never str(e) (it holds
+the URL); the token is also scrubbed from it by its start (redact). Exit 2 for invalid arguments.
 
-Сроки: все запросы идут в бюджете BUDGET секунд от старта, timeout запроса — TIMEOUT, но не
-больше остатка. Зависший запрос идёт до ≈ 2 × TIMEOUT (connect и read по отдельности):
-BUDGET + 2 × TIMEOUT + 20 с на старт укладываются в срок задания `threads-posts`
-(socialdash/jobs.py). Бюджет исчерпан — оставшиеся посты без метрик, снимок всё равно печатается.
+Time limits: all requests share a budget of BUDGET seconds from the start; a request's timeout is
+TIMEOUT, but no more than what is left. A hung request runs up to ≈ 2 × TIMEOUT (connect and read
+separately): BUDGET + 2 × TIMEOUT + 20 s for startup fit into the timeout of the `threads-posts` job
+(socialdash/jobs.py). The budget runs out -> the remaining posts stay without metrics, and the
+snapshot is still printed.
 """
 import argparse
 import json
@@ -46,27 +47,27 @@ ME_URL = API + "/me"
 INSIGHTS_URL = API + "/{media_id}/insights"
 POST_FIELDS = "id,permalink,timestamp,text,media_type,is_quote_post"
 METRICS = ("views", "likes", "replies", "reposts", "quotes")
-REPOST = "REPOST_FACADE"        # чужой пост, которым поделились: не свой пост, метрик у него нет
-# окно списка постов: графики выхода контента — 13 ISO-недель по текущую, и самая ранняя из них
-# началась меньше 13 × 7 = 91 суток назад; с окном в 90 суток первый же снимок недосчитал бы её
+REPOST = "REPOST_FACADE"        # someone else's post shared by you: not an own post, it has no metrics
+# window of the post list: the posting activity charts show 13 ISO weeks up to the current one, and the
+# earliest of them began less than 13 × 7 = 91 days ago; with a 90-day window the first snapshot would undercount it
 POSTS_DAYS = 13 * 7
-INSIGHTS_DAYS = 30              # метрики — только постам не старше
-INSIGHTS_MAX = 50               # и не больше стольких самых новых: запрос на пост, раз в сутки
-LIMIT = 100                     # постов на страницу — максимум API
-MAX_PAGES = 10                  # потолок страниц: 1000 постов за 13 недель хватит с запасом
+INSIGHTS_DAYS = 30              # metrics only for posts not older than this
+INSIGHTS_MAX = 50               # and for at most this many of the newest: a request per post, once a day
+LIMIT = 100                     # posts per page: the API maximum
+MAX_PAGES = 10                  # page cap: 1000 posts in 13 weeks is plenty
 TEXT_MAX = 80
-TIMEOUT = 20    # секунд на connect и отдельно на read, не больше остатка бюджета
-BUDGET = 120    # секунд на все запросы; + 2 × TIMEOUT + 20 на старт ≤ сроку задания threads-posts
-NO_TIME = f"нет времени (бюджет {BUDGET} с)"
-NO_DATA = "нет списка data в ответе"
-NO_USERNAME = "нет username в ответе"
-NO_METRICS = "нет метрик в ответе"
-TOO_MANY = f"дошли до потолка в {MAX_PAGES} страниц: более старые посты не запрошены"
+TIMEOUT = 20    # seconds for connect and separately for read, no more than the budget left
+BUDGET = 120    # seconds for all requests; + 2 × TIMEOUT + 20 for startup ≤ the threads-posts job timeout
+NO_TIME = f"out of time (budget {BUDGET} s)"
+NO_DATA = "no data list in the response"
+NO_USERNAME = "no username in the response"
+NO_METRICS = "no metrics in the response"
+TOO_MANY = f"hit the cap of {MAX_PAGES} pages: older posts were not requested"
 _OFFSET_NO_COLON = re.compile(r"([+-]\d{2})(\d{2})$")
 
 
 def scrub_error(e) -> str:
-    """Тип + HTTP-код + error.message из JSON-ответа. Никогда str(e): там URL."""
+    """Type + HTTP code + error.message from the JSON response. Never str(e): it holds the URL."""
     resp = getattr(e, "response", None)
     if resp is not None:
         try:
@@ -82,15 +83,15 @@ def emit(source: str, data: dict, errors: dict) -> None:
                       "data": data, "errors": errors}, ensure_ascii=False))
 
 
-SECRET_HEAD = 16                # по стольким первым символам секрета узнаётся его цитата в ошибке
-SECRET_MIN = 4                  # обрывок короче не считается секретом: «EAA» в начале у всех токенов Meta
+SECRET_HEAD = 16                # a quote of the secret in an error is recognized by this many first characters
+SECRET_MIN = 4                  # a shorter piece is not a secret: every Meta token starts with "EAA"
 
 
 def redact(text: str, secret: str) -> str:
-    """text без секрета. scrub_error обрезает строку до 200 символов, а токен бывает длиннее
-    остатка строки: ищется начало секрета — первые SECRET_HEAD символов где угодно (с них до
-    конца строки -> ***) или более короткое, не меньше SECRET_MIN, начало, на котором строка
-    оборвана."""
+    """text without the secret. scrub_error cuts the line at 200 characters, and a token may be longer
+    than the rest of the line: the start of the secret is searched, its first SECRET_HEAD characters
+    anywhere (from there to the end of the line -> ***) or a shorter start, at least SECRET_MIN long,
+    on which the line breaks off."""
     if not secret:
         return text
     head = secret[:SECRET_HEAD]
@@ -104,11 +105,11 @@ def redact(text: str, secret: str) -> str:
 
 
 class OutOfTime(Exception):
-    """Бюджет прогона исчерпан до запроса: в errors идёт NO_TIME, а не имя исключения."""
+    """The run's budget ran out before a request: errors get NO_TIME, not the exception name."""
 
 
 class BadAnswer(Exception):
-    """Ответ 200 без нужного поля. text — готовый текст для errors: в нём нет ничего из ответа."""
+    """A 200 answer without a needed field. text is the ready text for errors: nothing from the answer."""
 
     def __init__(self, text: str):
         super().__init__(text)
@@ -116,7 +117,7 @@ class BadAnswer(Exception):
 
 
 class Budget:
-    """Общий срок прогона: check() перед каждым запросом, срок вышел -> OutOfTime."""
+    """The run's overall time limit: check() before each request, time is up -> OutOfTime."""
 
     def __init__(self, seconds: float):
         self.end = time.monotonic() + seconds
@@ -126,13 +127,13 @@ class Budget:
             raise OutOfTime()
 
     def timeout(self, cap: float) -> float:
-        """Срок на запрос: не больше cap и остатка бюджета, но не меньше секунды."""
+        """Timeout of a request: no more than cap and the budget left, but at least a second."""
         return min(cap, max(1.0, self.end - time.monotonic()))
 
 
 def error_text(e: Exception, secret: str) -> str:
-    """Текст для errors и stderr: нет времени -> NO_TIME, ответ без поля -> его текст,
-    прочее — scrub_error; токен вычищается."""
+    """Text for errors and stderr: out of time -> NO_TIME, an answer without a field -> its text,
+    the rest -> scrub_error; the token is scrubbed."""
     if isinstance(e, OutOfTime):
         return NO_TIME
     if isinstance(e, BadAnswer):
@@ -149,7 +150,7 @@ def _dict(value) -> dict:
 
 
 def parse_time(value) -> datetime | None:
-    """Время API (2026-10-18T07:00:00+0000, …Z, …+00:00) -> aware UTC; не разобрать -> None."""
+    """API time (2026-10-18T07:00:00+0000, …Z, …+00:00) -> aware UTC; unparsable -> None."""
     if not isinstance(value, str):
         return None
     s = value.strip()
@@ -166,9 +167,9 @@ def parse_time(value) -> datetime | None:
 
 
 def parse_post(raw) -> tuple[datetime, dict] | None:
-    """Пост из списка API -> (время, пост снимка без метрик); репост чужого, нет id или
-    времени -> None. Текст обрезан до TEXT_MAX: страница показывает начало, а посты повторяются
-    в каждом снимке."""
+    """A post of the API list -> (time, snapshot post without metrics); a repost of someone else's post,
+    no id or no time -> None. The text is cut to TEXT_MAX: the page shows the start, and posts repeat
+    in every snapshot."""
     if not isinstance(raw, dict) or raw.get("media_type") == REPOST:
         return None
     post_id = raw.get("id")
@@ -190,11 +191,11 @@ def parse_post(raw) -> tuple[datetime, dict] | None:
 
 
 def list_posts(get, since: int, text) -> tuple[list[dict], str | None]:
-    """Сырые посты страниц /me/threads начиная с since; text(e) — текст ошибки.
+    """Raw posts of the /me/threads pages from since on; text(e) is the error text.
 
-    -> (посты, причина неполного списка или None). Первая страница не пришла — исключение:
-    без неё снимка нет. Страницы — по курсору after, пока он есть и страница не пуста,
-    но не больше MAX_PAGES."""
+    -> (posts, reason the list is incomplete, or None). The first page fails -> an exception: there
+    is no snapshot without it. Pages go by the after cursor while there is one and the page is not
+    empty, but no more than MAX_PAGES."""
     raw, after = [], None
     for page in range(MAX_PAGES):
         params = {"fields": POST_FIELDS, "since": since, "limit": LIMIT}
@@ -218,7 +219,7 @@ def list_posts(get, since: int, text) -> tuple[list[dict], str | None]:
 
 
 def own_posts(raw: list, since: datetime) -> list[tuple[datetime, dict]]:
-    """Свои посты не раньше since, по одному на id, новые первыми."""
+    """Own posts not earlier than since, one per id, newest first."""
     by_id = {}
     for item in raw:
         parsed = parse_post(item)
@@ -228,8 +229,8 @@ def own_posts(raw: list, since: datetime) -> list[tuple[datetime, dict]]:
 
 
 def parse_post_insights(resp_json) -> dict:
-    """Ответ /{id}/insights -> {метрика: число | None}; ни одной метрики -> BadAnswer.
-    Значение — values[0].value (period lifetime); на случай другой формы — total_value.value."""
+    """/{id}/insights answer -> {metric: number | None}; no metric at all -> BadAnswer.
+    The value is values[0].value (period lifetime); total_value.value in case of the other shape."""
     found = {}
     for item in _dict(resp_json).get("data") or []:
         if not isinstance(item, dict) or item.get("name") not in METRICS:
@@ -246,8 +247,8 @@ def parse_post_insights(resp_json) -> dict:
 
 
 def add_insights(get, posts: list[tuple[datetime, dict]], now: datetime, text) -> str | None:
-    """Метрики самым новым постам не старше INSIGHTS_DAYS (не больше INSIGHTS_MAX) — на месте.
-    -> None или «N из M без метрик: причина первого сбоя». Бюджет кончился — дальше не спрашиваем."""
+    """Metrics for the newest posts not older than INSIGHTS_DAYS (at most INSIGHTS_MAX), in place.
+    -> None or "N of M without metrics: reason of the first failure". Out of budget: no more requests."""
     fresh = [post for ts, post in posts if now - ts <= timedelta(days=INSIGHTS_DAYS)][:INSIGHTS_MAX]
     failed, first = 0, None
     for i, post in enumerate(fresh):
@@ -260,11 +261,11 @@ def add_insights(get, posts: list[tuple[datetime, dict]], now: datetime, text) -
             if isinstance(e, OutOfTime):
                 failed += len(fresh) - i - 1
                 break
-    return f"{failed} из {len(fresh)} без метрик: {first}" if failed else None
+    return f"{failed} of {len(fresh)} without metrics: {first}" if failed else None
 
 
 def parse_username(resp_json) -> str:
-    """Ответ GET /me -> username без @; поля нет -> BadAnswer."""
+    """GET /me answer -> username without @; no field -> BadAnswer."""
     name = _dict(resp_json).get("username")
     if not isinstance(name, str) or not name.strip().lstrip("@"):
         raise BadAnswer(NO_USERNAME)
@@ -272,7 +273,7 @@ def parse_username(resp_json) -> str:
 
 
 def collect(get, now: datetime, text) -> tuple[dict, dict]:
-    """(data, errors) снимка. Первая страница списка не пришла — исключение."""
+    """(data, errors) of the snapshot. The first page of the list fails -> an exception."""
     since = now - timedelta(days=POSTS_DAYS)
     errors = {}
     raw, posts_error = list_posts(get, int(since.timestamp()), text)
@@ -291,9 +292,9 @@ def collect(get, now: datetime, text) -> tuple[dict, dict]:
 
 
 def read_token(path: str) -> str:
-    """access_token из JSON-файла ключей без пробелов по краям (вставленный с переводом строки,
-    он сломал бы заголовок); нет поля -> KeyError. Файл читается байтами: json сам узнаёт UTF-8
-    с BOM и без, UTF-16 и UTF-32 — так пишут Блокнот и PowerShell 5.1."""
+    """access_token from the JSON key file without spaces at the ends (pasted with a line break, it
+    would break the header); no field -> KeyError. The file is read as bytes: json itself recognizes
+    UTF-8 with and without BOM, UTF-16 and UTF-32, which is what Notepad and PowerShell 5.1 write."""
     with open(path, "rb") as fh:
         creds = json.load(fh)
     token = creds.get("access_token") if isinstance(creds, dict) else None
@@ -304,26 +305,26 @@ def read_token(path: str) -> str:
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="threads_posts.py", description="Threads: свои посты за 13 недель и метрики свежих.")
-    parser.add_argument("--creds", required=True, metavar="ПУТЬ", help="JSON-файл ключей с access_token")
+        prog="threads_posts.py", description="Threads: own posts of the last 13 weeks and metrics of the fresh ones.")
+    parser.add_argument("--creds", required=True, metavar="PATH", help="JSON key file with access_token")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
-    except SystemExit as e:   # argparse уже напечатал usage и причину
+    except SystemExit as e:   # argparse has already printed usage and the reason
         return e.code if isinstance(e.code, int) else 2
-    import requests   # здесь, а не наверху: тесты грузят модуль без сети и без requests
+    import requests   # here, not at the top: tests load the module without network and without requests
 
-    name = os.path.basename(args.creds) or "creds"   # путь целиком показал бы имя пользователя ОС на странице
+    name = os.path.basename(args.creds) or "creds"   # the full path would show the OS user name on the page
     try:
         token = read_token(args.creds)
     except KeyError:
-        print(f"файл ключей {name}: нет access_token", file=sys.stderr)
+        print(f"key file {name}: no access_token", file=sys.stderr)
         return 1
-    except Exception as e:   # только тип: текст исключения разбора может цитировать содержимое
-        print(f"файл ключей {name}: {type(e).__name__}", file=sys.stderr)
+    except Exception as e:   # only the type: a parse exception text may quote the content
+        print(f"key file {name}: {type(e).__name__}", file=sys.stderr)
         return 1
     headers = {"Authorization": f"Bearer {token}"}
     budget = Budget(BUDGET)

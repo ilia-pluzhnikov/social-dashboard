@@ -1,362 +1,442 @@
-# Как устроен дашборд
+# How the dashboard works
 
-Одна статическая страница: как растут ваши соцсети и сайт за 7, 30 и 90 дней. Данные собирает
-планировщик на вашей машине, страница их только показывает.
+One static page: how your social media and website grow over 7, 30 and 90 days. A scheduler on your
+machine collects the data; the page only shows it.
 
 ```
-планировщик (раз в час)
+scheduler (once an hour)
   └─ python run.py auto
-       ├─ сборщик collectors/<источник>.py   ── печатает одну JSON-строку снимка
-       │     └─ data/<key>.jsonl             ── история: снимок дописывается в конец
+       ├─ collector collectors/<source>.py   ── prints one JSON line: the snapshot
+       │     └─ data/<key>.jsonl             ── history: the snapshot is appended at the end
        └─ python render.py
-             ├─ out/data.json                ── всё, что показывает страница
-             ├─ out/health.json              ── свежесть каждого источника
-             └─ out/index.html, app.js, …    ── копия папки web/
+             ├─ out/data.json                ── everything the page shows
+             ├─ out/health.json              ── how fresh each source is
+             └─ out/index.html, app.js, …    ── a copy of the web/ folder
 ```
 
-Зависимостей почти нет: раннер и рендер — только стандартная библиотека Python 3.11+,
-сборщикам нужны `requests` и (для Telegram) `telethon` из `requirements.txt`; сборщик своей метрики —
-только стандартная библиотека. Сборки фронтенда нет: `web/` — обычные html, js и css.
+There are almost no dependencies: the runner and the render use only the Python 3.11+ standard library;
+the collectors need `requests` and (for Telegram) `telethon` from `requirements.txt`; the custom metric
+collector uses only the standard library. There is no frontend build: `web/` is plain html, js and css.
 
-Настройка для человека — [setup.md](setup.md), для агента — [AGENTS.md](../AGENTS.md); источники —
-[sources/](sources/), своя метрика — [metrics.md](metrics.md), новый источник — [new-source.md](new-source.md).
+Setup for a person: [setup.md](setup.md); for an agent: [AGENTS.md](../AGENTS.md); sources:
+[sources/](sources/); custom metric: [metrics.md](metrics.md); a new source: [new-source.md](new-source.md).
 
-## Папки
+## Folders
 
-| Путь | Что | В git |
+| Path | What | In git |
 |---|---|---|
-| `config.toml` | какие источники включены и их настройки; образец — `config.example.toml` | нет |
-| `secrets/` | ключи и токены: по файлу на источник | нет |
-| `data/` | снимки `data/<key>.jsonl`, `status.json`, `schedule.json` | нет |
-| `out/` | готовая страница — её отдаёт любой статический сервер | нет |
-| `demo/` | демо: выдуманные снимки и страница от `scripts/demo.py` | нет |
-| `run.py` | раннер: что и когда запускать | да |
-| `render.py` | рендер: снимки → `out/data.json` | да |
-| `socialdash/` | общий код: конфиг, список заданий, блоки рендера | да |
-| `collectors/` | по файлу на источник | да |
-| `web/` | страница | да |
-| `scripts/` | `demo.py` (демо), `youtube_login.py` (вход YouTube), `secret_scan.py` (сканер секретов) | да |
-| `tests/` | pytest; `fixtures/` — выдуманные данные в формате настоящих ответов API | да |
+| `config.toml` | which sources are enabled and their settings; the example is `config.example.toml` | no |
+| `secrets/` | keys and tokens: one file per source | no |
+| `data/` | snapshots `data/<key>.jsonl`, `status.json`, `schedule.json` | no |
+| `out/` | the built page: any static server can serve it | no |
+| `demo/` | the demo: invented snapshots and a page from `scripts/demo.py` | no |
+| `run.py` | the runner: what to start and when | yes |
+| `render.py` | the render: snapshots → `out/data.json` | yes |
+| `socialdash/` | shared code: the config, the job list, the render blocks, the page language | yes |
+| `collectors/` | one file per source | yes |
+| `web/` | the page | yes |
+| `locales/` | the page language catalogs, `<code>.json` (section "Page language") | yes |
+| `scripts/` | `demo.py` (the demo), `youtube_login.py` (the YouTube sign-in), `secret_scan.py` (the secret scanner) | yes |
+| `tests/` | pytest; `fixtures/` holds invented data in the format of real API answers | yes |
 
-«Нет» в столбце «В git» — это правила `.gitignore` для имён по умолчанию в корне репозитория (`/config.toml`,
-`/data/`, `/out/`, `/secrets/`, `/demo/`). Кроме них `.gitignore` закрывает где угодно файлы-ключи по маске
-(`*.session`, `*.session-journal`, `*.login.json`, `client_secret*.json` — те же маски, что `SECRET_FILES`
-сканера секретов; тест сверяет). Папка из `[paths]` под другим именем внутри репозитория не закрыта; держать
-её нужно вне репозитория — `run.py check` о такой папке предупреждает.
+"No" in the "In git" column means the `.gitignore` rules for the default names at the repository root
+(`/config.toml`, `/data/`, `/out/`, `/secrets/`, `/demo/`). Besides them, `.gitignore` covers key files by
+pattern anywhere (`*.session`, `*.session-journal`, `*.login.json`, `client_secret*.json`: the same
+patterns as `SECRET_FILES` of the secret scanner; a test compares them). A `[paths]` folder with another
+name inside the repository is not covered; it has to live outside the repository, and `run.py check`
+warns about such a folder.
 
-## Конфиг
+## Config
 
-`socialdash/config.py` читает `config.toml` в `Config`. Источник включён, если у него есть
-таблица `[sources.<имя>]` и в ней нет `enabled = false`. Имена источников: площадки
-`threads`, `telegram`, `linkedin`, `instagram`, `youtube`, `habr` и сайт `site` (Google Analytics 4).
-Выключенного источника нет нигде: ни в планах раннера, ни на странице, ни в здоровье.
+`socialdash/config.py` reads `config.toml` into `Config`. A source is enabled if it has a
+`[sources.<name>]` table and the table has no `enabled = false`. Source names: the platforms
+`threads`, `telegram`, `linkedin`, `instagram`, `youtube`, `habr` and the site `site` (Google Analytics 4).
+A disabled source is nowhere: not in the runner's plans, not on the page, not in source health.
 
-В коде: `config.enabled("telegram")`, `config.source("telegram")` — словарь настроек
-(у выключенного — пустой), `config.platforms()` — включённые площадки в порядке страницы,
-`config.secret("telegram.json")` — путь файла в папке секретов.
+In the code: `config.enabled("telegram")`, `config.source("telegram")` (the dict of settings, empty for a
+disabled source), `config.platforms()` (the enabled platforms in page order),
+`config.secret("telegram.json")` (the path of a file in the secrets folder), `config.language` (the page
+language, section "Page language").
 
-Где конфиг: `run.py --config ПУТЬ …` и `render.py --config ПУТЬ`; без флага — переменная окружения
-`SOCIALDASH_CONFIG`, без неё — `config.toml` рядом с `run.py`. Относительные пути `[paths]` и рабочая папка
-команд своих метрик считаются от папки конфига. Ошибка конфига — одна строка `run.py: <причина>` и код 2.
-Файл читается в UTF-8 с BOM и без или в UTF-16 с BOM (так его сохраняют Блокнот и PowerShell 5.1); файл в
-другой кодировке — «конфиг не прочитан (<путь>): UnicodeDecodeError — файл не в UTF-8, пересохраните его в
-UTF-8».
+Where the config is: `run.py --config PATH …` and `render.py --config PATH`; without the flag, the
+environment variable `SOCIALDASH_CONFIG`; without it, `config.toml` next to `run.py`. Relative `[paths]`
+and the working folder of custom metric commands are counted from the config's folder. A config error is
+one line `run.py: <reason>` and exit code 2. The file is read as UTF-8 with or without a BOM, or as UTF-16
+with a BOM (that is how Notepad and PowerShell 5.1 save it); a file in another encoding gives "cannot read
+the config (<path>): UnicodeDecodeError — the file is not UTF-8, save it as UTF-8".
 
-**Свои сутки.** `utc_offset_hours` — фиксированное смещение от UTC. По нему считаются «сегодня»,
-дневные ряды и недели. Перехода на летнее время нет намеренно: расчёт одинаков на любой машине,
-tzdata не нужна. В рендере пояс ставит `timeutil.set_utc_offset()` один раз на процесс; функции —
-`timeutil.local_date(dt)`, `timeutil.iso_week(dt)`, `timeutil.tz()`. Сборщик получает то же
-значение флагом `--utc-offset`.
+**The local day.** `utc_offset_hours` is a fixed offset from UTC. It sets what counts as "today", the daily
+series and the weeks. There is no daylight saving time, on purpose: the result is the same on any machine,
+and tzdata is not needed. In the render, `timeutil.set_utc_offset()` sets the zone once per process; the
+functions are `timeutil.local_date(dt)`, `timeutil.iso_week(dt)` and `timeutil.tz()`. A collector gets the
+same value with the `--utc-offset` flag.
 
-## Задания и сборщики
+## Jobs and collectors
 
-`socialdash/jobs.py` — единственный список заданий. Задание — это ключ (`telegram-stats`), источник,
-файл сборщика, план (`hourly`, `daily` или `site`), срок, подпись и порог для строки здоровья и то,
-какие аргументы передать (у своей метрики ещё — переменные окружения сборщика, `Job.env`). Раннер и блок
-здоровья читают один и тот же список.
+`socialdash/jobs.py` is the only list of jobs. A job is a key (`telegram-stats`), a source, a collector
+file, a plan (`hourly`, `daily` or `site`), a timeout, a title and a threshold for the health row, and the
+arguments to pass (a custom metric also has the collector's environment variables, `Job.env`). The runner
+and the health block read the same list.
 
-Сборщик — **самодостаточный файл**: соседей не импортирует, запускается как
-`python collectors/<файл>.py <аргументы>` и сам по себе, без раннера. Всё нужное приходит аргументами
-(исключение — адрес своей метрики: он идёт переменной окружения, раздел «Своя метрика»):
+A collector is a **self-contained file**: it imports none of its neighbours and runs as
+`python collectors/<file>.py <arguments>`, also on its own, without the runner. Everything it needs comes
+in arguments (the exception is the address of a custom metric: it comes in an environment variable, see
+section "Custom metric"):
 
-| Флаг | Смысл |
+| Flag | Meaning |
 |---|---|
-| позиционный режим | у сборщиков с несколькими режимами: `count`/`stats`, `profile`/`daily`, `profile`/`posts` |
-| `--creds ПУТЬ` | JSON-файл с ключами источника |
-| `--utc-offset ЧАСЫ` | свои сутки, число (можно дробное) |
-| остальные | настройки источника из его таблицы: `--channel`, `--login`, `--property`, `--profile-url`, … |
+| positional mode | for collectors with several modes: `count`/`stats`, `profile`/`daily`, `profile`/`posts` |
+| `--creds PATH` | the JSON file with the source's keys |
+| `--utc-offset HOURS` | the local day, a number (may be fractional) |
+| the rest | the source's settings from its table: `--channel`, `--login`, `--property`, `--profile-url`, … |
 
-Правила сборщика:
+Collector rules:
 
-- В stdout — **одна строка JSON** снимка, больше ничего:
+- stdout gets **one JSON line** of the snapshot, nothing else:
   `{"v": 1, "source": "<key>", "captured_at": "<ISO UTC>", "data": {…}, "errors": {…}}`.
-- `errors` — частичные отказы (`{"часть": "текст"}`): одна метрика не пришла, но снимок годен, код
-  выхода 0. Провал целиком — код выхода не 0 и причина последней строкой stderr; снимок не пишется.
-- В текст ошибки идут тип исключения, HTTP-код и `error.message` — **никогда `str(e)`**: в нём URL
-  с токеном. Функции `scrub_error`, `emit` и `redact` копируются дословно из
-  `collectors/common_snippet.md` (тест сверяет копию).
-- Сторонние библиотеки (`requests`, `telethon`) импортируются внутри функции: тесты грузят модуль
-  без сети и без них.
-- Аргументы разбирает `argparse`; без обязательного флага — код выхода 2 и подсказка `usage`.
-- Секрет не печатается ни в stdout, ни в stderr, ни в `errors`.
+- `errors` holds partial failures (`{"part": "text"}`): one metric did not arrive, but the snapshot is
+  usable, exit code 0. A total failure is a non-zero exit code and the reason as the last line of stderr;
+  no snapshot is written.
+- An error text holds the exception type, the HTTP code and `error.message`, **never `str(e)`**: it holds
+  the URL with the token. The functions `scrub_error`, `emit` and `redact` are copied verbatim from
+  `collectors/common_snippet.md` (a test compares the copy).
+- Third-party libraries (`requests`, `telethon`) are imported inside functions: the tests load the module
+  without a network and without them.
+- `argparse` parses the arguments; a missing required flag gives exit code 2 and a `usage` hint.
+- A secret is never printed: not to stdout, not to stderr, not into `errors`.
+- Collector texts are diagnostics: English only, whatever the page language.
 
-Раннер (`run.py`):
+The runner (`run.py`):
 
-- `auto` — запускает то, чему пора: план `hourly` каждый раз, `daily` и `site` — раз за свои сутки срока
-  (`run.plan_day`: сегодняшние, если время плана из `[schedule]` уже наступило, иначе вчерашние). План
-  уходит, если в `data/schedule.json` он отмечен раньше этих суток или не отмечен вовсе. Поэтому в
-  планировщике одна строка, раз в час: план без отметки уходит первым же запуском, а пропущенный
-  вчерашний срок догоняется утром — ноутбук, который вчера после `site_at` не работал, соберёт сайт за
-  вчерашний срок и ещё раз после сегодняшнего `site_at`.
-- Упавшие задания суточного плана `auto` повторяет в следующих ходах тех же суток — всего до 3 запусков
-  (`MAX_TRIES`: первый и два повтора); план целиком при этом не повторяется.
-- `data/schedule.json` — `{"daily": "YYYY-MM-DD", "site": "YYYY-MM-DD", "retry": {план: {"day", "keys",
-  "tries"}}}`: за какие сутки план уже ушёл, какие его задания упали за эти сутки и сколько раз они
-  запускались. Отметка назад не сдвигается.
-- `hourly | daily | site` — один план целиком и рендер; `daily` и `site` отмечаются выполненными за сутки
-  старта (не конца: прогон через полночь не закрывает следующие сутки), и `auto` план в эти сутки не
-  повторит, а упавшие задания повторит.
-- `one <key> [args…]` — один сборщик без рендера; `args` дописываются к аргументам задания
+- `auto` starts what is due: the `hourly` plan every time, `daily` and `site` once per local day they are
+  due for (`run.plan_day`: today's, if the plan's time from `[schedule]` has come, otherwise yesterday's).
+  A plan goes out if `data/schedule.json` marks it for an earlier day or has no mark at all. That is why
+  the scheduler has one line, once an hour: a plan with no mark goes out on the first run, and a missed
+  time from yesterday is caught up in the morning: a laptop that was off yesterday after `site_at` collects
+  the site for yesterday's time, and once more after today's `site_at`.
+- Failed jobs of a daily plan `auto` retries in the next runs of the same day, up to 3 runs in all
+  (`MAX_TRIES`: the first one and two retries); the plan as a whole is not repeated.
+- `data/schedule.json` is `{"daily": "YYYY-MM-DD", "site": "YYYY-MM-DD", "retry": {plan: {"day", "keys",
+  "tries"}}}`: the day each plan has already gone out for, which of its jobs failed that day and how many
+  times they ran. A mark never moves back.
+- `hourly | daily | site`: one plan as a whole, then the render; `daily` and `site` are marked done for the
+  local day of the start (not the end: a run across midnight does not close the next day), and `auto`
+  does not repeat the plan that day, but does retry its failed jobs.
+- `one <key> [args…]`: one collector without the render; `args` are added to the job's arguments
   (`run.py one ga4 --days 400`).
-- `check` — что включено, каких настроек и файлов ключей не хватает, когда был последний снимок.
-  Файлы секретов не читаются, проверяется только их наличие. Код 0 — у включённого всё на месте. Папка
-  `data`, `out` или `secrets` из `[paths]` внутри репозитория, которую `.gitignore` не закрывает (не
-  `data`, `out`, `secrets` или `demo` в его корне и не их подпапка), — строка «внимание: paths.<key> =
-  <путь> — внутри репозитория, а .gitignore закрывает в его корне только data, out, secrets и demo: `git add .`
-  унесёт эту папку в коммит. Укажите папку вне репозитория или имя по умолчанию»; код выхода от неё не
-  меняется.
-- Итог каждого прогона — в `data/status.json`: `{key: {last_ok, last_error, last_error_at}}`; в лог —
-  строка `<время> <key>: ok | <ошибка>`. Ошибка — последняя непустая строка stderr сборщика без URL,
-  без значений `token=`, `key=`, `hash=` и без папок абсолютных путей (диск Windows, `\\сервер\…` и корни
-  POSIX, где лежат дома пользователей и временные файлы: `/home/…`, `/Users/…`, `/tmp/…`, `/var/…` и
-  подобные — список в `run._PATH_DIRS`): от пути остаётся имя файла, от пути без имени — `<путь>`. Не
-  длиннее 300 символов; сборщик не уложился в срок задания плюс 20 с — `timeout Ns`.
-- Нет обязательной настройки или файла ключей — сборщик не запускается, причина («в конфиге не задано:
-  …», «нет файлов в папке секретов: …») пишется в `status.json`.
-- Планы и `one` идут под одним замком `data/.run.lock`: занят — `auto` и планы пропускают ход (код 0),
-  `one` выходит с кодом 3. В файле замка — метка владельца «pid uuid»; прогон освежает замок перед каждым
-  заданием, а снимает его только владелец. Замок, который не освежался 2 ч, считается брошенным и
-  уводится переименованием: из двух прогонов, заметивших его одновременно, это удаётся одному. Прогон, у
-  которого замок перехватили (машина уснула посреди него), останавливается без отметки суточных планов и
-  без рендера — строка «остановка: замок перехватил другой прогон (…)», код 1. Вход в Telegram
-  (`collectors/tg_login.py`) и прямой запуск сборщика замок не берут.
-- Сборщики запускаются тем же интерпретатором, что и `run.py`: планировщик должен звать Python из
-  `.venv`. Окружение сборщика — окружение раннера плюс `Job.env` задания; окружение самого раннера не
-  меняется.
+- `check`: what is enabled, which settings and key files are missing, when the last snapshot was. Secret
+  files are not read, only checked to exist. Exit code 0: everything enabled has what it needs. A `data`,
+  `out` or `secrets` folder from `[paths]` inside the repository that `.gitignore` does not cover (not
+  `data`, `out`, `secrets` or `demo` at its root, and not a subfolder of them) gives the line "warning:
+  paths.<key> = <path> is inside the repository, and .gitignore covers only data, out, secrets and demo at
+  its root: `git add .` would put this folder into a commit. Use a folder outside the repository or the
+  default name"; it does not change the exit code.
+- The result of each run goes to `data/status.json`: `{key: {last_ok, last_error, last_error_at}}`; the log
+  gets the line `<time> <key>: ok | <error>`. The error is the last non-empty line of the collector's stderr
+  without URLs, without the values of `token=`, `key=`, `hash=` (they become `<hidden>`) and without the
+  folders of absolute paths (a Windows drive, `\\server\…` and the POSIX roots where home folders and
+  temporary files live: `/home/…`, `/Users/…`, `/tmp/…`, `/var/…` and the like; the list is
+  `run._PATH_DIRS`): of a path only the file name stays, and a path without a name becomes `<path>`. At most
+  300 characters; a collector that did not finish within the job's timeout plus 20 s gives `timeout Ns`.
+- If a required setting or key file is missing, the collector does not start, and the reason ("not set in
+  the config: …", "missing in the secrets folder: …") goes to `status.json`.
+- The plans and `one` run under one lock, `data/.run.lock`: if it is taken, `auto` and the plans skip their
+  turn (exit code 0), and `one` exits with code 3. The lock file holds the owner's mark "pid uuid"; a run
+  refreshes the lock before every job, and only the owner releases it. A lock not refreshed for 2 h counts
+  as abandoned and is taken away by renaming: of two runs that notice it at the same time, only one
+  succeeds. A run whose lock was taken over (the machine slept in the middle of it) stops without marking
+  the daily plans and without the render, with the line "stopped: another run took over the lock (…)" and
+  exit code 1. The Telegram sign-in (`collectors/tg_login.py`) and starting a collector directly do not
+  take the lock.
+- Collectors run with the same interpreter as `run.py`: the scheduler must call the Python from `.venv`.
+  A collector's environment is the runner's environment plus the job's `Job.env`; the runner's own
+  environment does not change.
+- Everything the runner prints is English, whatever the page language.
 
-## Рендер
+## Render
 
-`render.py` собирает `data.json` из блоков `socialdash/blocks/`. Блок берёт снимки через
-`ctx.latest(key)` / `ctx.snapshots(key)`, настройки — через `ctx.settings("<источник>")`.
-Каждый блок вызывается через `blocks.safe`: исключение превращается в плитку `{"error": …}`,
-остальная страница строится.
+`render.py` builds `data.json` from the blocks in `socialdash/blocks/`. A block takes snapshots through
+`ctx.latest(key)` / `ctx.snapshots(key)` and settings through `ctx.settings("<source>")`.
+Each block is called through `blocks.safe`: an exception turns into an `{"error": …}` tile, and the rest
+of the page is built.
 
-Блок площадки — модуль с четырьмя функциями:
+A platform block is a module with four functions:
 
-| Функция | Что возвращает |
+| Function | What it returns |
 |---|---|
-| `followers_daily(ctx)` | `{дата: подписчики}` на закрытие своих суток |
-| `card(ctx, daily)` | карточку: `blocks.card_base(...)` плюс свои поля |
-| `recent_posts(ctx)` | список постов или `blocks.no_posts()` |
-| `post_times(ctx)` | время публикаций (`None` — неизвестно) для графика выхода контента |
+| `followers_daily(ctx)` | `{date: followers}` at the close of each local day |
+| `card(ctx, daily)` | the card: `blocks.card_base(...)` plus its own fields |
+| `recent_posts(ctx)` | a list of posts or `blocks.no_posts()` |
+| `post_times(ctx)` | the times of publications (`None`: unknown) for the posting activity chart |
 
-Ключи `data.json`: `generated_at`, `today`, `ui` (`title`, `utc_offset_hours`, `windows`), `order`,
-`colors`, `cards`, `overview`, `charts`, `posts`, `site`, `apify`, `health`. В `order`, `cards`,
-`posts`, `colors` — только включённые площадки; в `order`, `cards` и `colors` за ними идут свои
-метрики (раздел «Своя метрика»). `site` и `apify` у выключенного источника — `null`,
-графика выключенной площадки в `charts` нет. Страница обязана это пережить: нет данных — раздел
-не рисуется.
+The keys of `data.json`: `generated_at`, `today`, `ui` (`title`, `utc_offset_hours`, `windows`,
+`language`, `strings`, `plurals`), `order`, `colors`, `cards`, `overview`, `charts`, `posts`, `site`,
+`apify`, `health`. `order`, `cards`, `posts` and `colors` hold only the enabled platforms; in `order`,
+`cards` and `colors` the custom metrics follow them (section "Custom metric"). `site` and `apify` of a
+disabled source are `null`, and `charts` has no chart of a disabled platform. The page must survive
+this: no data, no section.
 
-У каждой карточки площадки и своей метрики (не у плитки ошибки) есть `cadence` и `step_end` — их ставит
-`render.py` через `blocks.set_cadence`. `cadence` — план задания, которое собирает ряд аудитории карточки: у
-площадки — задание с ключом, равным её имени (тест сверяет, что оно есть у каждой), у метрики — её `plan`.
-Сейчас `hourly` — Telegram и профиль Instagram; `daily` — Threads, LinkedIn, YouTube, Хабр; метрика — по
-`plan`, по умолчанию `daily`.
+Every platform card and custom metric card (not an error tile) has `cadence` and `step_end`, which
+`render.py` sets with `blocks.set_cadence`. `cadence` is the plan of the job that collects the card's
+audience series: for a platform, the job whose key equals the platform name (a test checks that every
+platform has one); for a metric, its `plan`. Now `hourly` are Telegram and the Instagram profile; `daily`
+are Threads, LinkedIn, YouTube, Habr; a metric follows its `plan`, `daily` by default.
 
-- `"hourly"`: `today` и `yesterday` — прирост за сегодняшние и вчерашние свои сутки, `step_end` — `null`.
-- `"daily"`: снимок снимается раз в сутки (по умолчанию в 00:45), и разница закрытий соседних суток — рост
-  за прошлые сутки, а не за сегодняшние. Поэтому `today` и `yesterday` — два последних суточных шага ряда:
-  конец — сегодня, а пока сегодняшнего снимка нет — вчера; `today` = точка(конец) − точка(конец − 1),
-  `yesterday` = точка(конец − 1) − точка(конец − 2); нет любой из точек — `null`. `step_end` — дата конца
-  (`YYYY-MM-DD`), ряд устарел (нет ни сегодняшней, ни вчерашней точки) — `null`.
+- `"hourly"`: `today` and `yesterday` are the growth over today's and yesterday's local days; `step_end` is
+  `null`.
+- `"daily"`: the snapshot is taken once a day (at 00:45 by default), and the difference between the closes
+  of neighbouring days is the growth over the previous day, not today. So `today` and `yesterday` are the
+  two latest daily steps of the series: the end is today, or yesterday while there is no snapshot today;
+  `today` = point(end) − point(end − 1), `yesterday` = point(end − 1) − point(end − 2); if any of the points
+  is missing, `null`. `step_end` is the date of the end (`YYYY-MM-DD`); a stale series (neither today's nor
+  yesterday's point) gives `null`.
 
-Окна страницы перечислены в одном месте — `blocks.WINDOWS` (`"7"`, `"30"`, `"90"`). Любой словарь «по окнам»
-в `data.json` имеет ровно эти ключи; значение окна, для которого у источника нет данных, — `null` или пустой
-список. Дневные ряды для линий имеют длину `blocks.SPARK_DAYS` (самое длинное окно): страница режет ряд сама.
+The page windows are listed in one place, `blocks.WINDOWS` (`"7"`, `"30"`, `"90"`). Any dict "by window"
+in `data.json` has exactly these keys; the value of a window the source has no data for is `null` or an
+empty list. The daily series for the lines are `blocks.SPARK_DAYS` long (the longest window): the page
+cuts the series itself.
 
-**Окно без истории.** У многих источников API отдаёт только «сейчас» (подписчики почти везде, Хабр, своя
-метрика) или историю короче окна (Telegram, Instagram). Соглашение для всех блоков:
+**A window without history.** For many sources the API gives only "now" (followers nearly everywhere,
+Habr, custom metrics) or a history shorter than the window (Telegram, Instagram). The convention for every
+block:
 
-- окно, которое начинается раньше известной истории, получает `null` (на странице «—»), а не число за
-  меньший срок: сумма 30 дней под подписью «90 дней» была бы подменой;
-- сумма за окно — только когда известен каждый его день: пропуск внутри окна (дни без данных в ряду) тоже
-  даёт `null`, а не сумму известных дней — так у просмотров Threads (за окно и по неделям), просмотров
-  канала и репостов Telegram, просмотров и комментариев Хабра;
-- прирост за окно (`series.delta`) — ровно за w суток: конец — сегодня, а пока сегодняшнего снимка нет —
-  вчера (`series.delta_end`), начало — ровно на w суток раньше конца. Нет любой из двух точек — `null`:
-  ближайшая более ранняя точка не подставляется, иначе рост за 10 или 100 суток лёг бы под подпись «за 7
-  дней». Причину, если она не в короткой истории, называет `blocks.delta_gap`: «нет снимка за ДД.ММ» (на
-  первый день окна снимка нет — машина в тот день не собирала) или «последний снимок — ДД.ММ» (ряд устарел:
-  нет ни сегодняшней, ни вчерашней точки). «История короче окна» блоки считают от того же конца окон, а не
-  от сегодня;
-- причина и срок — подсказкой у метрики (`hint`) или заметкой карточки (`notes`): с какого дня копится
-  история и когда окно наполнится («история копится с ДД.ММ — окно длиннее», «история копится с ДД.ММ —
-  окно заполнится к ДД.ММ», «прирост будет через N дней», «нет данных за ДД.ММ и ещё N дн. — окно
-  заполнится к ДД.ММ», «Хабр не отдаёт прошлые дни — история копится с ДД.ММ, окно 90 дней заполнится к
-  ДД.ММ»);
-- изменение «к прошлому окну» — только когда известны оба окна целиком;
-- ничего не достраивается и не экстраполируется: пропуск в ряду — пропуск на линии;
-- если API отдаёт историю, сборщик берёт её на самое длинное окно и такое же прошлое (Threads — 182 суток
-  просмотров, YouTube — 186 суток Analytics, GA4 — окна 90 и прошлые 90, Instagram — 90 суток охвата).
-  GA4 кладёт в снимок `first_day` — первый день с данными ресурса. Окно, которое само начато раньше
-  `first_day`, получает `null` у всех плиток (подсказка «данные в GA4 с ДД.ММ — окно длиннее»), у
-  источников и у страниц; каждая часть проверяется по `end` своего снимка (часть из прошлого снимка, не
-  старше 48 ч, считана по окну на сутки раньше). Дни дневного ряда раньше `first_day` — `null` (пропуск на
-  линии), хотя сборщик кладёт в них нули. Окно полное, а прошлое начато раньше `first_day` — прошлое
-  считается неполным, и изменения к нему нет. Нет `first_day` или он `null` — проверки нет, всё как в
-  снимке;
-- счёт, который копится своими снимками, тоже не выдаётся за полное окно: сторис Instagram за окно, начатое
-  раньше, чем сторис известны, — `null` с подсказкой «считаются с ДД.ММ — окно длиннее, за N дней будут
-  ДД.ММ»; выход контента Instagram по неделям, когда список публикаций обрезан (в снимке ровно
-  `MEDIA_LIMIT` = 50, копия порога сборщика, тест сверяет), — `null` в неделе самой старой публикации и
-  раньше (`instagram.posts_since`), как у LinkedIn до начала сплошной истории постов;
-- два разных числа на одной карточке подписаны по-разному: у YouTube изменение подписчиков вверху — по
-  своим снимкам до сегодня, а «подписки − отписки (Analytics)» в «за период» — по YouTube Analytics до
-  `data_through`, с подсказкой «данные по ДД.ММ».
+- a window that starts before the known history gets `null` (on the page, "—"), not a number for a shorter
+  span: a 30-day sum under a "90 days" label would be a substitution;
+- a sum over a window only when every day of it is known: a gap inside the window (days without data in
+  the series) also gives `null`, not the sum of the known days. This is how Threads views (over a window
+  and by week), Telegram channel views and forwards, and Habr views and comments work;
+- growth over a window (`series.delta`) covers exactly w days: the end is today, or yesterday while there
+  is no snapshot today (`series.delta_end`), and the start is exactly w days before the end. If either of
+  the two points is missing, `null`: the nearest earlier point is not used, or growth over 10 or 100 days
+  would sit under a "7 days" label. If the reason is not a short history, `blocks.delta_gap` names it:
+  "no snapshot on {day}" (there is no snapshot on the first day of the window: the machine did not collect
+  that day) or "last snapshot: {day}" (the series is stale: neither today's nor yesterday's point). The
+  blocks count "history shorter than the window" from the same end of the windows, not from today;
+- the reason and the date go into a hint next to the metric (`hint`) or a card note (`notes`): the day the
+  history starts and when the window fills up ("history starts {day}, the window is longer", "history
+  starts {day}, the window fills up on {day}", "growth appears in N days", "no data for {day} and N more
+  days, the window fills up on {day}", "Habr does not provide past days: history starts {day}, the 90-day
+  window fills up on {day}");
+- a change "vs the previous window" only when both windows are known in full;
+- nothing is filled in or extrapolated: a gap in the series is a gap on the line;
+- if the API gives a history, the collector takes it for the longest window and the same span before it
+  (Threads: 182 days of views; YouTube: 186 days of Analytics; GA4: the 90-day window and the previous 90;
+  Instagram: 90 days of reach). GA4 puts `first_day` into the snapshot: the first day the property has
+  data. A window that itself starts before `first_day` gets `null` in every tile (with the hint "GA4 data
+  starts {day}, the window is longer"), in the traffic sources and in the pages; each part is checked
+  against the `end` of its own snapshot (a part from the previous snapshot, at most 48 h old, is counted
+  for the window a day earlier). Days of the daily series before `first_day` are `null` (gaps on the line),
+  though the collector writes zeros into them. If the window is complete but the previous one starts before
+  `first_day`, the previous window counts as incomplete, and there is no change against it. Without
+  `first_day`, or with `null` in it, there is no check, and everything is as in the snapshot;
+- a count that builds up from the dashboard's own snapshots is not passed off as a full window either:
+  Instagram stories over a window that starts before stories are known are `null` with the hint "counted
+  since {day}, the window is longer; the N-day window fills up on {day}"; Instagram posting activity by
+  week, when the list of publications is cut (the snapshot has exactly `MEDIA_LIMIT` = 50, a copy of the
+  collector's limit, a test compares them), is `null` in the week of the oldest publication and before it
+  (`instagram.posts_since`), like LinkedIn before its continuous post history starts;
+- two different numbers on one card have different labels: on YouTube, the change in subscribers at the
+  top follows the dashboard's own snapshots up to today, while "subscribers gained − lost (Analytics)" in
+  the period block follows YouTube Analytics up to `data_through`, with the hint "data through {day}".
 
-Часть, которой нет в последнем снимке (сбой одной части в суточном прогоне), блок берёт из более раннего
-снимка не старше 48 ч (`blocks.latest_part`); старше — часть неизвестна.
+A part missing from the latest snapshot (one part failed in a daily run) the block takes from an earlier
+snapshot at most 48 h old (`blocks.latest_part`); an older one leaves the part unknown.
 
-`out/health.json` = `{generated_at, sources: [строка на задание]}`; строка —
+`out/health.json` = `{generated_at, sources: [a row per job]}`; a row is
 `{key, title, captured_at, age_h, threshold_h, status: ok|stale|missing, last_error,
-token_days_left, partial}`. Строка — на каждое задание включённых источников и своих метрик; порог
-`threshold_h` — `stale_h` задания, у всех сейчас 26 ч (и у почасовых: один пропущенный прогон не красит
-строку). `status` — только по возрасту последнего снимка; `last_error` — из `data/status.json`;
-`partial` — `errors` последнего снимка (текст части — до 120 символов); `token_days_left` — у Threads и
-Instagram: календарных своих суток до срока токена (`TOKEN_EXPIRY` в `socialdash/blocks/health.py`). Сроков у
-токена бывает несколько — берётся самый ранний: у Instagram это `expires_at` (сам токен, у
-пользовательского около 60 суток; `null` — бессрочный, как у токена страницы) и `data_access_expires_at`
-(доступ к данным, около 90 суток). Если блок здоровья упал, `health.json` не переписывается: по старому
-`generated_at` видно, что рендер встал.
+token_days_left, partial}`. There is a row for every job of the enabled sources and custom metrics; the
+threshold `threshold_h` is the job's `stale_h`, now 26 h for all (hourly ones too: one missed run does not
+turn the row stale). `status` follows only the age of the last snapshot; `last_error` comes from
+`data/status.json`; `partial` is the `errors` of the last snapshot (a part's text up to 120 characters);
+`token_days_left`, for Threads and Instagram, is the number of local calendar days until the token
+expires (`TOKEN_EXPIRY` in `socialdash/blocks/health.py`). A token can have several expiry dates, and the
+earliest one counts: for Instagram they are `expires_at` (the token itself, about 60 days for a user
+token; `null` means no expiry, as with a Page token) and `data_access_expires_at` (data access, about 90
+days). `title` is the job title in the page language, and a custom metric's own title as is
+(`jobs.page_title`); `status` and the other fields are never translated. If the health block fails, `health.json` is not rewritten: the old `generated_at`
+shows that the render has stopped.
 
-## Своя метрика
+## Custom metric
 
-Число из любого своего сервиса без кода: подписчики рассылки, участники чата, звёзды репозитория,
-выручка. Каждая таблица `[[metrics]]` конфига — одна метрика (образец с пояснениями —
-`config.example.toml`): `key`, `title` и ровно одно из двух — `url` (GET, ответ JSON, число по `path`
-через точку; ключ — в заголовке `header`, его значение — файл `secret` в папке секретов) или
-`command` (список аргументов; команда печатает число, идёт без shell из папки конфига).
-`socialdash/config.py` проверяет таблицу целиком; адрес — только `https://`, `http://` — лишь для
-`localhost` и `127.0.0.1`.
+A number from any service of yours, no code needed: newsletter subscribers, chat members, repository
+stars, revenue. Each `[[metrics]]` table of the config is one metric (an example with comments is in
+`config.example.toml`): `key`, `title` and exactly one of two: `url` (GET, the answer is JSON, the number
+at a dot-separated `path`; the key goes in the `header` header, and its value is the file `secret` in the
+secrets folder) or `command` (a list of arguments; the command prints the number and runs without a shell
+from the config's folder). `socialdash/config.py` checks the whole table; the address is `https://` only,
+`http://` only for `localhost` and `127.0.0.1`.
 
-- **Задание** — динамическое, его нет в `JOBS`: `jobs.enabled(config)` и `jobs.find(config, key)` отдают
-  статические задания и задания метрик вместе. Ключ — `metric-<key>`, план — `plan` таблицы
-  (`daily` по умолчанию или `hourly`), срок 60 с, подпись строки здоровья — `title`, порог — 26 ч.
-  `python run.py one metric-<key>` и `check` работают с ним как с любым другим.
-- **Сборщик** `collectors/metric.py` — только стандартная библиотека (`urllib`, `subprocess`): метрика
-  работает без `requests`. Снимок — `data/metric-<key>.jsonl`, `data = {"value": число}`. Ответ — не
-  больше 1 МиБ и 30 с; перенаправление с заголовком-ключом — только на тот же хост. В ошибку идут тип,
-  HTTP-код или код выхода команды — ни URL (в нём может лежать ключ), ни тела ответа, ни stderr команды.
-  Команда в Windows идёт без окна консоли.
-- **Адрес** раннер передаёт сборщику не аргументом, а переменной окружения `SOCIALDASH_METRIC_URL`
-  (`jobs.METRIC_URL_ENV`, поле `Job.env`) с флагом `--url-from-env`: командную строку процесса (`ps`,
-  `/proc/<pid>/cmdline`) видит любой пользователь машины, а окружение — только владелец процесса. Проверка
-  адреса та же, что у `--url`; в журнал прогона, `status.json` и `repr` задания адрес не попадает. Флаг
-  `--url` оставлен для ручного запуска сборщика.
-- **Карточка** — `socialdash/blocks/metrics.py` (не `metric.py`: подмодуль с таким именем затёр бы
-  функцию `blocks.metric`). Идентификатор — `"m_" + key`; в `order`, `colors` и `cards` метрики идут после
-  площадок, в порядке конфига. Карточка — `blocks.card_base(title, "", daily, today)`, где `daily` —
-  значение на закрытие своих суток, плюс `kind: "metric"`, `audience_label` (`label` или «значение»),
-  `link` (или `null`), `period {окно: [прирост]}` и `captured_at`. Цвет — `color` или запасная палитра по
-  номеру метрики. В `posts`, `overview` и `charts` метрик нет: с подписчиками их не складывают.
-- **Окна.** Сервис отдаёт только «сейчас», истории в нём нет: ряд копится своими снимками с первого
-  прогона. Прирост за окно — `null`, пока история его не покрыла (за 7 дней — через 7 суток после
-  подключения, за 90 — через 90), а заметка карточки говорит, с какого дня идут снимки. Нет снимка на
-  первый день окна или ряд устарел — тоже `null`, причина — в подсказке у прироста (`blocks.delta_gap`:
-  «нет снимка за ДД.ММ» / «последний снимок — ДД.ММ»). Ничего не достраивается.
+- **The job** is dynamic and is not in `JOBS`: `jobs.enabled(config)` and `jobs.find(config, key)` return
+  the static jobs and the metric jobs together. The key is `metric-<key>`, the plan is the table's `plan`
+  (`daily` by default, or `hourly`), the timeout 60 s, the health row title is `title`, the threshold 26 h.
+  `python run.py one metric-<key>` and `check` work with it like with any other job.
+- **The collector** `collectors/metric.py` uses only the standard library (`urllib`, `subprocess`): the
+  metric works without `requests`. The snapshot is `data/metric-<key>.jsonl`, `data = {"value": number}`.
+  The answer is at most 1 MiB and 30 s; a redirect with the key header only to the same host. An error
+  holds the type and the HTTP code or the command's exit code: not the URL (it may hold the key), not the
+  answer body, not the command's stderr. On Windows the command runs without a console window.
+- **The address** the runner passes to the collector not as an argument but in the environment variable
+  `SOCIALDASH_METRIC_URL` (`jobs.METRIC_URL_ENV`, the `Job.env` field) with the `--url-from-env` flag: any
+  user of the machine sees a process's command line (`ps`, `/proc/<pid>/cmdline`), but only the process
+  owner sees its environment. The address is checked as with `--url`; it never gets into the run log,
+  `status.json` or the job's `repr`. The `--url` flag stays for running the collector by hand.
+- **The card** is `socialdash/blocks/metrics.py` (not `metric.py`: a submodule with that name would
+  overwrite the function `blocks.metric`). The id is `"m_" + key`; in `order`, `colors` and `cards` the
+  metrics come after the platforms, in config order. The card is `blocks.card_base(title, "", daily,
+  today)`, where `daily` is the value at the close of each local day, plus `kind: "metric"`,
+  `audience_label` (`label`, or "value" in the page language), `link` (or `null`), `period {window:
+  [growth]}` and `captured_at`. The color is `color`, or a fallback palette by the metric's number. A
+  metric is not in `posts`, `overview` or `charts`: it is never added to followers.
+- **Windows.** The service gives only "now" and has no history: the series builds up from the dashboard's
+  own snapshots from the first run. Growth over a window is `null` until the history covers it (7 days
+  after connecting for the 7-day window, 90 for the 90-day one), and the card note says the day the
+  snapshots start. No snapshot on the first day of the window, or a stale series, also gives `null`, with
+  the reason in the hint next to the growth (`blocks.delta_gap`: "no snapshot on {day}" / "last snapshot:
+  {day}"). Nothing is filled in.
 
-## Страница
+## Page
 
-`web/` — плоская папка; рендер копирует её в `out/` (файл переписывается, только если изменился).
-`app.js` читает `data.json` и рисует разделы; каждый раздел — в своём `try`, сбой одного не роняет
-остальные. Чужой текст (посты, заголовки, имена страниц сайта) попадает в DOM только через
-`textContent`, ссылки — только `https`, цвет из данных проверяется регулярным выражением. Внешних
-запросов страница не делает: ни шрифтов, ни CDN. В `index.html` — `noindex` и `no-referrer`.
+`web/` is a flat folder; the render copies it to `out/` (a file is rewritten only if it changed).
+`app.js` reads `data.json` and draws the sections; each section is in its own `try`, so one failure does
+not bring the others down. Other people's text (posts, titles, site page names) reaches the DOM only
+through `textContent`, links only as `https`, and a color from the data is checked with a regular
+expression. The page makes no external requests: no fonts, no CDN. `index.html` has `noindex` and
+`no-referrer`.
 
-- **Только по HTTP.** `data.json` читается через `fetch` один раз при открытии (`cache: "no-store"`).
-  Страницу, открытую как файл (`file://`), браузер не пускает к `data.json`; страница тогда пишет «Не
-  удалось загрузить data.json: … — страницу нужно открыть через HTTP-сервер …». Свежие данные — перезагрузкой.
-- **Состояние** — в `localStorage`, ключ `social-dashboard:v1`: `{period, followersMode, hidden,
-  cardModes}` — выбранное окно, режим общего графика подписчиков, скрытые фильтром карточки и выбор
-  «подписчики | просмотры» по карточкам. Хранилище недоступно или испорчено — значения по умолчанию;
-  сохранённого окна нет в `ui.windows` — первое окно.
-- **Из `data.ui`** — заголовок (и `<title>`), пояс для подписей времени и кнопки периода.
-- **Скрытие разделов.** `site` или `apify` равны `null` — раздел «Сайт» или «Лимит Apify» скрыт вместе с
-  заголовком; плитка ошибки или мусор — раздел виден с «нет данных». Если в `order` нет ни одной площадки
-  (одни свои метрики или ничего), скрыты сводка, «Подписчики, день ко дню», «Графики площадок» и
-  «Последние посты». Включён один сайт (ни площадок, ни своих метрик) — ряд карточек скрыт без просьбы;
-  просьба «ни одной площадки и своей метрики: включите источник в config.toml» — только когда не включено
-  ничего, сайт тоже. Графика выключенной площадки нет, `null` в окне — «—».
-- **Строка двух последних шагов** под числом карточки — по `cadence` (раздел «Рендер»; поля нет — как у
-  `hourly`). У почасового источника (Telegram, Instagram, своя метрика с `plan = "hourly"`) — «вчера +N
-  сегодня +N»: прирост за свои вчерашние и сегодняшние сутки. У суточного (Threads, LinkedIn, YouTube, Хабр,
-  своя метрика с планом `daily` по умолчанию) на тех же местах — «сутками раньше» и «за сутки», а подсказка
-  наведения: «источник собирается раз в сутки: «за сутки» — разница двух последних суточных снимков
-  (последний — ДД.ММ), «сутками раньше» — такая же разница на сутки раньше»; `step_end` = `null` — без даты.
-  Режим «просмотры» эту строку не берёт: там два последних дня ряда просмотров со своими датами.
-- **«· ряд с ДД.ММ»** рядом с «—» прироста карточки — только когда начало ряда видно в его линии (`spark`):
-  перед первой точкой окна есть дни ряда, и ни в одном нет числа. При пропуске на первом дне окна, у
-  устаревшего ряда и в окне 90 у ряда, первая точка которого — первый день линии, подписи нет: причину
-  называет подсказка блока под «за период» или заметка карточки.
-- **Выход контента.** Плитка «Выход контента · N последних недель» складывает площадку, только если известна
-  каждая из N недель; иначе у площадки «—» и сколько недель известно («Instagram — (8 из 13 нед.)»; ни
-  одной — просто «—»). Итог — по площадкам, известным за все недели, ниже строка «без: …». Сторис Instagram
-  — так же. На графике неделя с `null` — без сегмента площадки, в подсказке «—».
-- **Идущая неделя.** На недельных графиках (Threads по неделям, «Выход контента по неделям») неделя
-  сегодняшнего дня ещё идёт: столбик бледный, с пунктирной обводкой, в подсказке наведения «(идёт, день N
-  из 7)», в подписи графика «WNN ещё идёт — бледный столбик, сумма за N дней из 7».
-- **Сайт: окно раньше данных GA4.** Если у всех плиток окна нет числа и подсказка у всех одна (так блок
-  помечает окно, начатое раньше `first_day`), плитки — «—», а подсказка («данные в GA4 с ДД.ММ — окно
-  длиннее») — одной строкой под ними. Она же — причина пустых списков окна: «Откуда пришли — нет данных:
-  данные в GA4 с ДД.ММ — окно длиннее». Дни ряда до `first_day` — пропуск на линии, подпись графика —
-  «(данные за N из 90 дней)». Окно без единого числа и без подсказки — «нет данных: итогов за N дней нет в
-  снимках».
-- **Здоровье.** Раздел пересчитывается раз в 30 с: строка «в норме» становится «устарело», если страница
-  пролежала открытой дольше порога. «Обновлено N назад» в шапке оранжевеет, когда `data.json` старше 2 ч —
-  рендер раз в час, значит, расписание встало. Срок токена — «токен: N дн.», «токен истекает сегодня» или
-  «токен истёк».
-- Окно 90 на дневных графиках (общий график подписчиков в режиме прироста, «пришли и ушли» Telegram)
-  складывается по 7 дней: 90 столбиков на экране телефона не прочесть. Это сумма известных дней, без
-  сглаживания; если известны не все дни семидневки, подсказка наведения говорит, за сколько: «(5 из 7
-  дн.)» у графика подписчиков, «(данные за 5 из 7 дней)» у «пришли и ушли».
+- **Only over HTTP.** `data.json` is read with `fetch` once, when the page opens (`cache: "no-store"`). The
+  browser does not let a page opened as a file (`file://`) read `data.json`; the page then says "Could not
+  load data.json: … — open the page through an HTTP server …". This message is always English: before
+  `data.json` the page has no catalog. Fresh data comes with a reload.
+- **State** is in `localStorage`, key `social-dashboard:v1`: `{period, followersMode, hidden,
+  cardModes}`: the chosen window, the mode of the shared followers chart, the cards hidden by the filter,
+  and the "followers | views" choice per card. If the storage is unavailable or broken, the defaults apply;
+  a saved window missing from `ui.windows` gives the first window.
+- **From `data.ui`**: the title (and `<title>`), the time zone for time labels, the period buttons, and the
+  page language with its catalog (`ui.language`, `ui.strings`, `ui.plurals`; section "Page language").
+- **Hiding sections.** If `site` or `apify` is `null`, the "Site" or "Apify limit" section is hidden along
+  with its heading; an error tile or junk keeps the section visible with "no data". If `order` has no
+  platform at all (only custom metrics, or nothing), the summary, "Followers, day by day", "Platform
+  charts" and "Latest posts" are hidden. With only the site enabled (no platforms, no custom metrics), the
+  card row is hidden without a prompt; the prompt "no platforms or custom metrics: enable a source in
+  config.toml" shows only when nothing is enabled, not even the site. A disabled platform has no chart, and
+  `null` in a window shows as "—".
+- **The card toggle** is "followers | views"; Telegram and YouTube have "subscribers | views". LinkedIn
+  has no views and no toggle.
+- **The row of the two latest steps** under the card's number follows `cadence` (section "Render"; with
+  no field, as for `hourly`). An hourly source (Telegram, Instagram, a custom metric with
+  `plan = "hourly"`) shows "yesterday +N today +N": the growth over your local yesterday and today. A daily
+  one (Threads, LinkedIn, YouTube, Habr, a custom metric with the default `daily` plan) shows "day before"
+  and "last day" in the same places, with the hover hint "this source is collected once a day: "last day"
+  is the difference between the two latest daily snapshots (latest: {day}), "day before" is the same
+  difference a day earlier"; with `step_end` = `null`, without the date. The "views" mode does not use this
+  row: it shows the two latest days of the views series with their own dates.
+- **"· data since {day}"** next to the "—" of a card's growth shows only when the start of the series is
+  visible in its line (`spark`): there are series days before the window's first point, and none of them
+  has a number. With a gap on the window's first day, with a stale series, and in the 90-day window of a
+  series whose first point is the first day of the line, there is no label: the block's hint under the
+  period block or a card note names the reason.
+- **Posting activity.** The tile "Posting activity · last N weeks" adds up a platform only if each of the N
+  weeks is known; otherwise the platform shows "—" and how many weeks are known ("Instagram — (8 of 13
+  weeks)"; none known is just "—"). The total covers the platforms known for all weeks, with an "excluding
+  …" line below. Instagram stories work the same way. On the chart, a week with `null` has no segment for
+  that platform, and the tooltip shows "—".
+- **The running week.** On weekly charts (Threads by week, "Posting activity by week"), the week of today
+  is still running: its bar is pale with a dashed outline, the hover hint says "(in progress, day N of 7)",
+  and the chart caption says "WNN in progress: pale bar, total for N days of 7".
+- **Site: a window before the GA4 data.** If no tile of a window has a number and all tiles have the same
+  hint (this is how the block marks a window that starts before `first_day`), the tiles show "—" and the
+  hint ("GA4 data starts {day}, the window is longer") goes in one line under them. It is also the reason
+  for the empty lists of the window: "Traffic sources" shows "no data: GA4 data starts {day}, the window is
+  longer". Days of the series before `first_day` are gaps on the line, and the chart caption says "(data
+  for N of 90 days)". A window without a single number and without a hint shows "no data: no totals for
+  the last N days in the snapshots".
+- **Source health.** The section is recounted every 30 s: an "ok" row turns "stale" if the page stays open
+  longer than the threshold. "Updated … ago" in the header turns orange when `data.json` is older than 2 h:
+  the render runs once an hour, so the schedule has stopped. The token expiry shows as "token: N days",
+  "token expires today" or "token expired".
+- The 90-day window on daily charts (the shared followers chart in growth mode, Telegram "joined and
+  left") is summed by 7 days: 90 bars cannot be read on a phone screen. It is the sum of the known days,
+  without smoothing; if not all days of a 7-day span are known, the hover hint says how many: "(5 of 7
+  days)" on the followers chart, "(data for 5 of 7 days)" on "joined and left".
 
-## Демо
+## Page language
 
-`scripts/demo.py [--days N] [--out ПАПКА]` без сети и без ключей создаёт выдуманную историю всех источников
-и одной своей метрики в `<папка>/data` и страницу в `<папка>/out` (по умолчанию `demo/` в корне, она в
-`.gitignore`). В конце демо печатает, как открыть страницу:
-`<Python> -m http.server -d demo/out 8765 --bind 127.0.0.1`, где Python — из `.venv`, если он есть, иначе
-`python3` (в Windows — `py -3`).
+The page language is the top-level `language` setting of `config.toml`: `en` by default, or a file in
+`locales/` (`ru` comes with the project). Only page texts follow it. Diagnostics stay English in every
+language: collector errors, `run.py` and `render.py` output, config errors, `jobs.blocker`, the scripts,
+the hook and the scanner. People search for these texts and paste them.
 
-## Тесты
+- **The catalog** is one file per language, `locales/<code>.json`, shared by Python and the page:
+  `{"language": "<code>", "name": "<the language's own name>", "strings": {"<English template>":
+  "<translation>"}, "plurals": {"<English singular template>": ["<form>", …]}}`. The key is the English
+  text itself, a template with named `{placeholders}`. `<code>` is a language code: two or three lowercase
+  letters, optionally with a region (`pt-BR`). `i18n.languages()` lists `en` and the files in `locales/`;
+  `language` with another value is a config error that names the available ones.
+- **Python:** `socialdash/i18n.py`, standard library only. `render.render()` calls
+  `i18n.set_language(config.language)` before it builds the page; like `timeutil.set_utc_offset`, the
+  language is process state. `t("no snapshot on {day}", day=...)` gives the translation of a template; `tn(n, "{n} day", "{n} days")` the plural form
+  for `n`, with the singular as the key; `N_("...")` marks a module-level label that goes through `t()`
+  where the data is built. `number`, `day_short`, `day_full`, `join_and` and `day_list` write numbers,
+  dates and lists in the page language: English "17,081", "14 Dec", "14 Dec 2026", "7, 30 and 90 days";
+  Russian "17 081", "14.12", "14.12.2026", with "and" and "days" from the catalog.
+- **Fallbacks.** A missing translation, or one that does not fit its values, gives the English template.
+  A broken or missing catalog does not take the page down: `set_language` keeps the page in English and
+  prints "i18n: <reason>; the page stays in English" to stderr. `load_catalog` checks the shape, the
+  number of plural forms and the placeholders of every translation.
+- **Plurals and formats.** `PLURAL_RULES` gives each language the number of plural forms and the rule that
+  picks one (English: one, other; Russian: one, few, many). `FORMATS` gives the short day, the day with
+  the year, the thousands separator and the decimal mark. A language without an entry in them uses the
+  English rule and formats; a language that needs its own gets an entry in both `socialdash/i18n.py` and
+  `web/app.js`.
+- **data.json.** `ui.language` is the language actually set, and `ui.strings` and `ui.plurals` are the
+  catalog's parts (empty for English). The default title "My dashboard" is page text and is translated; a
+  `title` from the config is the person's own and is shown as is.
+- **The page.** `web/app.js` has `t(key, vars)` and `tn(n, one, other, vars)` with the same keys and the
+  same fallbacks, over `data.ui.strings` and `data.ui.plurals`; `{n}` in `tn` is the number in the page
+  format. Numbers, dates, the minus sign and the percent sign follow the language: English "17,081",
+  "0.034", "14 Dec", "14 Dec 20:12", "-6%"; Russian "17 081", "0,034", "14.12", "−6 %". `index.html` is
+  English; once `data.json` arrives, `app.js` sets `<html lang>` and the static texts and `aria-label`s
+  by id. Before that, the page is English.
+- **Keys are literals at the call site**: no f-strings, no variables, no sentences glued from translated
+  pieces, because word order differs between languages. `tests/test_i18n.py` collects the keys of `t`, `tn`
+  and `N_` from `socialdash/`, `render.py` and `web/*.js`, and checks that `locales/ru.json` has every key,
+  no unused ones and the same placeholders. Values that logic depends on (statuses, keys, data fields) are
+  never translated.
+
+## Demo
+
+`scripts/demo.py [--days N] [--out FOLDER] [--language CODE]`, with no network and no keys, creates an
+invented history of every source and one custom metric in `<folder>/data` and the page in `<folder>/out`
+(by default `demo/` at the root; it is in `.gitignore`). `--language` sets the page language (`en` or a
+file in `locales/`); the invented content stays English. At the end the demo prints how to open the page:
+`<Python> -m http.server -d demo/out 8765 --bind 127.0.0.1`, where Python is the one from `.venv` if it
+exists, otherwise `python3` (on Windows, `py -3`).
+
+## Tests
 
 ```bash
-python -m pip install -r requirements-dev.txt     # pytest и cryptography (ею тесты проверяют подпись JWT GA4)
+python -m pip install -r requirements-dev.txt     # pytest and cryptography (the tests check the GA4 JWT signature with it)
 python -m pytest -q -W error -p no:cacheprovider tests
-python scripts/secret_scan.py                     # --staged — индекс, --history — вся история git
-git config core.hooksPath .githooks               # один раз в клоне: сканер перед каждым коммитом
+python scripts/secret_scan.py                     # --staged: the index, --history: the whole git history
+git config core.hooksPath .githooks               # once per clone: the scanner before every commit
 ```
 
-Тесты страницы исполняют `web/app.js` в node; без node они пропускаются. CI (`.github/workflows/ci.yml`)
-гоняет сканер и тесты на Linux с Python 3.11 и 3.13 и на Windows с 3.12, с node; `requests` и `telethon`
-туда намеренно не ставятся — модули обязаны грузиться без них. Фикстуры — выдуманные данные в формате
-настоящих ответов API: в репозитории нет ни чужих, ни своих живых цифр.
+The page tests run `web/app.js` in node; without node they are skipped. CI (`.github/workflows/ci.yml`)
+runs the scanner and the tests on Linux with Python 3.11 and 3.13, and on Windows with 3.12, with node;
+`requests` and `telethon` are deliberately not installed there: the modules must load without them.
+Fixtures are invented data in the format of real API answers: the repository holds no live numbers, the
+author's or anyone else's.
 
-Сканер секретов: код выхода 0 — чисто, 1 — находки (файл, тип, первые 12 символов), 2 — сканер не
-отработал (неизвестный флаг, git не ответил). Файлы-ключи из `SECRET_FILES` (сессия Telegram, шаги её входа,
-JSON клиента Google) — находка по одному имени. Хук `.githooks/pre-commit` проверяет индекс
-(`secret_scan.py --staged` — ровно то, что уйдёт в коммит) и останавливает коммит и при находке, и при сбое
-сканера; Python 3.11+ он ищет под именами `python`, `python3`, `py -3`. В Linux и macOS git запускает хук,
-только если у файла бит исполнения: в индексе у него должен быть режим 100755 (тест сверяет в клоне git).
-Git для Windows добавляет новые файлы с режимом 100644 — тогда
-`git update-index --chmod=+x .githooks/pre-commit`. Шаг CI проверяет рабочее дерево, индекс и всю историю.
+`tests/test_i18n.py` checks the page language: the catalog against the code, the fallbacks, plurals,
+numbers and dates in both languages, and that no Cyrillic sits outside its allowlist (`locales/ru.json`,
+`README.ru.md` and the tests of the Russian page).
+
+The secret scanner: exit code 0 means clean, 1 hits (file, type, the first 12 characters), 2 the scanner
+did not work (an unknown flag, git did not answer). Key files from `SECRET_FILES` (the Telegram session,
+the steps of its sign-in, the Google client JSON) are a hit by their name alone. The hook
+`.githooks/pre-commit` checks the index (`secret_scan.py --staged`: exactly what goes into the commit) and
+stops the commit both on a hit and on a scanner failure; it looks for Python 3.11+ under the names
+`python`, `python3`, `py -3`. On Linux and macOS git runs the hook only if the file has the executable
+bit: in the index it must have mode 100755 (a test checks this in a git clone). Git for Windows adds new
+files with mode 100644; then run `git update-index --chmod=+x .githooks/pre-commit`. The CI step checks the
+working tree, the index and the whole history.

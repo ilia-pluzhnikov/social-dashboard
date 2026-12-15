@@ -1,65 +1,64 @@
 # Threads
 
-> **Состояние.** Сбор подписчиков, просмотров и реакций перенесён из работающего личного дашборда
-> автора, но в этом репозитории на живом токене не запускался. **Новые и вживую не проверены:** сбор
-> постов (`collectors/threads_posts.py`), автоматическое продление токена и окно 90 дней (ряд просмотров
-> за 182 суток кусками по 90 суток, суммы за 90 суток). Всё проверено только тестами на выдуманных
-> ответах по документации Meta.
+> **Status.** Collecting followers, views and reactions comes from the author's working personal
+> dashboard, but in this repository it has not been run with a live token. **New and not tested live:**
+> collecting posts (`collectors/threads_posts.py`), automatic token renewal and the 90-day window (the
+> views series over 182 days in pieces of 90 days, sums over 90 days). All of it is covered only by tests
+> with invented answers based on Meta's documentation.
 
-Команды ниже — для macOS и Linux, из корня репозитория. В Windows вместо `.venv/bin/python` пишите `.venv\Scripts\python.exe`, остальное в команде то же. У команд `curl` в шагах 6 и 7 для Windows свой вариант.
+The commands below are for macOS and Linux, from the repository root. On Windows, write `.venv\Scripts\python.exe` instead of `.venv/bin/python`; the rest of the command stays the same. The `curl` commands in steps 6 and 7 have their own Windows variant.
 
-## Что появится на странице
+## What appears on the page
 
-Карточка «Threads»:
+A "Threads" card:
 
-- подписчики и их прирост за 7, 30 и 90 дней;
-- режим «просмотры» (по умолчанию): просмотры за окно, изменение к прошлому такому же окну и линия по дням;
-- «за период»: прирост, просмотры, реакции (лайки, ответы, репосты, цитаты), клики по ссылкам;
-- 🔥 серия дней с постами и «дней без поста»;
-- последние посты с просмотрами, взаимодействиями и «на 1000 просмотров».
+- followers and their growth over 7, 30 and 90 days;
+- the "views" mode (the default): views over the window, the change vs the same previous window and a
+  line by day;
+- the period block: growth, views, reactions (likes, replies, reposts, quotes), link clicks;
+- the 🔥 streak of days with posts and "days without a post";
+- the latest posts with views, interactions and "per 1,000 views".
 
-В «Графиках площадок» — «Threads: просмотры по неделям» и «Постов в неделю» за 13 недель; посты Threads
-входят в «Выход контента по неделям». Просмотры — метрика `views` Threads API: Meta называет её
-«просмотры профиля», но это просмотры всех публикаций.
+Under "Platform charts": "Threads: views by week" and "Posts per week" over 13 weeks; Threads posts count
+towards "Posting activity by week". Views are the `views` metric of the Threads API: Meta calls it
+"profile views", but these are views of all your posts.
 
-## Что нужно
+## What you need
 
-- Аккаунт Threads.
-- Аккаунт разработчика Meta (developers.facebook.com) и своё приложение с вариантом использования
-  «Access the Threads API».
-- Права приложения `threads_basic` и `threads_manage_insights`.
+- A Threads account.
+- A Meta developer account (developers.facebook.com) and your own app with the "Access the Threads API"
+  use case.
+- The app permissions `threads_basic` and `threads_manage_insights`.
 
-Без `threads_manage_insights` задание `threads` падает целиком, а `threads-posts` собирает посты без
-метрик (запись `insights` в здоровье).
+Without `threads_manage_insights` the `threads` job fails entirely, and `threads-posts` collects posts
+without metrics (an `insights` entry in health).
 
-## Ключи по шагам
+## Keys step by step
 
-Шаги описаны по документации Meta на момент переноса; **названия пунктов меню и адреса могли
-измениться**. Секрет приложения и токены вводите в своём терминале и в своём редакторе, а не в чате
-с агентом.
+The steps follow Meta's documentation at the time of writing; **menu names and addresses may have
+changed**. Enter the app secret and the tokens in your own terminal and your own editor, not in a chat
+with an agent.
 
-1. developers.facebook.com → Apps → создайте приложение с вариантом использования «Access the Threads
-   API». У приложения будут отдельные **Threads app ID** и **Threads app secret** — нужны они, а не
-   идентификаторы Facebook.
-2. В настройках варианта использования добавьте права `threads_basic` и `threads_manage_insights`.
-3. App roles → Roles → Add People → Threads Tester → ваш аккаунт Threads. Примите приглашение в Threads:
-   Settings → Account → Website permissions → Invites (в русском интерфейсе пункты называются
-   по-русски). Тестировщик выдаёт права без проверки приложения Meta, приложение может оставаться в
-   режиме разработки.
-4. В настройках варианта использования добавьте адрес перенаправления (redirect URI) — любую свою
-   страницу на https. Код потом копируется из адресной строки браузера.
-5. Откройте в браузере (подставьте свои значения):
+1. developers.facebook.com → Apps → create an app with the "Access the Threads API" use case. The app has
+   a separate **Threads app ID** and **Threads app secret**: you need these, not the Facebook ones.
+2. In the use case settings, add the permissions `threads_basic` and `threads_manage_insights`.
+3. App roles → Roles → Add People → Threads Tester → your Threads account. Accept the invitation in
+   Threads: Settings → Account → Website permissions → Invites (the menu follows your Threads language).
+   A tester gets the permissions without Meta's app review; the app can stay in development mode.
+4. In the use case settings, add a redirect URI: any https page of yours. You will copy the code from the
+   browser's address bar later.
+5. Open in the browser (with your values):
 
    ```
    https://threads.net/oauth/authorize?client_id=<THREADS_APP_ID>&redirect_uri=<REDIRECT_URI>&scope=threads_basic,threads_manage_insights&response_type=code
    ```
 
-   Разрешите доступ и скопируйте из адреса перенаправления значение `code=` без хвоста `#_`. Код живёт
-   час и работает один раз.
-6. Короткий токен — в своём терминале. Подставьте значения вместо `<…>` целиком, вместе с угловыми
-   скобками; кавычки оставьте.
+   Allow access and copy the `code=` value from the redirect address, without the trailing `#_`. The code
+   lives an hour and works once.
+6. The short-lived token, in your own terminal. Replace each `<…>` entirely, angle brackets included; keep
+   the quotes.
 
-   macOS, Linux (и Git Bash в Windows):
+   macOS, Linux (and Git Bash on Windows):
 
    ```bash
    curl -X POST https://graph.threads.net/oauth/access_token \
@@ -67,146 +66,150 @@
      -F "grant_type=authorization_code" -F "redirect_uri=<REDIRECT_URI>" -F "code=<CODE>"
    ```
 
-   Windows, PowerShell или cmd — одной строкой и `curl.exe`: перенос строки `\` там не работает, а `curl`
-   в Windows PowerShell — другая команда (Invoke-WebRequest):
+   Windows, PowerShell or cmd: one line and `curl.exe`. The `\` line break does not work there, and
+   `curl` in Windows PowerShell is a different command (Invoke-WebRequest):
 
    ```powershell
    curl.exe -X POST https://graph.threads.net/oauth/access_token -F "client_id=<THREADS_APP_ID>" -F "client_secret=<THREADS_APP_SECRET>" -F "grant_type=authorization_code" -F "redirect_uri=<REDIRECT_URI>" -F "code=<CODE>"
    ```
 
-   В ответе — `access_token` (живёт час) и `user_id`. `user_id` — большое число: сохраните его точно,
-   надёжнее строкой.
-7. Долгоживущий токен (60 суток):
+   The answer holds `access_token` (lives an hour) and `user_id`. `user_id` is a big number: save it
+   exactly, preferably as a string.
+7. The long-lived token (60 days):
 
-   macOS, Linux (и Git Bash в Windows):
+   macOS, Linux (and Git Bash on Windows):
 
    ```bash
-   curl "https://graph.threads.net/access_token?grant_type=th_exchange_token&client_secret=<THREADS_APP_SECRET>&access_token=<КОРОТКИЙ_ТОКЕН>"
+   curl "https://graph.threads.net/access_token?grant_type=th_exchange_token&client_secret=<THREADS_APP_SECRET>&access_token=<SHORT_TOKEN>"
    ```
 
-   Windows, PowerShell или cmd:
+   Windows, PowerShell or cmd:
 
    ```powershell
-   curl.exe "https://graph.threads.net/access_token?grant_type=th_exchange_token&client_secret=<THREADS_APP_SECRET>&access_token=<КОРОТКИЙ_ТОКЕН>"
+   curl.exe "https://graph.threads.net/access_token?grant_type=th_exchange_token&client_secret=<THREADS_APP_SECRET>&access_token=<SHORT_TOKEN>"
    ```
 
-   В ответе — `access_token` и `expires_in` (около 5 184 000 секунд).
-8. Текущее время в секундах для `obtained_at`: `python -c "import time; print(int(time.time()))"`.
+   The answer holds `access_token` and `expires_in` (about 5,184,000 seconds).
+8. The current time in seconds for `obtained_at`: `python -c "import time; print(int(time.time()))"`.
 
-Команды `curl` с секретом и токенами остаются в истории команд оболочки — после получения ключей её стоит
-почистить: в bash и zsh — файлы `~/.bash_history` и `~/.zsh_history`, в PowerShell — файл, который
-печатает `(Get-PSReadLineOption).HistorySavePath`. Адрес из шага 7 не вставляйте в адресную строку
-браузера: секрет приложения останется в истории браузера.
+`curl` commands with the secret and the tokens stay in the shell history; clean it once you have the keys:
+in bash and zsh, the files `~/.bash_history` and `~/.zsh_history`; in PowerShell, the file that
+`(Get-PSReadLineOption).HistorySavePath` prints. Do not paste the address from step 7 into the browser's
+address bar: the app secret would stay in the browser history.
 
-`user_id` можно узнать и так: `GET https://graph.threads.net/v1.0/me?fields=id,username` с заголовком
-`Authorization: Bearer <токен>`.
+You can also look up `user_id` with `GET https://graph.threads.net/v1.0/me?fields=id,username` and the
+header `Authorization: Bearer <token>`.
 
-## Файл ключей
+## Key file
 
-`secrets/threads.json` — один на оба задания (значения выдуманы):
+`secrets/threads.json`, one for both jobs (the values are made up):
 
 ```json
 {
-  "access_token": "<долгоживущий токен из шага 7>",
+  "access_token": "<long-lived token from step 7>",
   "user_id": "1234567890123456",
   "obtained_at": 1765800000,
   "expires_in": 5184000
 }
 ```
 
-- `obtained_at` (секунды с 1970 года или ISO-время) и `expires_in` необязательны. Без них срок токена
-  неизвестен, и первый же суточный прогон его продлевает. Продлить можно токен старше суток: если
-  токену меньше суток, продление в этот день не удастся (запись `token` в здоровье), а на следующий —
-  пройдёт.
-- Секрет приложения в файл не кладётся: дашборду он не нужен.
-- Пользователю, от которого работает планировщик, нужна запись в папку ключей: при продлении сборщик
-  пишет новый файл рядом с прежним (tmp-файл) и заменяет им прежний целиком, сохраняя прочие поля. Записи
-  нет — в здоровье частичный отказ `token` «продлённый токен не записан в файл ключей (нужна запись в папку
-  ключей): <тип ошибки>», а «токен: N дн.» показывает срок токена, который остался в файле.
+- `obtained_at` (seconds since 1970 or an ISO time) and `expires_in` are optional. Without them the token
+  expiry is unknown, and the very first daily run renews the token. A token can be renewed once it is
+  older than a day: if it is younger, the renewal fails that day (a `token` entry in health) and succeeds
+  the next.
+- The app secret does not go into the file: the dashboard does not need it.
+- The user the scheduler runs as needs write access to the keys folder: on renewal the collector writes a
+  new file next to the old one (a tmp file) and replaces the old one with it entirely, keeping the other
+  fields. Without write access, health shows the partial failure `token` "renewed token not saved to the
+  key file (needs write access to the keys folder): <error type>", and "token: N days" shows the expiry of
+  the token left in the file.
 
-**Продление.** Раз в сутки `threads_insights.py` продлевает токен, если до конца срока меньше 30 суток
-или срок неизвестен, и записывает новый токен в тот же файл. Пока дашборд запускается хотя бы раз в
-60 суток, токен не истекает. Остаток срока виден в здоровье у строки «Threads — подписчики и реакции»:
-«токен: N дн.», в последний день — «токен истекает сегодня», после — «токен истёк». Если машина простояла
-дольше 60 суток, повторите шаги 5–8.
+**Renewal.** Once a day `threads_insights.py` renews the token if fewer than 30 days are left or the expiry
+is unknown, and writes the new token to the same file. As long as the dashboard runs at least once in 60
+days, the token never expires. The time left shows in health on the row "Threads — followers and
+reactions": "token: N days", on the last day "token expires today", after that "token expired". If the
+machine was off for longer than 60 days, repeat steps 5–8.
 
-Проверить формат файла, не печатая значений:
+To check the file format without printing the values:
 
 ```bash
 .venv/bin/python -c "import json,sys; print(sorted(json.load(open(sys.argv[1], 'rb'))))" secrets/threads.json
 ```
 
-## Настройки в config.toml
+## Settings in config.toml
 
 ```toml
 [sources.threads]
 enabled = true
-# posts_per_week_target = 10    # необязательно: линия-ориентир на графиках «Постов в неделю» и выхода контента
-# handle = "example_user"       # необязательно: имя на карточке, пока сборщик не узнал его сам
+# posts_per_week_target = 10    # optional: a target line on the "Posts per week" and posting activity charts
+# handle = "example_user"       # optional: the name on the card until the collector learns it itself
 ```
 
-Задания (оба — план `daily`, раз в свои сутки после `daily_at`):
+Jobs (both on the `daily` plan, once per local day after `daily_at`):
 
-| Ключ | Сборщик | Что |
+| Key | Collector | What |
 |---|---|---|
-| `threads` | `collectors/threads_insights.py` | подписчики, просмотры по дням, реакции и клики за окна, имя, продление токена |
-| `threads-posts` | `collectors/threads_posts.py` | свои посты за 91 сутки, метрики постов не старше 30 суток |
+| `threads` | `collectors/threads_insights.py` | followers, views by day, reactions and clicks over the windows, the name, token renewal |
+| `threads-posts` | `collectors/threads_posts.py` | own posts of 91 days, metrics of posts not older than 30 days |
 
-## Проверка
+## Check
 
 ```bash
-.venv/bin/python run.py check              # threads и threads-posts без «не хватает»
-.venv/bin/python run.py one threads        # «threads: ok»
-.venv/bin/python run.py one threads-posts  # «threads-posts: ok»
+.venv/bin/python run.py check              # threads and threads-posts without "missing"
+.venv/bin/python run.py one threads        # "threads: ok"
+.venv/bin/python run.py one threads-posts  # "threads-posts: ok"
 .venv/bin/python render.py
 ```
 
-Успех — обе команды печатают `ok`, в `out/health.json` у строк `threads` и `threads-posts`
-`"status": "ok"` и `"partial": null`, у `threads` есть `token_days_left`.
+Success: both commands print `ok`, and in `out/health.json` the `threads` and `threads-posts` rows have
+`"status": "ok"` and `"partial": null`, and `threads` has `token_days_left`.
 
-## Окно 90 дней
+## The 90-day window
 
-**Сразу:** реакции и клики за 90 дней; просмотры за 90 дней и изменение к прошлым 90 (сборщик берёт
-ряд за 182 суток — тремя запросами, не длиннее 90 суток каждый); линия просмотров на 90 точек; 13 недель
-просмотров и постов на графиках (первый снимок постов покрывает 91 сутки).
+**At once:** reactions and clicks over 90 days; views over 90 days and the change vs the previous 90 (the
+collector takes the series over 182 days in three requests of at most 90 days each); a views line of 90
+points; 13 weeks of views and posts on the charts (the first posts snapshot covers 91 days).
 
-Просмотры за окно и за неделю на графике — только когда в ряду по дням есть каждый день. Не пришёл кусок
-ряда или в ряду дыры (снимки прежнего сборщика) — у окна «—» с подсказкой «нет данных за ДД.ММ и ещё N
-дн.» (ряд не доходит до начала окна — «ряд по дням пока не доходит до начала окна»), у недели на графике
-пропуск. У текущей недели нужны дни с понедельника по вчера; она ещё идёт, и на графике её столбик бледный.
+Views over a window and over a week on the chart appear only when the daily series has every day. If a
+piece of the series did not arrive or the series has holes (older collector snapshots), the window shows
+"—" with the hint "no data for {day} and N more days" (if the series does not reach the start of the
+window: "the daily series does not reach the start of the window yet"), and the week on the chart is a
+gap. The current week needs the days from Monday to yesterday; it is still in progress, and its bar on the
+chart is pale.
 
-**Копится:** прирост подписчиков. Число подписчиков API отдаёт только текущее, без истории, поэтому
-прирост за 7, 30 и 90 дней появится через 7, 30 и 90 суток после первого снимка; до того — «—» и
-подсказка «история подписчиков копится снимками, API её не отдаёт — прирост будет через N дней». Окну,
-которому не хватает только сегодняшнего снимка (до суточного прогона), — «… прирост будет после
-сегодняшнего снимка». Прирост — ровно за окно: нет снимка на первый день окна — подсказка «нет снимка за
-ДД.ММ», ряд устарел (нет снимка ни за сегодня, ни за вчера) — «последний снимок — ДД.ММ».
+**Builds up:** follower growth. The API returns only the current follower count, without history, so
+growth over 7, 30 and 90 days appears 7, 30 and 90 days after the first snapshot; until then "—" with the
+hint "follower history builds up from snapshots, the API does not return it — growth appears in N days".
+A window that lacks only today's snapshot (before the daily run) says "… growth appears after today's
+snapshot". Growth covers exactly the window: no snapshot on the window's first day gives the hint "no
+snapshot on {day}"; a stale series (no snapshot for today or yesterday) gives "last snapshot: {day}".
 
-**Не будет вовсе:** подписчиков до подключения; метрик постов, которые были старше 30 суток уже на
-первом снимке (на итоги окна это не влияет: они из статистики аккаунта).
+**Never:** followers before you connected; metrics of posts that were already older than 30 days at the
+first snapshot (the window totals do not depend on them: they come from the account's insights).
 
-## Ограничения и частые ошибки
+## Limits and common errors
 
-- `файл ключей …: нет access_token` / `нет user_id` / `FileNotFoundError` — файл не на месте или
-  не того формата; `UnicodeDecodeError` — файл сохранён не в Юникоде (ANSI), пересохраните в UTF-8 (UTF-8
-  с BOM и без и UTF-16 сборщик читает).
-- Запись `token` в здоровье — продление не удалось; прогон идёт на старом токене. Если токен уже
-  истёк, повторите шаги 5–8.
-- Запросы Insights API не принимают время раньше 13.04.2024 — более ранних дней в ряде не будет.
-- Сутки Meta — тихоокеанские. Значение дня просмотров — за тихоокеанские сутки, а ключ дня — своя дата,
-  на которую приходится бо́льшая часть этих суток: при `utc_offset_hours` от +4.5 — дата после
-  тихоокеанской, при меньших смещениях — она же. Двое суток не получают одну дату, в том числе при
-  переходе тихоокеанского времени на летнее.
-- Метрика просмотров постов в документации Meta помечена как разрабатываемая — может приходить пустой.
+- `key file …: no access_token` / `no user_id` / `FileNotFoundError`: the file is missing or has the wrong
+  format; `UnicodeDecodeError`: the file is not saved in Unicode (ANSI), save it as UTF-8 (the collector
+  reads UTF-8 with and without BOM and UTF-16).
+- A `token` entry in health: the renewal failed; the run goes on with the old token. If the token has
+  already expired, repeat steps 5–8.
+- Insights API requests do not accept times before 13 Apr 2024: the series has no earlier days.
+- Meta's days are Pacific days. A day's views value covers a Pacific day, and the day key is the local date
+  that holds most of that day: with `utc_offset_hours` from +4.5 up, the date after the Pacific one; with
+  smaller offsets, the same date. Two days never get one date, also when Pacific time switches to summer
+  time.
+- Meta's documentation marks the post views metric as in development: it may come empty.
 
-## Что не проверено вживую
+## Not tested live
 
-- Продление токена (`refresh_access_token`) и запись нового токена в файл.
-- Листание `/me/threads` по курсору `after`: если API не отдаст курсор, сборщик прочтёт только первые
-  100 постов.
-- Предел `since..until` у Threads Insights API документация не называет; сборщик просит не больше 90 суток
-  за запрос (как у Graph API Insights) и ряд за 182 суток берёт кусками. Что куски приходят целиком и что
-  суммы реакций и кликов приходят за 90 суток, вживую не проверено. Просмотры дня в снимке — все дни из
-  всех удачных запросов (окон и кусков ряда), у дня — наибольшее из пришедших значений.
-- Что выдача прав длится 90 суток и продление их продлевает только у публичных профилей: приватному
-  профилю, возможно, придётся проходить шаги 5–8 раз в 90 суток.
+- Token renewal (`refresh_access_token`) and writing the new token to the file.
+- Paging `/me/threads` by the `after` cursor: if the API returns no cursor, the collector reads only the
+  first 100 posts.
+- The Threads Insights API documentation names no limit for `since..until`; the collector asks for at most
+  90 days per request (as in Graph API Insights) and takes the 182-day series in pieces. That the pieces
+  arrive whole and that the reaction and click sums cover 90 days has not been tested live. A day's views
+  in the snapshot are all days from all successful requests (windows and series pieces), each day with the
+  largest value received.
+- That the permissions last 90 days and a renewal extends them only for public profiles: a private profile
+  may have to repeat steps 5–8 every 90 days.

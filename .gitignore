@@ -2,15 +2,15 @@ __pycache__/
 .pytest_cache/
 .venv/
 
-# своё у каждого: настройки, снимки, готовая страница и ключи — в репозиторий не попадают
+# everyone's own: settings, snapshots, the built page and keys never get into the repository
 /config.toml
 /data/
 /out/
 /secrets/
 /demo/
 
-# файлы-ключи и вне папки секретов: сессия Telegram, шаги её входа, JSON клиента Google
-# (те же маски — SECRET_FILES в scripts/secret_scan.py: такой файл сканер ловит по имени)
+# key files outside the secrets folder too: the Telegram session, the steps of its login, a Google client JSON
+# (the same masks as SECRET_FILES in scripts/secret_scan.py: the scanner catches such a file by name)
 *.session
 *.session-journal
 *.login.json

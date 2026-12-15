@@ -1,99 +1,103 @@
-# Своя метрика
+# Custom metric
 
-> **Состояние.** Новая часть. Проверена тестами, вручную на локальном HTTP-сервере и локальной команде и
-> одним запросом к открытому https-API (пример 1 ниже). Не проверена на настоящих сервисах с ключом в
-> заголовке и с перенаправлениями.
+> **Status.** New. Tested by the test suite, by hand against a local HTTP server and a local command, and
+> with one request to a public https API (example 1 below). Not tested against real services with a key
+> in a header or with redirects.
 
-Команды ниже — для macOS и Linux, из корня репозитория. В Windows вместо `.venv/bin/python` пишите `.venv\Scripts\python.exe`, остальное в команде то же.
+The commands below are for macOS and Linux, run from the repository root. On Windows, write `.venv\Scripts\python.exe` instead of `.venv/bin/python`; the rest of the command stays the same.
 
-Своя метрика — одно число из любого своего сервиса, без кода: подписчики рассылки, участники чата, звёзды
-репозитория, выручка, записи в своей таблице. Каждая таблица `[[metrics]]` в `config.toml` — отдельная
-карточка на странице. Если вам нужно одно число, а не полноценная площадка с постами, — это быстрее, чем
-писать источник ([new-source.md](new-source.md)).
+A custom metric is one number from any service of yours, with no code: newsletter subscribers, chat
+members, repository stars, revenue, rows in your own spreadsheet. Each `[[metrics]]` table in
+`config.toml` is a separate card on the page. If you need one number rather than a full platform with
+posts, this is quicker than writing a source ([new-source.md](new-source.md)).
 
-## Откуда берётся число
+## Where the number comes from
 
-Ровно один из двух способов:
+Exactly one of two ways:
 
-- **`url`** — GET-запрос, ответ — JSON, число лежит по пути `path`. Если сервису нужен ключ, он уходит в
-  одном заголовке (`header`), а его значение лежит в файле `secret` в папке секретов.
-- **`command`** — ваша команда, которая печатает одно число в stdout.
+- **`url`**: a GET request; the response is JSON, and the number sits at `path`. If the service needs a
+  key, it goes in one header (`header`), and the header value lives in the file `secret` in the secrets
+  folder.
+- **`command`**: your command, which prints one number to stdout.
 
-## Настройки
+## Settings
 
-| Ключ | Обязательно | Что |
+| Key | Required | What |
 |---|---|---|
-| `key` | да | имя: латиница в нижнем регистре, цифры и `_`, до 30 символов. Из него — файл снимков `data/metric-<key>.jsonl` и ключ задания `metric-<key>`. Сменили `key` — история начнётся заново |
-| `title` | да | заголовок карточки и строки здоровья |
-| `url` | один из `url` и `command` | адрес `https://…`; `http://` — только для `localhost` и `127.0.0.1` |
-| `path` | нет, только с `url` | путь к числу через точку: `"data.subscribers"`; часть из цифр в массиве — номер элемента с нуля (`"items.0.count"`); `""` (по умолчанию) — ответ сам число |
-| `header` | только вместе с `secret` | имя заголовка с ключом, например `"Authorization"` |
-| `secret` | только вместе с `header` | имя файла в папке секретов (без папок); в файле — одна строка, значение заголовка целиком, например `Bearer <ключ>` |
-| `command` | один из `url` и `command` | список аргументов с полными путями: `["/полный/путь/python", "/вне/репозитория/count.py"]` (пример 3). Запускается без shell, рабочая папка — папка `config.toml` |
-| `label` | нет | подпись числа на карточке; по умолчанию «значение» |
-| `link` | нет | ссылка с карточки, только `https://` |
-| `color` | нет | цвет карточки `"#rrggbb"`; нет — из запасной палитры |
-| `plan` | нет | `"daily"` (по умолчанию) или `"hourly"` |
+| `key` | yes | the name: lowercase Latin letters, digits and `_`, up to 30 characters. It names the snapshot file `data/metric-<key>.jsonl` and the job key `metric-<key>`. Change `key`, and the history starts over |
+| `title` | yes | the title of the card and of the health row |
+| `url` | one of `url` and `command` | an `https://…` address; `http://` only for `localhost` and `127.0.0.1` |
+| `path` | no, only with `url` | a dot-separated path to the number: `"data.subscribers"`; in an array, a part made of digits is a zero-based element index (`"items.0.count"`); `""` (the default) means the response itself is the number |
+| `header` | only together with `secret` | the name of the header with the key, e.g. `"Authorization"` |
+| `secret` | only together with `header` | a file name in the secrets folder (no folders); the file holds one line, the whole header value, e.g. `Bearer <key>` |
+| `command` | one of `url` and `command` | a list of arguments with full paths: `["/full/path/python", "/outside/the/repo/count.py"]` (example 3). It runs without a shell; the working folder is the folder of `config.toml` |
+| `label` | no | the caption of the number on the card; "value" by default |
+| `link` | no | a link from the card, `https://` only |
+| `color` | no | the card color, `"#rrggbb"`; without it the color comes from a fallback palette |
+| `plan` | no | `"daily"` (the default) or `"hourly"` |
 
-Число — целое или дробное, можно строкой: `42`, `"3.5"`. Не принимаются `"1 234"` и `"1,5"` — по ним не
-понять, где разделитель тысяч, а где дробной части. Страница показывает дробное число так: меньше 1 по
-модулю — до трёх значащих цифр (`0,034`), от 1 — до двух знаков после запятой (`4,85`; `1 234,56`; `1234,567`
-→ `1 234,57`); целое — без запятой.
+The number is an integer or a decimal, also as a string: `42`, `"3.5"`. `"1 234"` and `"1,5"` are refused:
+they do not tell which is the thousands separator and which the decimal mark. The page shows a decimal
+number like this: below 1 in absolute value, up to three significant digits (`0.034`); from 1, up to two
+decimals (`4.85`; `1,234.56`; `1234.567` → `1,234.57`); a whole number without decimals. A Russian page
+writes them its own way (`0,034`, `1 234,57`).
 
-Конфиг проверяется целиком при каждом запуске: ошибка в таблице метрики останавливает `run.py` с понятным
-текстом, например `metrics.newsletter: нужен ровно один из url и command`.
+The config is checked as a whole at every start: an error in a metric table stops `run.py` with a clear
+text, e.g. `metrics.newsletter: expected exactly one of url and command`.
 
-## Пример 1. Число из открытого JSON
+## Example 1. A number from public JSON
 
-Звёзды публичного репозитория GitHub — ключ не нужен. В ответе GitHub число звёзд лежит, среди прочего, в
-поле `watchers_count` (это не «наблюдатели» из интерфейса, а именно звёзды):
+The stars of a public GitHub repository need no key. In GitHub's response the star count sits, among
+other fields, in `watchers_count` (not the "watchers" of the web interface, but exactly the stars):
 
 ```toml
 [[metrics]]
 key = "stars"
-title = "Звёзды репозитория"
-url = "https://api.github.com/repos/<владелец>/<репозиторий>"
+title = "Repository stars"
+url = "https://api.github.com/repos/<owner>/<repository>"
 path = "watchers_count"
-label = "звёзды"
-link = "https://github.com/<владелец>/<репозиторий>"
+label = "stars"
+link = "https://github.com/<owner>/<repository>"
 ```
 
-## Пример 2. С ключом в заголовке
+## Example 2. With a key in a header
 
-Сервис рассылок отдаёт `{"data": {"subscribers": 1234}}` по ключу в заголовке `Authorization` (адрес
-выдуман — подставьте адрес своего сервиса):
+A newsletter service returns `{"data": {"subscribers": 1234}}` for a key in the `Authorization` header
+(the address is invented: put in your service's address):
 
 ```toml
 [[metrics]]
 key = "newsletter"
-title = "Рассылка"
+title = "Newsletter"
 url = "https://api.example.com/v1/stats"
 path = "data.subscribers"
 header = "Authorization"
 secret = "newsletter.txt"
-label = "подписчики"
+label = "subscribers"
 ```
 
-Файл `secrets/newsletter.txt` — одна строка, создайте его в своём редакторе:
+The file `secrets/newsletter.txt` is one line; create it in your editor:
 
 ```
-Bearer <ваш ключ>
+Bearer <your key>
 ```
 
-Ключ в адресе (`…?api_key=…`) тоже сработает, но тогда он лежит в `config.toml`; заголовок с файлом в
-`secrets/` надёжнее. Ключ не уходит дальше исходного адреса: перенаправление на другой хост, порт или
-схему обрывает запрос.
+A key in the address (`…?api_key=…`) works too, but then it sits in `config.toml`; a header with a file in
+`secrets/` is safer. The key goes no further than the original address: a redirect to another host, port
+or scheme stops the request.
 
-Раннер передаёт адрес сборщику не аргументом, а переменной окружения `SOCIALDASH_METRIC_URL` (флаг
-`--url-from-env` сборщика): командную строку процесса видит любой пользователь машины (`ps`), а окружение —
-только владелец процесса. В журнал прогона, `data/status.json` и здоровье адрес не попадает.
+The runner passes the address to the collector not as an argument but in the environment variable
+`SOCIALDASH_METRIC_URL` (the collector's `--url-from-env` flag): any user of the machine can see a
+process's command line (`ps`), while only the process owner sees its environment. The address never
+reaches the run log, `data/status.json` or health.
 
-## Пример 3. Своя команда
+## Example 3. Your own command
 
-Число строк в своём файле `subscribers.csv` (без заголовка). Свои скрипты и данные держите **вне папки
-репозитория**, например в `/home/you/dashboard-local/`: `.gitignore` закрывает только `config.toml`,
-`data/`, `out/`, `secrets/` и `demo/`, а всё остальное в репозитории `git add .` добавит в коммит — список
-подписчиков вместе с адресами. Скрипт `/home/you/dashboard-local/count_rows.py`, таблица — рядом с ним:
+The number of rows in your file `subscribers.csv` (without the header row). Keep your scripts and data
+**outside the repository folder**, e.g. in `/home/you/dashboard-local/`: `.gitignore` covers only
+`config.toml`, `data/`, `out/`, `secrets/` and `demo/`, and `git add .` would put everything else in the
+repository into a commit, the subscriber list with its addresses included. The script is
+`/home/you/dashboard-local/count_rows.py`, and the table sits next to it:
 
 ```python
 from pathlib import Path
@@ -105,82 +109,83 @@ print(sum(1 for row in rows if row.strip()))
 ```toml
 [[metrics]]
 key = "csv_rows"
-title = "Подписчики из таблицы"
+title = "Subscribers from the table"
 command = ["/home/you/social-dashboard/.venv/bin/python", "/home/you/dashboard-local/count_rows.py"]
 plan = "hourly"
 ```
 
-Пути — полные. Интерпретатор: планировщик (cron, launchd, Планировщик заданий Windows) запускает команду
-со своим, коротким `PATH`, и просто `python` там может не найтись или оказаться другим. В Windows команда
-идёт без окна консоли: `python.exe` или `curl.exe` под Планировщиком не открывают окно на каждый прогон.
-Путь к скрипту: команда запускается из папки `config.toml`, то есть из репозитория, и относительный путь
-указывал бы внутрь него. Таблицу скрипт находит рядом с собой через `Path(__file__)` — от рабочей папки
-это не зависит. В Windows пути удобно писать прямыми слэшами:
+Use full paths. The interpreter: a scheduler (cron, launchd, Windows Task Scheduler) runs the command
+with its own short `PATH`, where plain `python` may be missing or be a different one. On Windows the
+command runs without a console window: `python.exe` or `curl.exe` under Task Scheduler do not open a
+window on every run. The script path: the command runs from the folder of `config.toml`, that is, from
+the repository, and a relative path would point inside it. The script finds the table next to itself
+through `Path(__file__)`, whatever the working folder. On Windows, forward slashes are handy in paths:
 `"C:/Users/you/social-dashboard/.venv/Scripts/python.exe"`, `"C:/Users/you/dashboard-local/count_rows.py"`.
 
-## Проверка
+## Check
 
 ```bash
-.venv/bin/python run.py check                  # строка «свои метрики: metric-<key> «заголовок»», без «не хватает»
-.venv/bin/python run.py one metric-newsletter  # «metric-newsletter: ok»
+.venv/bin/python run.py check                  # a line custom metrics: metric-<key> "<title>", nothing "missing"
+.venv/bin/python run.py one metric-newsletter  # "metric-newsletter: ok"
 .venv/bin/python render.py
 ```
 
-Без раннера, чтобы увидеть число или причину отказа:
+To see the number or the reason for a refusal without the runner:
 
 ```bash
-.venv/bin/python collectors/metric.py --key stars --url https://api.github.com/repos/<владелец>/<репозиторий> --path watchers_count
+.venv/bin/python collectors/metric.py --key stars --url https://api.github.com/repos/<owner>/<repository> --path watchers_count
 ```
 
-С флагом `--url` адрес виден в списке процессов, пока идёт запуск, и остаётся в истории оболочки. Адрес с
-ключом давайте так же, как раннер, — переменной окружения:
-`SOCIALDASH_METRIC_URL='<адрес>' .venv/bin/python collectors/metric.py --key newsletter --url-from-env --path data.subscribers`.
+With the `--url` flag the address shows in the process list while the run lasts and stays in the shell
+history. Pass an address with a key the way the runner does, in an environment variable:
+`SOCIALDASH_METRIC_URL='<address>' .venv/bin/python collectors/metric.py --key newsletter --url-from-env --path data.subscribers`.
 
-## Что на странице
+## On the page
 
-Карточка идёт после площадок, в порядке конфига: текущее значение с подписью, прирост за 7, 30 и 90 дней,
-«сутками раньше» и «за сутки» — разница двух последних суточных снимков и такая же разница на сутки раньше
-(у метрики с `plan = "hourly"` — «вчера» и «сегодня»: прирост за свои вчерашние и сегодняшние сутки), линия
-за выбранное окно, ссылка. Метрики не складываются с подписчиками площадок: их нет в «аудитории всего», в
-общем графике подписчиков, в выходе контента и в постах. На странице из одних
-метрик разделы площадок скрыты. В здоровье — строка с заголовком метрики, «устарело» — если снимку больше
-26 ч (и для `hourly` тоже).
+The card comes after the platforms, in config order: the current value with its caption, growth over 7,
+30 and 90 days, "day before" and "last day" (the difference between the two latest daily snapshots and
+the same difference a day earlier; for a metric with `plan = "hourly"`, "yesterday" and "today": growth
+over your local yesterday and today), a line for the selected window, a link. Metrics do not add up with
+platform followers: they are not in the "Total audience", the common follower chart, posting activity or
+the posts. On a page with metrics only, the platform sections are hidden. Health has a row with the
+metric's title, "stale" if the snapshot is older than 26 h (for `hourly` too).
 
-## Окна 7, 30 и 90 дней
+## Windows of 7, 30 and 90 days
 
-Сервис отдаёт только «сейчас», истории в нём нет: ряд копится своими снимками с первого прогона (значение
-на закрытие своих суток). Прирост за 7 дней появится через 7 суток после подключения, за 30 — через 30, за
-90 — через 90; до того «—» и заметка «снимки идут с ДД.ММ.ГГГГ: прирост за 7, 30 и 90 дней появится, когда
-история покроет окно». Ничего не достраивается и не подменяется числом за меньшее окно.
+The service returns only "now", it has no history: the series builds up from your own snapshots from the
+first run on (the value at the close of each local day). Growth over 7 days appears 7 days after you add
+the metric, over 30 days after 30, over 90 days after 90; until then the card shows "—" and a note like
+"snapshots since 12 Oct 2026: growth over 7, 30 and 90 days appears once the history covers the window".
+Nothing is filled in or replaced by a number for a shorter window.
 
-Прирост — ровно за 7, 30 и 90 суток: конец — сегодня (пока сегодняшнего снимка нет — вчера), начало —
-ровно на окно раньше. Нет снимка на первый день окна (машина в тот день не собирала) — «—» и подсказка «нет
-снимка за ДД.ММ». Ряд устарел (нет снимка ни за сегодня, ни за вчера) — «—» у всех окон с подсказкой
-«последний снимок — ДД.ММ», а заметки «снимки идут с …» тогда нет. Короткую историю заметка считает по
-вчера, пока сегодняшнего снимка нет.
+Growth covers exactly 7, 30 and 90 days: the end is today (until today's snapshot, yesterday), the start
+is exactly one window earlier. No snapshot on the window's first day (the machine did not collect that
+day): "—" and the hint "no snapshot on 12 Oct". A stale series (no snapshot today or yesterday): "—" for
+every window with the hint "last snapshot: 9 Oct", and then there is no "snapshots since …" note. Until
+today's snapshot, the note counts short history from yesterday.
 
-## Ограничения
+## Limits
 
-- Одно число на метрику. Только GET и только JSON; не больше 1 МиБ и 30 с на запрос, 40 с на команду.
-- Один заголовок с ключом. Сервисы, которым нужен вход с подписью запроса или OAuth, — через `command`:
-  свой скрипт получает число как угодно и печатает его.
-- Истории из сервиса не загружаются.
-- Убрали таблицу `[[metrics]]` — карточка и задание пропадут, файл `data/metric-<key>.jsonl` останется.
+- One number per metric. GET and JSON only; at most 1 MiB and 30 s per request, 40 s per command.
+- One header with a key. Services that need a signed request or OAuth go through `command`: your script
+  gets the number any way it likes and prints it.
+- No history is loaded from the service.
+- Remove a `[[metrics]]` table, and its card and job disappear; the file `data/metric-<key>.jsonl` stays.
 
-## Частые ошибки
+## Common errors
 
-Текст — последняя строка ошибки, её видно в `run.py one`, в `data/status.json` и в здоровье.
+The text is the last line of the error; you see it in `run.py one`, in `data/status.json` and in health.
 
-| Текст | Что делать |
+| Text | What to do |
 |---|---|
-| `в data нет ключа «subs»` | неверный `path`: откройте ответ сервиса и сверьте путь |
-| `по пути data: не число, а объект` | путь ведёт к объекту — допишите путь до числа |
-| `HTTPError HTTP 401` / `HTTP 403` / `HTTP 404` | ключ неверный, нет прав или адрес не тот |
-| `ответ не JSON` | сервис отдаёт не JSON (страницу входа, HTML) |
-| `нет файлов в папке секретов: newsletter.txt` | создайте файл `secret` в папке секретов |
-| `newsletter.txt: нужна одна строка — значение заголовка` | в файле секрета больше одной строки |
-| `перенаправление на другой хост — заголовок с ключом туда не отправлен, запрос оборван` | укажите конечный адрес сервиса |
-| `команда напечатала не число: нужен только он, например 42` | команда печатает лишнее — оставьте только число |
-| `команда не запустилась: FileNotFoundError` | программа из `command` не найдена — укажите полный путь |
-| `команда завершилась с кодом N` | команда упала; запустите её сами из папки `config.toml` — stderr дашборд не читает |
-| `metrics.<key>.url: нужен адрес https://… (http:// — только для localhost и 127.0.0.1)` | замените адрес на https |
+| `at data: no key "subs"` | a wrong `path`: open the service's response and check the path |
+| `at path data: expected a number, got an object` | the path leads to an object: extend it to the number |
+| `HTTPError HTTP 401` / `HTTP 403` / `HTTP 404` | a wrong key, no access or the wrong address |
+| `the response is not JSON` | the service returns something other than JSON (a login page, HTML) |
+| `missing in the secrets folder: newsletter.txt` | create the `secret` file in the secrets folder |
+| `newsletter.txt: expected one line, the header value` | the secret file has more than one line |
+| `redirect to another host: the key header was not sent there, the request is stopped` | give the service's final address |
+| `the command did not print a number: print only the number, e.g. 42` | the command prints extra text: leave only the number |
+| `the command did not start: FileNotFoundError` | the program from `command` was not found: give the full path |
+| `the command exited with code N` | the command failed; run it yourself from the folder of `config.toml`: the dashboard does not read its stderr |
+| `metrics.<key>.url: expected an https://… address (http:// only for localhost and 127.0.0.1)` | change the address to https |
