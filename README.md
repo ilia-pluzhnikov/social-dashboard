@@ -49,7 +49,7 @@ with a note: the day the history starts, or the day without a snapshot. Nothing 
 You need Python 3.11 or newer. The demo works with no network and no keys, on invented data:
 
 ```bash
-git clone <repository address> social-dashboard
+git clone https://github.com/ilia-pluzhnikov/social-dashboard.git
 cd social-dashboard
 python3 scripts/demo.py                                        # Windows: py -3 scripts/demo.py
 python3 -m http.server -d demo/out 8765 --bind 127.0.0.1       # Windows: py -3 -m http.server …
@@ -135,6 +135,12 @@ The dashboard only shows data. There are deliberately no:
 - a feed of other people's posts;
 - several accounts on one platform;
 - alerts.
+
+## Questions and problems
+
+Open an [issue](https://github.com/ilia-pluzhnikov/social-dashboard/issues): what you were connecting, your system, and the error
+text from `run.py check` or "Source health". Do not attach files from `secrets/`, tokens or session files,
+and look through a screenshot of your page before posting it: it shows your statistics.
 
 ## For developers
 

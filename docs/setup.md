@@ -25,7 +25,7 @@ From the folder where you want the dashboard:
 **macOS, Linux:**
 
 ```bash
-git clone <repository address> social-dashboard
+git clone https://github.com/ilia-pluzhnikov/social-dashboard.git
 cd social-dashboard
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
@@ -34,7 +34,7 @@ python3 -m venv .venv
 **Windows (PowerShell):**
 
 ```powershell
-git clone <repository address> social-dashboard
+git clone https://github.com/ilia-pluzhnikov/social-dashboard.git
 cd social-dashboard
 py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
