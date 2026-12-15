@@ -435,7 +435,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
+def _utf8_output() -> None:
+    """Non-ASCII text in redirected Windows output: without this the old code page garbles it or breaks print."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_output()
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
     except SystemExit as e:   # argparse has already printed usage and the reason

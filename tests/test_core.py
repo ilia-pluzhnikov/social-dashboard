@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from socialdash import jsonl, timeutil, series
 
 def test_read_jsonl_skips_truncated_tail(tmp_path):
@@ -81,3 +83,11 @@ def test_own_day_follows_configured_offset():
     assert timeutil.local_date(dt) == "2026-10-18" and timeutil.iso_week(dt) == "2026-W42"
     timeutil.set_utc_offset(5.5)
     assert timeutil.utc_offset_hours() == 5.5 and timeutil.tz().utcoffset(None).total_seconds() == 19800
+
+
+def test_every_collector_prints_utf8():
+    """Run by hand on Windows, a collector gets the old code page for redirected output: post texts would break
+    print. run.py turns UTF-8 on by itself, so only this check notices a collector without it."""
+    files = sorted((Path(__file__).resolve().parents[1] / "collectors").glob("*.py"))
+    assert len(files) > 5
+    assert [f.name for f in files if 'reconfigure(encoding="utf-8"' not in f.read_text(encoding="utf-8")] == []

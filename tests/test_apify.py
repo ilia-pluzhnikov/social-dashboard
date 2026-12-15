@@ -1,5 +1,6 @@
 # tests/test_apify.py
 import json
+import os
 import re
 import subprocess
 import sys
@@ -196,7 +197,8 @@ def test_runs_as_a_script_on_its_own(tmp_path):
     # a person runs the collector directly, without the runner: no key file -> a clear reason, exit 1.
     # A non-ASCII file name: the reason prints it as is
     proc = subprocess.run([sys.executable, str(COLLECTORS / "apify.py"), "--creds", str(tmp_path / "café.json")],
-                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          env={**os.environ, "PYTHONIOENCODING": "cp1252"})    # as in redirected Windows output
     assert (proc.returncode, proc.stdout, proc.stderr.strip()) == (1, "", "café.json: FileNotFoundError")
 
 

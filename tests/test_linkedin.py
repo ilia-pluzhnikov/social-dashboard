@@ -1,5 +1,6 @@
 # tests/test_linkedin.py
 import json
+import os
 import re
 import subprocess
 import sys
@@ -540,7 +541,8 @@ def test_runs_as_a_script_on_its_own(tmp_path):
     # A non-ASCII file name: the reason prints it as is
     proc = subprocess.run([sys.executable, str(COLLECTORS / "linkedin.py"), "profile", "--creds",
                            str(tmp_path / "café.json"), "--profile-url", PROFILE_URL],
-                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          env={**os.environ, "PYTHONIOENCODING": "cp1252"})    # as in redirected Windows output
     assert (proc.returncode, proc.stdout, proc.stderr.strip()) == (1, "", "profile: café.json: FileNotFoundError")
     helped = subprocess.run([sys.executable, str(COLLECTORS / "linkedin.py"), "--help"],
                             capture_output=True, text=True, encoding="utf-8", timeout=60)
