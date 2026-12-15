@@ -53,7 +53,7 @@
   // index.html is English; once data.json brings the language, its static texts are set by id
   const STATIC_TEXT = {"site-title": N_("Site"), "followers-title": N_("Followers, day by day"),
     "charts-title": N_("Platform charts"), "posts-title": N_("Latest posts"), "apify-title": N_("Apify limit"),
-    "health-title": N_("Source health")};
+    "health-title": N_("Source health"), "connect-top-title": N_("Connect your first source")};
   const STATIC_LABEL = {period: N_("Period"), chips: N_("Card filter"), summary: N_("Summary"), cards: N_("Cards"),
     mode: N_("Chart mode")};
 
@@ -434,6 +434,9 @@
     .filter((i) => i && typeof i === "object" && typeof i.key === "string" && typeof i.title === "string");
   const unfinished = (key) => connectItems().some((i) => i.key === key && i.state === "unfinished");
   const isPending = (p) => unfinished(isMetric(p) ? "metrics" : p);
+  const siteShown = () => DATA.site !== null && DATA.site !== undefined && !unfinished("site");
+  // no card and no site, but there is something to offer: the offers are the page
+  const emptyPage = () => !order().length && !siteShown() && connectItems().length > 0;
   const order = () => (Array.isArray(DATA.order) ? DATA.order.filter((p) => isKey(p) && !isPending(p)) : PLATFORMS);
   const visible = () => order().filter((p) => !state.hidden.has(p));
   // the platforms of the page: order without custom metrics; hidden ones too: the filter hides a row, not a section
@@ -1111,11 +1114,12 @@
     const box = document.getElementById("cards");
     // no platforms and no custom metrics, but the site is on or "what you can connect" follows: the card row is
     // hidden, since a request to "enable a source" would lie or say the same twice
-    const siteOn = DATA.site !== null && DATA.site !== undefined;
-    if (!showBlock("cards", order().length > 0 || !(siteOn || connectItems().length))) return;
+    const siteOn = DATA.site !== null && DATA.site !== undefined, offers = rowOffers();
+    if (!showBlock("cards", order().length > 0 || offers.length > 0 || !(siteOn || connectItems().length))) return;
     for (const p of visible()) box.appendChild(card(p, isErr(DATA.cards) ? DATA.cards : cardOf(p)));
-    if (!order().length) box.appendChild(el("p", "nodata", t("no platforms or custom metrics: enable a source in config.toml")));
-    else if (!visible().length) box.appendChild(el("p", "nodata", t("all cards are hidden by the filter")));
+    add.apply(null, [box].concat(offers));
+    if (!order().length && !offers.length) box.appendChild(el("p", "nodata", t("no platforms or custom metrics: enable a source in config.toml")));
+    else if (order().length && !visible().length) box.appendChild(el("p", "nodata", t("all cards are hidden by the filter")));
   }
 
   /* ── site: Google Analytics 4. Not a platform: no filter chip or platform color, follows the shared period ── */
@@ -1272,7 +1276,7 @@
 
   function renderSite() {
     const site = DATA.site;
-    if (!showBlock("site-block", site !== null && site !== undefined && !unfinished("site"))) return;
+    if (!showBlock("site-block", siteShown())) return;
     const host = document.getElementById("site");
     if (!host) return;
     if (typeof site !== "object" || Array.isArray(site) || isErr(site)) {
@@ -1540,11 +1544,11 @@
 
   /* ── what can be connected: a static page takes no keys, so a card ends with a phrase for the coding agent ── */
 
-  const CONNECT_FEW = 3;                    // fewer sources work: the section is open right after the cards
+  const CONNECT_FEW = 3;                    // fewer sources work: the first offers stand in the card row
 
   // the phrase goes to the clipboard; without access to it (plain http on a local network) it gets selected
   function copyButton(text, source) {
-    const b = el("button", "copy", t("copy"));
+    const b = el("button", "copy", t("copy for the agent"));
     b.type = "button";
     const manual = () => {
       try {
@@ -1556,7 +1560,7 @@
       b.textContent = t("selected: press Ctrl+C");
     };
     b.addEventListener("click", () => {
-      const done = () => { b.textContent = t("copied"); setTimeout(() => { b.textContent = t("copy"); }, 2000); };
+      const done = () => { b.textContent = t("copied"); setTimeout(() => { b.textContent = t("copy for the agent"); }, 2000); };
       try { navigator.clipboard.writeText(text).then(done, manual); } catch (e) { manual(); }
     });
     return b;
@@ -1597,23 +1601,38 @@
     return grid;
   }
 
+  // The first offers take the free places of the card row while few sources work: the row of a person with one
+  // source is full, and their own charts still come right below. The widest row has CARD_COLUMNS places; an offer
+  // that would start a new row on a narrower screen is hidden there (it is in the list at the bottom too), except
+  // an unfinished source: it needs the person's attention on any screen
+  const CARD_COLUMNS = 3;
+
+  function rowOffers() {
+    const c = DATA.connect, taken = order().length;
+    if (emptyPage() || !c || !isNum(c.connected) || c.connected >= CONNECT_FEW) return [];
+    return connectItems().slice(0, Math.max(0, CARD_COLUMNS - taken)).map((i, n) => {
+      const box = connectCard(i), fits = n < 2 - taken;
+      box.className += " offer" + (i.state === "unfinished" || (n === 0 && fits) ? "" : fits ? " from-medium" : " from-wide");
+      return box;
+    });
+  }
+
   function renderConnect() {
-    const items = connectItems(), c = DATA.connect || {};
-    const few = !isNum(c.connected) || c.connected < CONNECT_FEW;
-    showBlock("connect-top-block", items.length > 0 && few);
-    showBlock("connect-block", items.length > 0 && !few);
+    const items = connectItems(), first = emptyPage();
+    showBlock("connect-top-block", items.length > 0 && first);
+    showBlock("connect-block", items.length > 0 && !first);
     if (!items.length) return;
     const how = el("p", "connect-how", t("Copy the phrase and send it to your coding agent (Claude Code, Codex) opened in the dashboard folder. It does the set-up and asks you only for the keys."));
-    if (few) {
-      const none = c.connected === 0, title = document.getElementById("connect-top-title");
-      if (title) title.textContent = none ? t("Connect your first source") : t("What else you can connect");
+    if (first) {
       return add(document.getElementById("connect-top"), how,
-        none ? el("p", "connect-how muted", t("Start with one, the easiest come first. To see a full page before that, ask the agent to run scripts/demo.py.")) : null,
+        el("p", "connect-how muted", t("Start with one, the easiest come first. To see a full page before that, ask the agent to run scripts/demo.py.")),
         connectList(items));
     }
-    // folded by default; a source left half-way opens it. The choice survives a redraw of the page
+    // folded by default; a source left half-way opens it, unless it already stands in the card row. The choice
+    // survives a redraw of the page
+    const inRow = rowOffers().length;
     const box = el("details", "connect-more");
-    box.open = state.connectOpen === null ? items.some((i) => i.state === "unfinished") : state.connectOpen;
+    box.open = state.connectOpen === null ? items.slice(inRow).some((i) => i.state === "unfinished") : state.connectOpen;
     box.addEventListener("toggle", () => { state.connectOpen = Boolean(box.open); });
     add(box, el("summary", null, tn(items.length, "What else you can connect: {n} source", "What else you can connect: {n} sources")), how, connectList(items));
     add(document.getElementById("connect"), box);
@@ -1676,7 +1695,7 @@
     const hasPlatforms = platforms().length > 0;
     for (const id of ["summary", "followers-block", "charts-block", "posts-block"]) showBlock(id, hasPlatforms);
     // with nothing on the page the period has nothing to switch
-    showBlock("period", order().length > 0 || !connectItems().length || (DATA.site !== null && DATA.site !== undefined && !unfinished("site")));
+    showBlock("period", !emptyPage());
     const ofPlatforms = ["summary", "followers", "charts", "posts"];
     const sections = [["static", renderStatic], ["header", renderHeader], ["summary", renderSummary], ["cards", renderCards],
       ["site", renderSite], ["followers", renderFollowers], ["charts", renderCharts], ["posts", renderPosts],

@@ -326,10 +326,11 @@ expression. The page makes no external requests: no fonts, no CDN. `index.html` 
   platform at all (only custom metrics, or nothing), the summary, "Followers, day by day", "Platform
   charts" and "Latest posts" are hidden. With only the site enabled (no platforms, no custom metrics), the
   card row is hidden. A disabled platform has no chart, and `null` in a window shows as "—".
-- **What can be connected** (`data.connect`). While fewer than three sources work, the section stands open
-  right after the cards; with none, it is the whole page, under the heading "Connect your first source".
-  From three on, it is folded at the bottom and opens by itself only if a source is unfinished. With nothing
-  left to connect, there is no section. An unfinished source is shown only there: its card, chip, charts and
+- **What can be connected** (`data.connect`). With nothing connected, the offers are the whole page, under the
+  heading "Connect your first source". With one or two sources, the first offers fill the free places of the
+  card row (dashed; on a narrower screen only those that fit the row), and the full list is folded at the
+  bottom. From three sources on, only the folded list is left; it opens by itself if it holds an unfinished
+  source that is not in the card row. With nothing left to connect, there is neither. An unfinished source is shown only there: its card, chip, charts and
   posts would be dashes. The page takes no keys, so a card has no "connect" button: it has a phrase to copy
   and send to the coding agent.
 - **The card toggle** is "followers | views"; Telegram and YouTube have "subscribers | views". LinkedIn

@@ -215,7 +215,11 @@ a:hover { text-decoration-color: var(--text); }
 .connect-how { margin: 0 0 12px; max-width: 76ch; color: var(--text-2); font-size: 14px; }
 .connect-how.muted { color: var(--muted); }
 .connect-card { gap: 12px; grid-template-rows: auto 1fr auto; }
+/* an offer in the row of live cards: dashed and without a background, so it does not pass for data */
+.connect-card.offer { background: none; border: 1px dashed var(--grid); grid-template-rows: auto auto auto; }
 .connect-card.unfinished { border: 1px solid var(--down); }
+@media (max-width: 639px) { .offer.from-medium { display: none; } }
+@media (max-width: 1099px) { .offer.from-wide { display: none; } }
 .connect-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
 .connect-about { display: grid; gap: 6px; align-content: start; overflow-wrap: anywhere; }
 .connect-about p { margin: 0; }

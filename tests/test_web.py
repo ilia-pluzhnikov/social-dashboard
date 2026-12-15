@@ -84,7 +84,7 @@ def test_index_static_texts_match_app_js():
     html = (WEB / "index.html").read_text(encoding="utf-8")
     js = (WEB / "app.js").read_text(encoding="utf-8")
     texts, labels, modes = (_js_table(js, n) for n in ("STATIC_TEXT", "STATIC_LABEL", "MODE_LABEL"))
-    assert len(texts) == 6 and len(labels) == 5 and len(modes) == 3, (texts, labels, modes)
+    assert len(texts) == 7 and len(labels) == 5 and len(modes) == 3, (texts, labels, modes)
     for key, text in texts.items():
         assert f' id="{key}">{text}</' in html, (key, text)
     for key, label in labels.items():
@@ -98,7 +98,7 @@ def test_index_static_texts_match_app_js():
 # It prints JSON: console.error, the status line, the tab title (docTitle), the page language (lang) and, per
 # container, the <text> and <title> texts of its SVG and the whole text of the container (content) as a person
 # sees it, without markup; panels has the same (text, content) for each direct child of the container, that
-# is for each panel of a section: a check of one panel does not depend on its neighbours. hidden says if the
+# is for each panel of a section (cls is its class): a check of one panel does not depend on its neighbours. hidden says if the
 # container is hidden, pressed lists the texts of pressed buttons (aria-pressed).
 # Broken after an app.js change with "X is not a function": the stub needs a new DOM method.
 # attrTitles are the title attributes of a section; textAt are the same <text> with their x and anchor; pale
@@ -228,7 +228,7 @@ setImmediate(() => {
       const panels = ids[id].children.map((c) => {
         const own = [];
         for (const e of c.walk()) if (e.tagName === "text") own.push(e._text);
-        return {text: own, content: c.textContent};
+        return {text: own, content: c.textContent, cls: c.className};
       });
       const open = Array.from(ids[id].walk()).filter((e) => e.tagName === "details").map((e) => Boolean(e.open));
       out[id] = {text, textAt, titles, attrTitles, ariaLabels, links, pressed, pale, open, hidden: Boolean(ids[id].hidden),
@@ -1401,7 +1401,7 @@ def test_first_visit_offers_sources_instead_of_an_empty_page():
                                 connect=_connect(_offer(), _offer("site", "Site", level=2, level_text="medium"))))
     assert out["errors"] == [] and out["statusLine"] is None, out
     assert not out["connect-top-block"]["hidden"] and out["connect-block"]["hidden"]
-    assert out["connect-top-title"]["content"] == "Connect your first source"
+    assert out["connect-top-title"]["content"] == "Connect your first source" and out["cards"]["content"] == ""
     text = out["connect-top"]["content"]
     assert "Telegram●○○easyChannel subscribers.you need: keysofficial API · free" in text and "Site●●○medium" in text, text
     assert out["connect-top"]["links"][0] == {"href": _offer()["guide"], "text": "guide"}
@@ -1410,22 +1410,49 @@ def test_first_visit_offers_sources_instead_of_an_empty_page():
 
 @needs_node
 def test_copy_button_takes_the_phrase_for_the_agent():
-    out = _render_in_node(_page([], health=[], connect=_connect(_offer())), CLICK="copy", CLICK_IN="connect-top")
+    out = _render_in_node(_page([], health=[], connect=_connect(_offer())), CLICK="copy for the agent", CLICK_IN="connect-top")
     assert out["errors"] == [] and out["copied"] == ["Connect Telegram to my dashboard."], out
     assert "copied" in out["connect-top"]["content"]
 
 
+def _cards_page(n: int, *offers, connected=None, **over) -> dict:
+    """n live cards and the offers; connected is the number of working sources (n by default)."""
+    order = ["habr", "youtube", "threads", "linkedin"][:n]
+    return _page(order, cards={p: dict(_card(), title=p.title()) for p in order},
+                 connect=_connect(*offers, connected=n if connected is None else connected), **over)
+
+
+OFFERS = (_offer(), _offer("site", "Site"), _offer("instagram", "Instagram"), _offer("linkedin", "LinkedIn"))
+
+
 @needs_node
-@pytest.mark.parametrize("connected, top, bottom", [(1, True, False), (2, True, False), (3, False, True), (7, False, True)])
-def test_offers_move_to_the_bottom_folded_once_enough_is_connected(connected, top, bottom):
-    out = _render_in_node(_page(["habr"], cards={"habr": dict(_card(), title="Habr")},
-                                connect=_connect(_offer(), connected=connected)))
-    assert out["errors"] == [], out
-    assert (not out["connect-top-block"]["hidden"], not out["connect-block"]["hidden"]) == (top, bottom)
-    if top:
-        assert out["connect-top-title"]["content"] == "What else you can connect"
-    else:
-        assert out["connect"]["open"] == [False] and "What else you can connect: 1 source" in out["connect"]["content"]
+@pytest.mark.parametrize("cards, classes", [
+    (1, ["card connect-card offer", "card connect-card offer from-wide"]),      # two columns hold one offer, three hold two
+    (2, ["card connect-card offer from-wide"]),                                 # two columns are already full
+    (3, []), (4, []),
+])
+def test_first_offers_fill_the_card_row_and_the_list_is_folded(cards, classes):
+    out = _render_in_node(_cards_page(cards, *OFFERS))
+    assert out["errors"] == [] and out["connect-top-block"]["hidden"], out
+    row = [p for p in out["cards"]["panels"] if "connect-card" in p["cls"]]
+    assert [p["cls"] for p in row] == classes and len(out["cards"]["panels"]) == cards + len(classes)
+    assert not out["connect-block"]["hidden"] and out["connect"]["open"] == [False]
+    assert "What else you can connect: 4 sources" in out["connect"]["content"]
+
+
+@needs_node
+def test_only_the_site_connected_gets_a_row_of_offers():
+    out = _render_in_node(dict(_site_data(), order=[], health=[], connect=_connect(*OFFERS, connected=1)))
+    assert out["errors"] == [] and out["connect-top-block"]["hidden"] and not out["site-block"]["hidden"], out
+    assert [p["cls"].split("offer")[1] for p in out["cards"]["panels"]] == ["", " from-medium", " from-wide"]
+    assert "enable a source" not in out["cards"]["content"] and not out["period"]["hidden"]
+
+
+@needs_node
+def test_hiding_cards_by_the_filter_keeps_the_offers_in_place():
+    out = _render_in_node(_cards_page(1, *OFFERS), STORE=json.dumps({"hidden": ["habr"]}))
+    assert out["errors"] == [] and "all cards are hidden by the filter" in out["cards"]["content"], out
+    assert len([p for p in out["cards"]["panels"] if "offer" in p["cls"]]) == 2
 
 
 @needs_node
@@ -1447,10 +1474,13 @@ def test_unfinished_source_is_an_offer_not_a_card_of_dashes():
                  connect=_connect(left, connected=1))
     out = _render_in_node(data)
     assert out["errors"] == [], out
-    assert "⚠ set up is not finished: missing in the secrets folder: telegram.json" in out["connect-top"]["content"]
-    for part in ("cards", "chips", "posts", "summary"):
+    offer = out["cards"]["panels"][1]
+    assert "⚠ set up is not finished: missing in the secrets folder: telegram.json" in offer["content"]
+    assert offer["cls"] == "card connect-card unfinished offer" and len(out["cards"]["panels"]) == 2     # on any screen
+    for part in ("chips", "posts", "summary"):
         assert "Telegram" not in out[part]["content"], (part, out[part]["content"])
-    # with many sources connected the folded section opens by itself: something is left half-way
+    assert out["connect"]["open"] == [False]          # it already stands in the row
+    # with many sources connected there is no offer in the row: the folded list opens by itself
     assert _render_in_node(dict(data, connect=_connect(left, connected=5)))["connect"]["open"] == [True]
 
 
